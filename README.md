@@ -33,7 +33,6 @@ npm run installer      # one file to share, in release/
 | `src/components/Sidebar.tsx`, `LeadWire.tsx` | The wires |
 | `installer/` | The app that installs, updates and removes Foresail. `build.mjs` packs the main app into it |
 | `src/lib/folders.ts` | Sidebar folders, where each row goes, and dragging |
-| `design-references/` | What the design was based on |
 
 Chats are saved in the app's data folder as `state.json`, with attached pictures beside it in `uploads`. Separate copies go in `~/.foresail/worktrees`, and chats without a folder each work in one under `~/.foresail/chats`.
 

@@ -28,3 +28,6 @@ dist-ssr
 /installer/src-tauri/payload
 /installer/src-tauri/target
 /installer/src-tauri/gen
+
+# Notes on what the design was based on
+/design-references
