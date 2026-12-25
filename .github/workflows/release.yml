@@ -1,4 +1,5 @@
-# Builds the installer and publishes it whenever package.json has a version that isn't released yet.
+# Builds and tries out the installer on every push, which also keeps the compiled libraries ready.
+# Publishes it when package.json has a version that isn't released yet.
 name: Release
 
 on:
@@ -12,34 +13,14 @@ permissions:
   contents: read
 
 jobs:
-  version:
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.look.outputs.version }}
-      new: ${{ steps.look.outputs.new }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: look
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(jq -r .version package.json)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
-          if grep -qxF "v$version" <<< "$released"; then
-            echo "Version $version is already out. Change it in package.json to release a new one."
-          else
-            echo "new=true" >> "$GITHUB_OUTPUT"
-          fi
-
   installer:
-    needs: version
-    if: needs.version.outputs.new == 'true' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     permissions:
       contents: write
     env:
-      VERSION: ${{ needs.version.outputs.version }}
+      # Squeezing the last bit out of the finished files took most of the time, for little gain.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,13 +29,26 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: rustup update stable --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
             src-tauri
             installer/src-tauri
-      - run: npm ci
+      - id: look
+        name: Is this version new?
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version package.json | tr -d '\r')
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' | tr -d '\r')
+          if grep -qxF "v$version" <<< "$released"; then
+            echo "Version $version is already out, so this only builds it. Change it in package.json to release a new one."
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npm run installer
       - name: Install it and remove it again
         shell: pwsh
@@ -70,6 +64,7 @@ jobs:
           Start-Sleep 3
           if ($remover.ExitCode -or (Test-Path "$folder\Foresail.exe")) { throw "It didn't uninstall (exit code $($remover.ExitCode))." }
       - name: Publish it
+        if: steps.look.outputs.new == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
