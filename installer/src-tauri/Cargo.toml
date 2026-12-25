@@ -1,5 +1,6 @@
 [package]
 name = "foresail-setup"
+# The version people see is in package.json.
 version = "0.1.0"
 description = "Installs and removes Foresail"
 edition = "2024"

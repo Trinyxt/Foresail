@@ -1,4 +1,5 @@
 /** How much of each account's limits is used up. */
+import { version } from "../../package.json";
 import { isAgy, readLimits } from "./agy";
 import { claudeArgs } from "./claude";
 import { native } from "./native";
@@ -25,7 +26,7 @@ const READ: Partial<Record<Agent["driver"], { args: (a: Agent) => string[]; inpu
   },
   codex: {
     args: (a) => [...a.args, "app-server"],
-    input: line({ id: 0, method: "initialize", params: { clientInfo: { name: "foresail", title: "Foresail", version: "0.1.0" } } }) + line({ method: "initialized" }) + line({ id: 1, method: "account/rateLimits/read" }),
+    input: line({ id: 0, method: "initialize", params: { clientInfo: { name: "foresail", title: "Foresail", version } } }) + line({ method: "initialized" }) + line({ id: 1, method: "account/rateLimits/read" }),
     read(m) {
       if (m.id !== 1) return;
       const r = m.result?.rateLimits;

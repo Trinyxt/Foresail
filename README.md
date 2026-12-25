@@ -4,12 +4,22 @@
 
 A desktop app that runs the coding agents already installed on your computer: Claude Code, Codex, and anything else you can start from a terminal.
 
+**[Download for Windows](https://github.com/raicug/Foresail/releases/latest/download/Foresail-Setup.exe)**
+
+The installer isn't signed, so Windows may warn you. Choose "More info", then "Run anyway".
+
+## Working on it
+
 ```
 npm install
 npm run tauri dev      # the app
 npm run dev            # just the interface, in a browser, with sample threads
 npm run installer      # one file to share, in release/
 ```
+
+## Releasing a new version
+
+Change `version` in `package.json` and push to `main`. GitHub builds the installer, tries it out and publishes it as a release. Pushes that don't change the version don't release anything.
 
 ## Where things are
 

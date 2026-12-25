@@ -1,5 +1,6 @@
 [package]
 name = "foresail"
+# The version people see is in package.json.
 version = "0.1.0"
 description = "Runs coding agents side by side"
 edition = "2024"

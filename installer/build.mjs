@@ -39,7 +39,7 @@ node("typescript/bin/tsc", ["--noEmit", "-p", here], root);
 node("vite/bin/vite.js", ["build"], here);
 tauri(here);
 
-const { version } = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"));
+const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const setup = withoutUserName(join(here, "src-tauri/target/release/foresail-setup.exe"));
 const out = join(root, "release", `Foresail-Setup-${version}.exe`);
 mkdirSync(dirname(out), { recursive: true });

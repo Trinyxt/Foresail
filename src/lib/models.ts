@@ -1,3 +1,4 @@
+import { version } from "../../package.json";
 import { isAgy, readModels } from "./agy";
 import { checkTools, claudeArgs, loadExtras } from "./claude";
 import { native } from "./native";
@@ -35,7 +36,7 @@ const QUESTIONS: Partial<Record<Agent["driver"], { args: string[]; input: Json[]
   codex: {
     args: ["app-server"],
     input: [
-      { id: 0, method: "initialize", params: { clientInfo: { name: "foresail", title: "Foresail", version: "0.1.0" } } },
+      { id: 0, method: "initialize", params: { clientInfo: { name: "foresail", title: "Foresail", version } } },
       { method: "initialized" },
       { id: 1, method: "model/list", params: {} },
     ],

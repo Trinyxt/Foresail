@@ -1,0 +1,86 @@
+# Builds the installer and publishes it whenever package.json has a version that isn't released yet.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: release
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+      new: ${{ steps.look.outputs.new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version package.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -qxF "v$version" <<< "$released"; then
+            echo "Version $version is already out. Change it in package.json to release a new one."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  installer:
+    needs: version
+    if: needs.version.outputs.new == 'true' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup update stable --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri
+            installer/src-tauri
+      - run: npm ci
+      - run: npm run installer
+      - name: Install it and remove it again
+        shell: pwsh
+        run: |
+          # The same name every time, so a link to the newest one never changes.
+          Copy-Item "release/Foresail-Setup-$env:VERSION.exe" Foresail-Setup.exe
+          $folder = "$env:LOCALAPPDATA\Programs\Foresail"
+          $setup = Start-Process ./Foresail-Setup.exe /S -Wait -PassThru
+          if ($setup.ExitCode -or -not (Test-Path "$folder\Foresail.exe")) { throw "It didn't install (exit code $($setup.ExitCode))." }
+          $installed = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Foresail).DisplayVersion
+          if ($installed -ne $env:VERSION) { throw "It says it's version $installed." }
+          $remover = Start-Process "$folder\Uninstall Foresail.exe" '--uninstall', '/S' -Wait -PassThru
+          Start-Sleep 3
+          if ($remover.ExitCode -or (Test-Path "$folder\Foresail.exe")) { throw "It didn't uninstall (exit code $($remover.ExitCode))." }
+      - name: Publish it
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $hash = (Get-FileHash Foresail-Setup.exe).Hash.ToLower()
+          @"
+          Download ``Foresail-Setup.exe`` below and open it. If you already have Foresail, it updates it and keeps your chats.
+
+          The installer isn't signed, so Windows may warn you. Choose **More info**, then **Run anyway**.
+
+          SHA-256: ``$hash``
+          "@ | Out-File notes.md
+          gh release create "v$env:VERSION" Foresail-Setup.exe --target $env:GITHUB_SHA --title "Foresail $env:VERSION" --notes-file notes.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
