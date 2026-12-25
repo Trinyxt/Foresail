@@ -1,8 +1,10 @@
-//! Reads chats from Claude Desktop so they can be copied into Foresail. Nothing here writes anything.
+//! Reads chats from other apps so they can be copied into Foresail. Nothing here writes anything.
+//!
+//! Codex and agy have files of their own. The rest of this one is about Claude Desktop, and exports.
 //!
 //! Chats from its Code tab are on this computer: a small file about each one in Claude Desktop's own folder,
 //! and the conversation itself where Claude Code keeps it. Ordinary chats live on claude.ai, and come from
-//! the export the person downloads there.
+//! the export the person downloads there. ChatGPT's do too.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{value::RawValue, Value};
@@ -15,71 +17,111 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 /// Plenty to read back. Anything longer is mostly files and logs.
-const MAX_TEXT: usize = 40_000;
-const MAX_OUTPUT: usize = 1_500;
+pub const MAX_TEXT: usize = 40_000;
+pub const MAX_OUTPUT: usize = 1_500;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
-    id: String,
-    title: String,
-    cwd: String,
+    pub id: String,
+    pub title: String,
+    pub cwd: String,
     /// The folder is still there.
-    here: bool,
-    /// Claude can find the conversation from that folder, and so carry it on.
-    resumable: bool,
-    /// Started in Claude Desktop without choosing a folder.
-    loose: bool,
-    at: u64,
-    archived: bool,
-    model: String,
-    effort: String,
-    mode: String,
+    pub here: bool,
+    /// The agent can find the conversation, and carry on in a copy of it.
+    pub resumable: bool,
+    /// Started without choosing a folder.
+    pub loose: bool,
+    pub at: u64,
+    pub archived: bool,
+    pub model: String,
+    pub effort: String,
+    pub mode: String,
 }
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
-    kind: &'static str,
+    pub kind: &'static str,
     #[serde(skip_serializing_if = "String::is_empty")]
-    text: String,
+    pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    input: Option<Value>,
+    pub input: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    id: Option<String>,
+    pub id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    output: Option<String>,
-    failed: bool,
-    pictures: usize,
+    pub output: Option<String>,
+    pub failed: bool,
+    pub pictures: usize,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Conversation {
-    entries: Vec<Entry>,
+    pub entries: Vec<Entry>,
     /// The last finished reply, which is where to carry on from.
-    last_reply: Option<String>,
+    pub last_reply: Option<String>,
+    /// Tokens used in it so far, where the agent keeps counting from there.
+    pub spent: Option<Spent>,
 }
 
-struct Places {
-    desktop: PathBuf,
-    projects: PathBuf,
+#[derive(Serialize, Clone, Copy)]
+pub struct Spent {
+    pub fresh: u64,
+    pub reused: u64,
+    pub written: u64,
+}
+
+/// Where each app keeps its chats.
+#[derive(Default)]
+pub struct Places {
+    pub desktop: PathBuf,
+    pub projects: PathBuf,
+    pub codex: PathBuf,
+    /// Where Codex puts chats without a folder.
+    pub codex_loose: PathBuf,
+    /// The terminal version and the desktop app each have their own.
+    pub agy: Vec<PathBuf>,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum From {
+    Claude,
+    Codex,
+    Agy,
+}
+
+/// Only for looking. The app it belongs to can be using it at the same time.
+pub fn open_database(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
+    let db = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    db.busy_timeout(std::time::Duration::from_secs(2))?;
+    Ok(db)
+}
+
+pub fn first_line(text: &str) -> String {
+    cut(text.trim().lines().next().unwrap_or_default(), 80)
 }
 
 fn places(app: &AppHandle) -> Result<Places, String> {
     // Lets the tests bring chats of their own.
     #[cfg(debug_assertions)]
     if let Ok(dir) = std::env::var("FORESAIL_IMPORT_FROM") {
-        return Ok(Places { desktop: Path::new(&dir).join("Claude"), projects: Path::new(&dir).join("projects") });
+        let dir = Path::new(&dir);
+        return Ok(Places { desktop: dir.join("Claude"), projects: dir.join("projects"), codex: dir.join("codex"), codex_loose: dir.join("loose"), agy: vec![dir.join("agy")] });
     }
     let path = app.path();
+    let home = path.home_dir().map_err(|e| e.to_string())?;
     Ok(Places {
         desktop: path.config_dir().map_err(|e| e.to_string())?.join("Claude"),
-        projects: path.home_dir().map_err(|e| e.to_string())?.join(".claude").join("projects"),
+        projects: home.join(".claude").join("projects"),
+        codex: std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()).map_or_else(|| home.join(".codex"), PathBuf::from),
+        codex_loose: path.document_dir().unwrap_or_else(|_| home.join("Documents")).join("Codex"),
+        agy: ["antigravity-cli", "antigravity"].map(|d| home.join(".gemini").join(d)).to_vec(),
     })
 }
 
-fn cut(text: &str, max: usize) -> String {
+pub fn cut(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", &text[..at]),
         None => text.to_string(),
@@ -87,7 +129,7 @@ fn cut(text: &str, max: usize) -> String {
 }
 
 /// Shortens every long text inside, such as the contents of a file that was written.
-fn trim(value: &Value) -> Value {
+pub fn trim(value: &Value) -> Value {
     match value {
         Value::String(s) => Value::String(cut(s, MAX_OUTPUT)),
         Value::Array(a) => Value::Array(a.iter().take(50).map(trim).collect()),
@@ -96,7 +138,7 @@ fn trim(value: &Value) -> Value {
     }
 }
 
-fn text_of(content: &Value) -> String {
+pub fn text_of(content: &Value) -> String {
     match content {
         Value::String(s) => s.clone(),
         Value::Array(parts) => parts.iter().filter_map(|p| p.get("text")?.as_str()).collect::<Vec<_>>().join("\n"),
@@ -138,13 +180,24 @@ pub fn folder_exists(path: String) -> bool {
 }
 
 #[tauri::command(async)]
-pub fn import_sessions(app: AppHandle) -> Result<Vec<Session>, String> {
+pub fn import_sessions(app: AppHandle, from: From) -> Result<Vec<Session>, String> {
     let places = places(&app)?;
+    let mut sessions = match from {
+        From::Claude => claude_sessions(&places),
+        From::Codex => crate::import_codex::list(&places),
+        From::Agy => crate::import_agy::list(&places),
+    };
+    let mut seen = HashSet::new();
+    sessions.sort_by(|a, b| b.at.cmp(&a.at));
+    sessions.retain(|s| seen.insert(s.id.clone()));
+    Ok(sessions)
+}
+
+fn claude_sessions(places: &Places) -> Vec<Session> {
     let transcripts = transcripts(&places.projects);
     let mut files = Vec::new();
     json_files(&places.desktop.join("claude-code-sessions"), 4, &mut files);
-    let mut seen = HashSet::new();
-    let mut sessions: Vec<Session> = files
+    files
         .iter()
         .filter_map(|file| {
             let v: Value = serde_json::from_str(&fs::read_to_string(file).ok()?).ok()?;
@@ -171,10 +224,7 @@ pub fn import_sessions(app: AppHandle) -> Result<Vec<Session>, String> {
                 id,
             })
         })
-        .collect();
-    sessions.sort_by(|a, b| b.at.cmp(&a.at));
-    sessions.retain(|s| seen.insert(s.id.clone()));
-    Ok(sessions)
+        .collect()
 }
 
 /// One line of a conversation. Everything not listed is skipped without being kept.
@@ -290,7 +340,7 @@ fn read_conversation(file: impl Read) -> Result<Conversation, String> {
             entries.push(entry);
         }
     }
-    Ok(Conversation { entries, last_reply })
+    Ok(Conversation { entries, last_reply, spent: None })
 }
 
 fn read_parts(content: &Value, user: bool) -> Vec<Entry> {
@@ -318,26 +368,41 @@ fn read_parts(content: &Value, user: bool) -> Vec<Entry> {
 }
 
 #[tauri::command(async)]
-pub fn import_session(app: AppHandle, id: String) -> Result<Conversation, String> {
-    let file = transcripts(&places(&app)?.projects).remove(&id).ok_or("Its conversation isn't on this computer any more.")?;
+pub fn import_session(app: AppHandle, from: From, id: String) -> Result<Conversation, String> {
+    let places = places(&app)?;
+    match from {
+        From::Codex => return crate::import_codex::read(&places, &id),
+        From::Agy => return crate::import_agy::read(&places, &id),
+        From::Claude => {}
+    }
+    let file = transcripts(&places.projects).remove(&id).ok_or("Its conversation isn't on this computer any more.")?;
     read_conversation(fs::File::open(file).map_err(|e| e.to_string())?)
 }
 
-/* ---- The export from claude.ai ---- */
+/* ---- The exports from claude.ai and ChatGPT ---- */
 
 #[derive(Serialize)]
 pub struct Chat {
     id: String,
     title: String,
-    /// As written in the export.
-    at: String,
+    /// As written in the export: Claude's are dates, and ChatGPT's are milliseconds.
+    at: Value,
     entries: Vec<Entry>,
 }
 
-const NOT_AN_EXPORT: &str = "There are no Claude chats in this file. Choose the ZIP from the email Claude sent you.";
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Export {
+    Claude,
+    Chatgpt,
+}
+
+fn chat_id(chat: &Value) -> Option<&str> {
+    ["uuid", "conversation_id", "id"].iter().find_map(|k| chat.get(*k)?.as_str())
+}
 
 /// Every list of conversations in the file.
-fn open_export(path: &Path) -> Result<Vec<Value>, String> {
+fn open_export(path: &Path, from: Export) -> Result<Vec<Value>, String> {
     let file = fs::File::open(path).map_err(|e| e.to_string())?;
     let read = |r: &mut dyn Read| serde_json::from_reader::<_, Value>(BufReader::new(r)).ok();
     let mut found = Vec::new();
@@ -360,12 +425,95 @@ fn open_export(path: &Path) -> Result<Vec<Value>, String> {
             // One chat on its own.
             other => vec![other],
         })
-        .filter(|c| c.get("chat_messages").is_some_and(Value::is_array) && c.get("uuid").is_some_and(Value::is_string))
+        .filter(|c| chat_id(c).is_some() && if from == Export::Claude { c.get("chat_messages").is_some_and(Value::is_array) } else { c.get("mapping").is_some_and(Value::is_object) })
         .collect();
-    if chats.is_empty() { Err(NOT_AN_EXPORT.into()) } else { Ok(chats) }
+    let name = if from == Export::Claude { "Claude" } else { "ChatGPT" };
+    if chats.is_empty() { Err(format!("There are no {name} chats in this file. Choose the ZIP you got from {name}.")) } else { Ok(chats) }
+}
+
+/// ChatGPT's own marks for sources and links, which mean nothing outside it: \u{e200}cite\u{e202}turn0search1\u{e201}.
+fn without_marks(text: &str) -> String {
+    let mut parts = text.split('\u{e200}');
+    let mut clean = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        clean.push_str(part.split_once('\u{e201}').map_or("", |(_, rest)| rest));
+    }
+    clean
+}
+
+/// ChatGPT keeps every version of a chat as a tree. The one that was open is what leads to its last message.
+fn read_chatgpt(chat: &Value, whole: bool) -> Chat {
+    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let nodes = &chat["mapping"];
+    let mut path = Vec::new();
+    let mut seen = HashSet::new();
+    let mut next = chat["current_node"].as_str().or_else(|| nodes.as_object()?.iter().filter(|(_, n)| n["children"].as_array().is_none_or(Vec::is_empty)).max_by(|a, b| a.1["message"]["create_time"].as_f64().unwrap_or(0.0).total_cmp(&b.1["message"]["create_time"].as_f64().unwrap_or(0.0))).map(|(k, _)| k.as_str()));
+    while let Some(id) = next.filter(|id| seen.insert(*id)) {
+        path.push(&nodes[id]["message"]);
+        next = nodes[id]["parent"].as_str();
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    for message in path.into_iter().rev().filter(|m| m.is_object() && m["metadata"]["is_visually_hidden_from_conversation"] != true) {
+        let role = text(&message["author"], "role");
+        let content = &message["content"];
+        let kind = text(content, "content_type");
+        let parts = content["parts"].as_array().map(Vec::as_slice).unwrap_or_default();
+        // Voice chats have what was said next to the recording.
+        let words = parts.iter().map(|p| p.as_str().map_or_else(|| text(p, "text"), String::from)).filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join("\n\n");
+        let words = cut(without_marks(if words.is_empty() { content["text"].as_str().unwrap_or_default() } else { &words }).trim(), MAX_TEXT);
+        let pictures = parts.iter().filter(|p| text(p, "content_type") == "image_asset_pointer").count();
+        match (role.as_str(), kind.as_str()) {
+            ("user", "text" | "multimodal_text") => {
+                let files: Vec<String> = message["metadata"]["attachments"].as_array().into_iter().flatten().filter(|f| !text(f, "mime_type").starts_with("image/") && !text(f, "mimeType").starts_with("image/")).map(|f| text(f, "name")).filter(|n| !n.is_empty()).collect();
+                let attached = if files.is_empty() { String::new() } else { format!("\n\nAttached: {}", files.join(", ")) };
+                let words = format!("{words}{attached}").trim().to_string();
+                if !words.is_empty() || pictures > 0 {
+                    entries.push(Entry { kind: "user", text: words, pictures, ..Default::default() });
+                }
+            }
+            ("assistant", "thoughts") => {
+                let thoughts = content["thoughts"].as_array().into_iter().flatten().map(|t| text(t, "content")).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
+                if !thoughts.is_empty() {
+                    entries.push(Entry { kind: "thinking", text: cut(&thoughts, MAX_TEXT), ..Default::default() });
+                }
+            }
+            ("assistant", "text" | "multimodal_text" | "code") if !words.is_empty() => {
+                let to = text(message, "recipient");
+                if to.is_empty() || to == "all" {
+                    entries.push(Entry { kind: "text", text: words, ..Default::default() });
+                } else {
+                    entries.push(Entry { kind: "tool", text: to.replace('.', " "), input: Some(serde_json::json!({ "input": cut(&words, MAX_OUTPUT) })), ..Default::default() });
+                }
+            }
+            ("tool", _) => {
+                if let Some(tool) = entries.last_mut().filter(|e| e.kind == "tool" && e.output.is_none()) {
+                    tool.output = Some(cut(&words, MAX_OUTPUT));
+                }
+                if pictures > 0 {
+                    entries.push(Entry { kind: "text", pictures, ..Default::default() });
+                }
+            }
+            _ => {}
+        }
+        if !whole && entries.iter().any(|e| e.kind == "user") {
+            break;
+        }
+    }
+    let first = entries.iter().find(|e| e.kind == "user").map(|e| first_line(&e.text)).unwrap_or_default();
+    let name = text(chat, "title");
+    let at = chat["update_time"].as_f64().or(chat["create_time"].as_f64()).unwrap_or_default();
+    Chat {
+        id: chat_id(chat).unwrap_or_default().into(),
+        title: if !name.trim().is_empty() { name } else if !first.is_empty() { first } else { "Untitled chat".into() },
+        at: ((at * 1000.0) as u64).into(),
+        entries,
+    }
 }
 
 fn read_chat(chat: &Value, whole: bool) -> Chat {
+    if chat.get("mapping").is_some() {
+        return read_chatgpt(chat, whole);
+    }
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     let mut entries = Vec::new();
     for message in chat["chat_messages"].as_array().into_iter().flatten() {
@@ -400,27 +548,25 @@ fn read_chat(chat: &Value, whole: bool) -> Chat {
         }
     }
     let name = text(chat, "name");
-    let first = entries.first().map(|e| cut(e.text.lines().next().unwrap_or_default(), 80)).unwrap_or_default();
+    let first = entries.first().map(|e| first_line(&e.text)).unwrap_or_default();
     Chat {
         id: text(chat, "uuid"),
         title: if !name.trim().is_empty() { name } else if !first.is_empty() { first } else { "Untitled chat".into() },
-        at: if chat.get("updated_at").is_some_and(Value::is_string) { text(chat, "updated_at") } else { text(chat, "created_at") },
+        at: if chat.get("updated_at").is_some_and(Value::is_string) { text(chat, "updated_at") } else { text(chat, "created_at") }.into(),
         entries,
     }
 }
 
 /// What's in an export, without the conversations themselves.
 #[tauri::command(async)]
-pub fn import_export_list(path: String) -> Result<Vec<Chat>, String> {
-    let chats = open_export(Path::new(&path))?;
-    let mut list: Vec<Chat> = chats.iter().map(|c| read_chat(c, false)).filter(|c| !c.entries.is_empty()).map(|c| Chat { entries: vec![], ..c }).collect();
-    list.sort_by(|a, b| b.at.cmp(&a.at));
-    Ok(list)
+pub fn import_export_list(path: String, from: Export) -> Result<Vec<Chat>, String> {
+    let chats = open_export(Path::new(&path), from)?;
+    Ok(chats.iter().map(|c| read_chat(c, false)).filter(|c| !c.entries.is_empty()).map(|c| Chat { entries: vec![], ..c }).collect())
 }
 
 #[tauri::command(async)]
-pub fn import_export_read(path: String, ids: HashSet<String>) -> Result<Vec<Chat>, String> {
-    Ok(open_export(Path::new(&path))?.iter().filter(|c| c["uuid"].as_str().is_some_and(|id| ids.contains(id))).map(|c| read_chat(c, true)).collect())
+pub fn import_export_read(path: String, from: Export, ids: HashSet<String>) -> Result<Vec<Chat>, String> {
+    Ok(open_export(Path::new(&path), from)?.iter().filter(|c| chat_id(c).is_some_and(|id| ids.contains(id))).map(|c| read_chat(c, true)).collect())
 }
 
 #[cfg(test)]
@@ -467,6 +613,41 @@ mod tests {
         assert_eq!(c.title, "question");
         assert_eq!(c.entries.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), ["question\n\nAttached: a.pdf", "web_search", "answer", "plain only"]);
         assert_eq!(c.entries[1].output.as_deref(), Some("found"));
+    }
+
+    #[test]
+    fn reads_a_chatgpt_chat() {
+        let chat: Value = serde_json::from_str(r#"{"id":"c","conversation_id":"c","title":"Soup","create_time":1.5,"update_time":2.5,"current_node":"g","mapping":{
+            "a":{"id":"a","message":null,"parent":null,"children":["b"]},
+            "b":{"message":{"author":{"role":"system"},"content":{"content_type":"text","parts":[""]},"metadata":{"is_visually_hidden_from_conversation":true}},"parent":"a","children":["c"]},
+            "c":{"message":{"author":{"role":"user"},"content":{"content_type":"multimodal_text","parts":[{"content_type":"image_asset_pointer"},"what soup is this"]},"metadata":{"attachments":[{"name":"p.png","mime_type":"image/png"},{"name":"menu.pdf"}]}},"parent":"b","children":["x","d"]},
+            "x":{"message":{"author":{"role":"assistant"},"recipient":"all","content":{"content_type":"text","parts":["an older answer"]},"metadata":{}},"parent":"c","children":[]},
+            "d":{"message":{"author":{"role":"assistant"},"recipient":"web.run","content":{"content_type":"code","text":"search(soup)"},"metadata":{}},"parent":"c","children":["e"]},
+            "e":{"message":{"author":{"role":"tool"},"content":{"content_type":"text","parts":["results"]},"metadata":{}},"parent":"d","children":["f"]},
+            "f":{"message":{"author":{"role":"assistant"},"recipient":"all","content":{"content_type":"thoughts","thoughts":[{"summary":"s","content":"looks green"}]},"metadata":{}},"parent":"e","children":["g"]},
+            "g":{"message":{"author":{"role":"assistant"},"recipient":"all","content":{"content_type":"text","parts":["Pea soup\ue200cite\ue202turn0search1\ue201."]},"metadata":{}},"parent":"f","children":[]}}}"#).unwrap();
+        let c = read_chat(&chat, true);
+        assert_eq!((c.title.as_str(), c.at.as_u64()), ("Soup", Some(2500)));
+        assert_eq!(c.entries.iter().map(|e| format!("{} {}", e.kind, e.text)).collect::<Vec<_>>(), ["user what soup is this\n\nAttached: menu.pdf", "tool web run", "thinking looks green", "text Pea soup."]);
+        assert_eq!((c.entries[0].pictures, c.entries[1].output.as_deref()), (1, Some("results")));
+    }
+
+    /// Every Codex chat on this computer, only as numbers: `cargo test every_codex -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn every_codex_chat() {
+        let home = PathBuf::from(std::env::var("USERPROFILE").unwrap());
+        let places = Places { codex: home.join(".codex"), codex_loose: home.join("Documents").join("Codex"), ..Default::default() };
+        let start = std::time::Instant::now();
+        let list = crate::import_codex::list(&places);
+        println!("{} chats in {:?}, {} loose, {} here, {} untitled, {} wrapped titles, {} with a model", list.len(), start.elapsed(), list.iter().filter(|s| s.loose).count(), list.iter().filter(|s| s.here).count(), list.iter().filter(|s| s.title == "Untitled chat").count(), list.iter().filter(|s| s.title.starts_with(['#', '<'])).count(), list.iter().filter(|s| !s.model.is_empty()).count());
+        for s in list {
+            let start = std::time::Instant::now();
+            let c = crate::import_codex::read(&places, &s.id).unwrap();
+            let count = |k: &str| c.entries.iter().filter(|e| e.kind == k).count();
+            let odd = c.entries.iter().filter(|e| e.kind == "user" && e.text.trim_start().starts_with(['<', '#'])).count();
+            println!("{:?}: {} user ({odd} odd), {} text, {} thinking, {} tools, {} summaries, tokens {}", start.elapsed(), count("user"), count("text"), count("thinking"), count("tool"), count("summary"), c.spent.is_some());
+        }
     }
 
     /// Times a real file, and only prints numbers: `IMPORT_FILE=… cargo test measure -- --ignored --nocapture`

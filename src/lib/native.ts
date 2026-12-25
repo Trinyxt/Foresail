@@ -1,6 +1,6 @@
-import type { DesktopChat, ExportChat, ImportEntry } from "./importer";
+import type { DesktopChat, ExportChat, ExportFrom, ImportEntry, ImportFrom } from "./importer";
 import type { State } from "./store";
-import type { Item, Server, Skill } from "./types";
+import type { Item, Server, Skill, Tokens } from "./types";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { appDataDir } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
@@ -55,11 +55,11 @@ const real = {
   changes: (cwd: string) => invoke<Change[]>("git_changes", { cwd }),
   worktree: (cwd: string, name: string) => invoke<{ path: string; branch: string }>("git_worktree", { cwd, name }),
   folderExists: (path: string) => invoke<boolean>("folder_exists", { path }),
-  importSessions: () => invoke<DesktopChat[]>("import_sessions"),
-  importSession: (id: string) => invoke<{ entries: ImportEntry[]; lastReply: string | null }>("import_session", { id }),
-  importExportList: (path: string) => invoke<ExportChat[]>("import_export_list", { path }),
-  importExportRead: (path: string, ids: string[]) => invoke<ExportChat[]>("import_export_read", { path, ids }),
-  pickExport: () => open({ filters: [{ name: "Claude export", extensions: ["zip", "json"] }] }),
+  importSessions: (from: ImportFrom) => invoke<DesktopChat[]>("import_sessions", { from }),
+  importSession: (from: ImportFrom, id: string) => invoke<{ entries: ImportEntry[]; lastReply: string | null; spent: Tokens | null }>("import_session", { from, id }),
+  importExportList: (path: string, from: ExportFrom) => invoke<ExportChat[]>("import_export_list", { path, from }),
+  importExportRead: (path: string, from: ExportFrom, ids: string[]) => invoke<ExportChat[]>("import_export_read", { path, from, ids }),
+  pickExport: () => open({ filters: [{ name: "Chat export", extensions: ["zip", "json"] }] }),
   chatFolder: (name: string) => invoke<string>("chat_folder", { name }),
   tidyChatFolder: (path: string) => invoke<void>("chat_folder_tidy", { path }),
   commit: (cwd: string, message: string) => invoke<void>("git_commit", { cwd, message }),
@@ -78,6 +78,7 @@ const real = {
   providerModels: (id: string) => invoke<{ status: number; body: string } | null>("provider_models", { id }),
   providerSave: (id: string, url: string, kind: Server["kind"], key: string) => invoke<{ status: number; body: string }>("provider_save", { id, url, kind, key }),
   providerRemove: (id: string) => invoke<void>("provider_remove", { id }),
+  newestVersion: () => invoke<string | null>("newest_version"),
   dataDir: () => appDataDir(),
   shellCommand: (script: string) => invoke<[string, string[]]>("shell_command", { script }),
   saveUpload: (name: string, data: string) => invoke<string>("save_upload", { name, data }),

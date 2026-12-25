@@ -182,7 +182,7 @@ export interface Thread {
   settled: boolean;
   /** Threads with the same group open next to each other. */
   group?: string;
-  /** The Claude chat it was copied from. */
+  /** The chat in another app it was copied from. */
   importedFrom?: string;
   /** The sidebar folder it's in. */
   folder?: string;

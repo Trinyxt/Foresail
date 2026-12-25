@@ -3,9 +3,12 @@ mod extras;
 mod files;
 mod git;
 mod import;
+mod import_agy;
+mod import_codex;
 mod providers;
 mod saved;
 mod terminal;
+mod updates;
 
 use tauri::{Manager, RunEvent};
 
@@ -48,6 +51,7 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_end,
+            updates::newest_version,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app")

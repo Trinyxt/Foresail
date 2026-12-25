@@ -262,7 +262,11 @@ function codex({ thread, agent, prompt, files, role, spent, done }: TurnContext)
   let session = fresh ? undefined : thread.sessions[agent.id];
   // `codex exec` can't stop to ask, so its sandbox sets the limits instead.
   const sandbox = (role ? role === "plan" : thread.plan) || thread.mode === "ask" ? "read-only" : thread.mode === "full" ? "danger-full-access" : "workspace-write";
-  const args = [...agent.args, "exec", ...(session ? ["resume", session] : []), "--json", "--skip-git-repo-check", "-c", `sandbox_mode=${sandbox}`, ...serverArgs(agent)];
+  // An imported chat carries on in a copy, so the one it came from stays as it is. It's let go of now:
+  // if this fails, trying again tells the conversation so far instead.
+  const from = session && thread.rewind?.[agent.id] ? session : undefined;
+  if (from) patchThread(id, (t) => ({ sessions: without(t.sessions, agent.id), rewind: without(t.rewind, agent.id) }));
+  const args = [...agent.args, "exec", ...(session ? [from ? "fork" : "resume", session] : []), "--json", "--skip-git-repo-check", "-c", `sandbox_mode=${sandbox}`, ...serverArgs(agent)];
   const model = thread.model || (agent.server && usualModel(agent));
   if (model) args.push("-m", model);
   const effort = effortFor(thread, agent);
@@ -278,7 +282,9 @@ function codex({ thread, agent, prompt, files, role, spent, done }: TurnContext)
       if (!m) return;
       if (m.type === "thread.started") {
         session = m.thread_id as string;
-        if (!fresh) patchThread(id, (t) => ({ sessions: { ...t.sessions, [agent.id]: m.thread_id } }));
+        // A copy's running total includes what the original used.
+        const base = from && thread.counted?.[from];
+        if (!fresh) patchThread(id, (t) => ({ sessions: { ...t.sessions, [agent.id]: m.thread_id }, ...(base && { counted: { ...t.counted, [m.thread_id]: base } }) }));
       }
       if (m.type === "turn.completed") {
         const u = m.usage;

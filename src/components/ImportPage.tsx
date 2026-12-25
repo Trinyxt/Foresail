@@ -1,6 +1,6 @@
 import { Check, FileZip, MagnifyingGlass } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import { importChats, imported, type DesktopChat, type ExportChat } from "../lib/importer";
+import { importChats, imported, type DesktopChat, type ExportChat, type ExportFrom, type ImportFrom } from "../lib/importer";
 import { native } from "../lib/native";
 import { useHeads } from "../lib/store";
 import { Choice } from "./Settings";
@@ -9,30 +9,63 @@ import { ago, Button } from "./ui";
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
+type App = "claude" | "gpt" | "agy";
+interface Here { from: ImportFrom; kind: string; none: string }
+interface Sent { from: ExportFrom; kind: string; why: string; steps: string[] }
+
+const APPS: Record<App, { name: string; here: Here; sent?: Sent }> = {
+  claude: {
+    name: "Claude",
+    here: { from: "claude", kind: "Code chats", none: "No Claude Desktop code chats on this computer." },
+    sent: {
+      from: "claude",
+      kind: "Regular chats",
+      why: "These are kept on claude.ai, so Claude has to send you a copy first.",
+      steps: ["In Claude, open Settings, then Privacy, and export your data.", "Wait for the email and download the ZIP. The link stops working after a day.", "Choose that ZIP here. You don't need to unpack it."],
+    },
+  },
+  gpt: {
+    name: "Codex and ChatGPT",
+    here: { from: "codex", kind: "Codex chats", none: "No Codex chats on this computer." },
+    sent: {
+      from: "chatgpt",
+      kind: "ChatGPT chats",
+      why: "These are kept on chatgpt.com, so ChatGPT has to send you a copy first.",
+      steps: ["In ChatGPT, open Settings, then Data controls, and export your data.", "Wait for the email and download the ZIP. The link stops working after a day.", "Choose that ZIP here. You don't need to unpack it."],
+    },
+  },
+  agy: { name: "agy", here: { from: "agy", kind: "", none: "No agy chats on this computer. Chats you start with agy in a terminal show up here." } },
+};
+
 export function ImportPage() {
-  const [from, setFrom] = useState<"code" | "chat">("code");
+  const [app, setApp] = useState<App>("claude");
+  const [file, setFile] = useState(false);
+  const { name, here, sent } = APPS[app];
   return (
     <>
-      <p className="mb-4 text-sm text-soft">Copies chats into Foresail so you can read them and carry on here. The originals in Claude stay as they are.</p>
-      <div className="mb-4 flex"><Choice label="Which chats" value={from} options={[["code", "Code chats"], ["chat", "Regular chats"]]} onPick={setFrom} /></div>
-      {from === "code" ? <CodeChats /> : <RegularChats />}
+      <p className="mb-4 text-sm text-soft">Copies chats into Foresail so you can read them and carry on here. The originals in {name} stay as they are.</p>
+      <div className="mb-4 flex flex-wrap gap-3">
+        <Choice label="Import from" value={app} options={[["claude", "Claude"], ["gpt", "GPT"], ["agy", "Gemini"]]} onPick={setApp} />
+        {sent && <Choice label="Which chats" value={file ? 1 : 0} options={[[0, here.kind], [1, sent.kind]]} onPick={(v) => setFile(v === 1)} />}
+      </div>
+      {file && sent ? <SentChats key={sent.from} {...sent} /> : <ChatsHere key={here.from} {...here} />}
     </>
   );
 }
 
-function CodeChats() {
+function ChatsHere({ from, none }: Here) {
   const [chats, setChats] = useState<DesktopChat[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    native.importSessions().then(setChats, (e) => setError(why(e)));
-  }, []);
+    native.importSessions(from).then(setChats, (e) => setError(why(e)));
+  }, [from]);
   if (error) return <p role="alert" className="text-sm text-cut">{error}</p>;
   if (!chats) return <p role="status" className="text-sm text-soft">Looking for chats</p>;
-  if (!chats.length) return <p className="text-sm text-soft">No Claude Desktop code chats on this computer.</p>;
-  return <Picker rows={chats.map((c) => ({ id: c.id, title: c.title, side: c.loose ? "No folder" : nameOf(c.cwd.replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, "")), at: c.at, archived: c.archived }))} run={(ids, tick) => importChats(chats.filter((c) => ids.has(c.id)), tick)} />;
+  if (!chats.length) return <p className="text-sm text-soft">{none}</p>;
+  return <Picker rows={chats.map((c) => ({ id: c.id, title: c.title, side: c.loose ? "No folder" : nameOf(c.cwd.replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, "")), at: c.at, archived: c.archived }))} run={(ids, tick) => importChats({ from, chats: chats.filter((c) => ids.has(c.id)) }, tick)} />;
 }
 
-function RegularChats() {
+function SentChats({ from, why: reason, steps }: Sent) {
   const [file, setFile] = useState<{ path: string; chats: ExportChat[] } | null>(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState("");
@@ -42,7 +75,8 @@ function RegularChats() {
     setError("");
     setReading(true);
     try {
-      setFile({ path, chats: await native.importExportList(path) });
+      const chats = await native.importExportList(path, from);
+      setFile({ path, chats: chats.sort((a, b) => +new Date(b.at) - +new Date(a.at)) });
     } catch (e) {
       setFile(null);
       setError(why(e));
@@ -53,11 +87,9 @@ function RegularChats() {
     <>
       {!file && (
         <>
-          <p className="text-sm">These are kept on claude.ai, so Claude has to send you a copy first.</p>
+          <p className="text-sm">{reason}</p>
           <ol className="mt-3 mb-5 list-decimal space-y-1.5 pl-5 text-sm marker:text-soft">
-            <li>In Claude, open Settings, then Privacy, and export your data.</li>
-            <li>Wait for the email and download the ZIP. The link stops working after a day.</li>
-            <li>Choose that ZIP here. You don't need to unpack it.</li>
+            {steps.map((s) => <li key={s}>{s}</li>)}
           </ol>
         </>
       )}
@@ -66,7 +98,7 @@ function RegularChats() {
         <span role="status" className="min-w-0 truncate text-sm text-soft">{reading ? "Reading it" : file && nameOf(file.path)}</span>
       </div>
       {error && <p role="alert" className="text-sm text-cut">{error}</p>}
-      {file && <Picker key={file.path} rows={file.chats.map((c) => ({ id: c.id, title: c.title, side: "", at: Date.parse(c.at), archived: false }))} run={(ids, tick) => importChats({ path: file.path, chats: file.chats.filter((c) => ids.has(c.id)) }, tick)} />}
+      {file && <Picker key={file.path} rows={file.chats.map((c) => ({ id: c.id, title: c.title, side: "", at: +new Date(c.at), archived: false }))} run={(ids, tick) => importChats({ from, path: file.path, chats: file.chats.filter((c) => ids.has(c.id)) }, tick)} />}
     </>
   );
 }
