@@ -1,0 +1,155 @@
+//! Services people add with an API key of their own. The key is kept by Windows Credential Manager,
+//! never in the app's own files, together with the one address it may be sent to.
+
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, time::Duration};
+use tauri::{AppHandle, Url};
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Takes the same requests as Anthropic, so Claude Code can use it.
+    Anthropic,
+    /// Takes the same requests as OpenAI, so Codex can use it.
+    Openai,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    url: String,
+    kind: Kind,
+    key: String,
+    /// The key goes in `x-api-key` instead of `Authorization`.
+    header: bool,
+}
+
+#[derive(Serialize)]
+pub struct Answer {
+    status: u16,
+    body: String,
+}
+
+fn entry(app: &AppHandle, id: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(&app.config().identifier, id).map_err(|e| e.to_string())
+}
+
+fn load(app: &AppHandle, id: &str) -> Result<Option<Saved>, String> {
+    match entry(app, id)?.get_password() {
+        Ok(text) => Ok(serde_json::from_str(&text).ok()),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// On this computer or the home network, where there's no https and often no key.
+fn nearby(url: &Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        let host = host.trim_matches(['[', ']']);
+        host == "localhost"
+            || host.parse::<std::net::IpAddr>().is_ok_and(|ip| match ip {
+                std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+                std::net::IpAddr::V6(v6) => v6.is_loopback(),
+            })
+    })
+}
+
+fn request(s: &Saved, path: &str, post: bool) -> Result<Answer, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .http_status_as_error(false)
+        // A redirect could carry the key somewhere else.
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .build()
+        .into();
+    let (name, value) = if s.header { ("x-api-key", s.key.clone()) } else { ("Authorization", format!("Bearer {}", s.key)) };
+    let base = if s.kind == Kind::Anthropic { format!("{}/v1", s.url) } else { s.url.clone() };
+    let url = format!("{base}{path}");
+    let sent = if post {
+        agent.post(&url).header(name, value).header("anthropic-version", "2023-06-01").header("content-type", "application/json").send("{}")
+    } else {
+        agent.get(&url).header(name, value).header("anthropic-version", "2023-06-01").call()
+    };
+    let mut response = sent.map_err(|_| format!("Couldn't reach {}. Check the address and your connection.", s.url))?;
+    let body = response.body_mut().read_to_string().map_err(|_| "The answer was cut short. Try again.")?;
+    Ok(Answer { status: response.status().as_u16(), body })
+}
+
+/// The models this provider lists, or nothing when it has no key yet.
+#[tauri::command(async)]
+pub fn provider_models(app: AppHandle, id: String) -> Result<Option<Answer>, String> {
+    load(&app, &id)?.map(|s| request(&s, "/models", false)).transpose()
+}
+
+/// Checks the address and key, and keeps them if they work. Without a new key, the saved one is used.
+#[tauri::command(async)]
+pub fn provider_save(app: AppHandle, id: String, url: String, kind: Kind, key: String) -> Result<Answer, String> {
+    let parsed = Url::parse(&url).map_err(|_| "That address isn't complete. It should start with https://")?;
+    let local = nearby(&parsed);
+    if parsed.scheme() != "https" && !(parsed.scheme() == "http" && local) {
+        return Err("The address has to start with https://, so nobody can read your key on the way.".into());
+    }
+    if !parsed.username().is_empty() || parsed.query().is_some() || parsed.fragment().is_some() || url.contains(['"', '\'', '%', '&', '^', '|', '<', '>', ' ']) {
+        return Err("Use only the server's address, without a key or anything after a question mark.".into());
+    }
+    let mut key = key.trim().to_string();
+    if key.is_empty() {
+        match load(&app, &id)? {
+            Some(s) if s.url == url => key = s.key,
+            Some(_) => return Err("Enter the key again. The saved one was for another address.".into()),
+            None if local => key = "none".into(),
+            None => return Err("Enter your API key.".into()),
+        }
+    }
+    if !key.chars().all(|c| c.is_ascii_graphic()) {
+        return Err("That doesn't look like a key. Copy it again and paste only the key.".into());
+    }
+
+    let mut saved = Saved { url, kind, key, header: false };
+    let path = if kind == Kind::Anthropic { "/messages" } else { "/responses" };
+    // Some services list their models for anyone, so the key is tried on an empty message, which costs nothing.
+    let refused = |a: &Answer| a.status == 401 || a.status == 403;
+    let mut check = request(&saved, path, true)?;
+    if refused(&check) && kind == Kind::Anthropic {
+        saved.header = true;
+        let second = request(&saved, path, true)?;
+        if refused(&second) {
+            saved.header = false;
+        } else {
+            check = second;
+        }
+    }
+    if refused(&check) || check.status == 429 || check.status >= 500 {
+        return Ok(check);
+    }
+    if (300..400).contains(&check.status) || ((check.status == 404 || check.status == 405) && !check.body.contains("model")) {
+        let (tool, other) = if kind == Kind::Anthropic { ("Claude Code", "Like OpenAI") } else { ("Codex", "Like Anthropic") };
+        return Err(format!("This address doesn't work with {tool}. Check it, or try \"{other}\"."));
+    }
+    let models = request(&saved, "/models", false)?;
+    let text = serde_json::to_string(&saved).map_err(|e| e.to_string())?;
+    entry(&app, &id)?.set_password(&text).map_err(|e| format!("Windows couldn't save the key: {e}"))?;
+    // The key is fine by now, so a missing list only means the models have to be typed in.
+    Ok(Answer { status: 200, body: if models.status == 200 { models.body } else { String::new() } })
+}
+
+#[tauri::command(async)]
+pub fn provider_remove(app: AppHandle, id: String) -> Result<(), String> {
+    match entry(&app, &id)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// What makes the command-line tool use this provider, whatever its own settings say.
+pub fn variables(app: &AppHandle, id: &str) -> Result<HashMap<&'static str, String>, String> {
+    let s = load(app, id)?.ok_or("This provider needs a key. Add it on the Agents page.")?;
+    Ok(match s.kind {
+        Kind::Openai => HashMap::from([("FORESAIL_API_KEY", s.key)]),
+        Kind::Anthropic => HashMap::from([
+            ("ANTHROPIC_BASE_URL", s.url),
+            (if s.header { "ANTHROPIC_API_KEY" } else { "ANTHROPIC_AUTH_TOKEN" }, s.key),
+            ("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "1".into()),
+        ]),
+    })
+}

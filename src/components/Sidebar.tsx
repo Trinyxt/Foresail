@@ -1,0 +1,271 @@
+import { Archive, CaretRight, DotsThree, Folder, FolderOpen, FolderPlus, GearSix, MagnifyingGlass, Moon, NotePencil, Plugs, SidebarSimple, Sun } from "@phosphor-icons/react";
+import { motion } from "motion/react";
+import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
+import { createPortal } from "react-dom";
+import logo from "../assets/logo.svg";
+import { layoutSidebar, newFolder, patchFolder, ROW, startDrag, type Entry } from "../lib/folders";
+import { go, panesOf, useStore, usePick, useHeads } from "../lib/store";
+import type { Head } from "../lib/types";
+import { SLIDE } from "./LeadWire";
+import { openSettings } from "./Settings";
+import { FolderNameInput, RenameInput } from "./ThreadMenu";
+import { UsageMeters } from "./Usage";
+import { ago, IconButton, WorkingText } from "./ui";
+
+/** Where wires plug in. Chats in a folder sit a step further in, and their wires reach that much further. */
+const PLUG = 38;
+const STEP = 16;
+const TURN = 10;
+const edge = (inset?: boolean) => PLUG + (inset ? STEP : 0) + 4;
+
+export function Status({ thread }: { thread: Head }) {
+  if (thread.status === "working") return <WorkingText />;
+  if (thread.status === "waiting") return <span className="rounded bg-ink px-1.5 py-px font-medium text-ground">Needs you</span>;
+  if (thread.status === "failed") return <span className="font-medium text-cut">Failed</span>;
+  if (thread.unread) return <span className="font-medium text-ink">New reply</span>;
+  return <span className="text-soft">{ago(thread.updatedAt)}</span>;
+}
+
+/** What the pointer rests on says the rest: which agent, and where. `tick` only makes it draw again, so how long ago stays right. */
+const Row = memo(function Row({ thread, agent, project, selected, inset }: { thread: Head; agent?: string; project?: string; selected: boolean; inset?: boolean; tick: number }) {
+  const renaming = useStore((s) => s.renaming?.id === thread.id && s.renaming.place === "row");
+  const menu = useStore((s) => s.menu?.id === thread.id && s.menu.place === "row");
+  const openMenu = (x: number, y: number) => useStore.setState({ menu: { id: thread.id, x, y, place: "row" } });
+  const loud = selected || thread.unread || thread.status === "waiting";
+  return (
+    <div style={{ height: ROW, paddingLeft: thread.settled ? 8 : edge(inset) }} className="pr-2">
+      <div data-row={thread.id} data-menu={menu || undefined} onContextMenu={(e) => (e.preventDefault(), openMenu(e.clientX, e.clientY))} onPointerDown={(e) => !thread.settled && !renaming && startDrag(e, "thread", thread.id, thread.title)} className="group relative h-[34px]">
+        {renaming ? (
+          <RenameInput thread={thread} className="h-[34px] w-full text-sm font-medium" />
+        ) : (
+          <>
+            <button
+              type="button"
+              title={[thread.title, [agent, project].filter(Boolean).join(" in ")].filter(Boolean).join("\n")}
+              aria-current={selected || undefined}
+              onClick={() => go({ page: "thread", id: thread.id })}
+              onKeyDown={(e) => {
+                if (e.key === "Delete") useStore.setState({ deleting: thread.id });
+                else if (e.key === "F2") useStore.setState({ renaming: { id: thread.id, place: "row" } });
+              }}
+              className="flex h-full w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors group-hover:bg-ink/6 group-data-menu:bg-ink/6 aria-[current]:bg-raised"
+            >
+              <span className={`min-w-0 flex-1 truncate ${loud ? "font-semibold" : ""}`}>{thread.title}</span>
+              {/* Chats in split view share a title, so the agent tells them apart. */}
+              {thread.group && agent && <span className="max-w-20 shrink-0 truncate text-[13px] text-soft">{agent}</span>}
+              <span className="shrink-0 text-[13px] tabular-nums group-hover:opacity-0 group-focus-within:opacity-0 group-data-menu:opacity-0"><Status thread={thread} /></span>
+            </button>
+            <Dots label={thread.title} open={menu} onOpen={openMenu} />
+          </>
+        )}
+      </div>
+    </div>
+  );
+});
+
+function Dots({ label, open, onOpen }: { label: string; open: boolean; onOpen: (x: number, y: number) => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Actions for ${label}`}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      onClick={(e) => {
+        const box = e.currentTarget.getBoundingClientRect();
+        onOpen(box.left, box.bottom + 4);
+      }}
+      className="absolute top-[3px] right-1 grid size-7 place-items-center rounded-md text-soft opacity-0 group-hover:opacity-100 hover:bg-ink/10 hover:text-ink focus-visible:opacity-100 aria-expanded:bg-ink/10 aria-expanded:text-ink aria-expanded:opacity-100"
+    >
+      <DotsThree size={20} weight="bold" />
+    </button>
+  );
+}
+
+/**
+ * The branch off an agent's cable that plugs in here. It's part of the row, so it goes wherever the row goes.
+ * Only the chats on screen and the ones at work are lit. That's what makes one easy to follow.
+ */
+const Wire = memo(function Wire({ lane, gap, color, lit, busy, inset }: { lane: number; gap: number; color: string; lit: boolean; busy: boolean; inset?: boolean }) {
+  // The half keeps the edges sharp where branches share a cable.
+  const x = 10.5 + lane * gap;
+  const end = edge(inset) - 4;
+  const r = Math.min(TURN, end - x - 2);
+  const at = 17;
+  const d = `M${x} 4000 V${at + r} Q${x} ${at} ${x + r} ${at} H${end}`;
+  return (
+    <svg aria-hidden className="pointer-events-none absolute top-0 left-0 overflow-visible" width={1} height={1}>
+      <motion.path initial={false} animate={{ d }} transition={SLIDE} className="wire" stroke={lit ? color : `color-mix(in srgb, ${color} 38%, var(--ground))`} />
+      {busy && <motion.path initial={false} animate={{ d }} transition={SLIDE} className="pulse" />}
+      <rect x={end - 4} y={at - 5} width={8} height={10} rx={2.5} fill={lit ? "var(--ink)" : "var(--line)"} />
+    </svg>
+  );
+});
+
+function FolderRow({ entry }: { entry: Extract<Entry, { kind: "folder" }> }) {
+  const { folder, threads } = entry;
+  const renaming = useStore((s) => s.renamingFolder === folder.id);
+  const menu = useStore((s) => s.menu?.id === folder.id);
+  const openMenu = (x: number, y: number) => useStore.setState({ menu: { id: folder.id, x, y, place: "folder" } });
+  const closed = !!folder.closed;
+  const news = closed && (threads.find((t) => t.status === "waiting") ?? threads.find((t) => t.status === "failed") ?? threads.find((t) => t.status === "working") ?? threads.find((t) => t.unread));
+  return (
+    <div style={{ height: ROW, paddingLeft: edge() }} className="pr-2">
+      <div data-folder={folder.id} data-menu={menu || undefined} onContextMenu={(e) => (e.preventDefault(), openMenu(e.clientX, e.clientY))} onPointerDown={(e) => !renaming && startDrag(e, "folder", folder.id, folder.name)} className="group relative h-[34px]">
+        {renaming ? (
+          <FolderNameInput folder={folder} className="h-[34px] w-full text-sm font-semibold" />
+        ) : (
+          <>
+            <button
+              type="button"
+              aria-expanded={!closed}
+              onClick={() => patchFolder(folder.id, { closed: !closed })}
+              onKeyDown={(e) => e.key === "F2" && useStore.setState({ renamingFolder: folder.id })}
+              className="flex h-full w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm font-semibold transition-colors group-hover:bg-ink/6 group-data-menu:bg-ink/6"
+            >
+              {closed ? <Folder size={16} className="shrink-0 text-soft" /> : <FolderOpen size={16} className="shrink-0 text-soft" />}
+              <span className="min-w-0 truncate">{folder.name}</span>
+              <CaretRight size={11} weight="bold" className={`shrink-0 text-soft transition-transform ${closed ? "" : "rotate-90"}`} />
+              <span className="ml-auto shrink-0 text-[13px] font-normal text-soft tabular-nums group-hover:opacity-0 group-focus-within:opacity-0 group-data-menu:opacity-0">{news ? <Status thread={news} /> : closed && threads.length}</span>
+            </button>
+            <Dots label={folder.name} open={menu} onOpen={openMenu} />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What's in the hand, and where it would go. */
+function DragMark({ entries }: { entries: Entry[] }) {
+  const drag = useStore((s) => s.drag);
+  if (!drag || drag.over === null) return null;
+  const heads = entries.filter((e) => e.kind === "folder");
+  const target = heads.find((e) => e.key === drag.over);
+  if (drag.kind === "folder") {
+    if (!target || target.key === drag.id) return null;
+    const down = heads.findIndex((e) => e.key === drag.id) < heads.indexOf(target);
+    return <div data-mark="line" className="pointer-events-none absolute right-2 h-0.5 rounded-full bg-ink" style={{ left: edge(), top: (down ? target.y + target.height : target.y) - 3 }} />;
+  }
+  const rest = entries.find((e) => e.key === "rest");
+  const top = target?.y ?? rest?.y;
+  if (top === undefined) return null;
+  return <div data-mark="box" className="pointer-events-none absolute right-2 rounded-lg bg-ink/6 ring-2 ring-ink ring-inset" style={{ left: edge(), top, height: (target ? target.height : 40) - 2 }} />;
+}
+
+function DragLabel() {
+  const drag = useStore((s) => s.drag);
+  if (!drag) return null;
+  return createPortal(<div className="pointer-events-none fixed z-50 max-w-60 truncate rounded-lg bg-raised px-3 py-2 text-sm font-medium shadow-lift ring-1 ring-line" style={{ left: drag.x + 12, top: drag.y + 10 }}>{drag.label}</div>, document.body);
+}
+
+export function Sidebar() {
+  const { folders, agents, projects, view } = usePick("folders", "agents", "projects", "view");
+  const threads = useHeads();
+  const dragged = useStore((s) => s.drag?.id);
+  const [full, setFull] = useState<string[]>([]);
+  const [showArchived, setShowArchived] = useState(false);
+  const [now, tick] = useReducer((n: number) => n + 1, 0);
+  const shown = view.page === "thread" ? panesOf(view.id, threads).map((t) => t.id) : [];
+  const { entries, height, lanes, settled } = useMemo(() => layoutSidebar(threads, folders, shown, full), [threads, folders, shown.join(), full]);
+  const gap = Math.min(6, 20 / Math.max(lanes - 1, 1));
+  const colorOf = (t: Head) => agents.find((a) => a.id === t.agentId)?.color ?? "var(--line)";
+  const lit = (e: Entry) => (e.kind === "thread" ? [e.thread] : e.kind === "folder" && e.folder.closed ? e.threads : []).some((t) => shown.includes(t.id) || t.status === "working");
+  const order = entries.map((e) => `${e.key} ${e.y}`).join();
+  useLayoutEffect(() => useStore.setState({ sidebarOrder: order }), [order]);
+
+  useEffect(() => {
+    const timer = setInterval(tick, 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const opened = view.page === "thread" ? view.id : "";
+  useEffect(() => {
+    if (!opened) return;
+    // Once it has slid into place.
+    const timer = setTimeout(() => document.querySelector(`[data-row="${opened}"]`)?.scrollIntoView({ block: "nearest" }), SLIDE.duration * 1000 + 50);
+    return () => clearTimeout(timer);
+  }, [opened]);
+
+  const row = (t: Head, inset?: boolean) => <Row key={t.id} tick={now} thread={t} agent={agents.find((a) => a.id === t.agentId)?.name} project={projects.find((p) => p.id === t.projectId)?.name} inset={inset} selected={shown.includes(t.id)} />;
+
+  return (
+    <nav aria-label="Chats" className="flex h-full w-[300px] flex-col">
+      <div data-tauri-drag-region className="flex h-[52px] shrink-0 items-center pr-3 pl-5">
+        <span className="pointer-events-none flex flex-1 items-center gap-2 text-[15px] font-semibold tracking-tight"><img src={logo} alt="" className="-ml-1 size-6" />Foresail</span>
+        <IconButton label="Search (Ctrl+K)" onClick={() => useStore.setState({ palette: true })}><MagnifyingGlass size={18} /></IconButton>
+        <IconButton label="Hide sidebar (Ctrl+B)" onClick={() => useStore.setState({ sidebar: false })}><SidebarSimple size={18} /></IconButton>
+      </div>
+      <div className="flex items-center gap-1 px-2 pt-1 pb-2">
+        <button
+          type="button"
+          onClick={() => go({ page: "home" })}
+          aria-current={view.page === "home" || undefined}
+          className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-sm font-medium transition-colors hover:bg-ink/6 aria-[current]:bg-raised"
+        >
+          <NotePencil size={18} /> New chat
+          <kbd className="ml-auto font-sans text-[13px] font-normal text-soft">Ctrl N</kbd>
+        </button>
+        <IconButton label="New folder" onClick={() => newFolder()}><FolderPlus size={18} /></IconButton>
+      </div>
+
+      <div data-threads className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <div className="relative min-h-full overflow-hidden pb-2">
+          <ul className="relative" style={{ height }}>
+            <DragMark entries={entries} />
+            {entries.map((e) => (
+              <motion.li style={{ zIndex: lit(e) ? 1 : 0 }} key={e.key} data-y={e.y} data-drop={e.kind === "folder" ? e.key : e.kind === "label" ? (e.key === "rest" ? "" : undefined) : e.kind !== "thread" ? e.folder : e.thread.pinned ? undefined : (e.folder ?? "")} initial={false} animate={{ y: e.y }} transition={SLIDE} className={`absolute inset-x-0 top-0 ${dragged === e.key ? "opacity-50" : ""}`}>
+                {e.kind === "thread" && <Wire lane={e.lane} gap={gap} color={colorOf(e.thread)} lit={lit(e)} busy={e.thread.status === "working"} inset={!!e.folder} />}
+                {e.kind === "folder" && e.lane !== undefined && <Wire lane={e.lane} gap={gap} color={colorOf(e.threads[0])} lit={lit(e)} busy={e.threads.some((t) => t.status === "working")} />}
+                {e.kind === "thread" && row(e.thread, !!e.folder)}
+                {e.kind === "folder" && <FolderRow entry={e} />}
+                {e.kind === "empty" && <p className="flex h-[34px] items-center text-sm text-soft" style={{ paddingLeft: edge(true) + 10 }}>Drag chats here</p>}
+                {/* With nothing under it, it only matters while there's something to drop. */}
+                {e.kind === "label" && (e.key === "pinned" || e.y + 40 < height || dragged) && <h2 style={{ paddingLeft: edge() + 10 }} className="flex h-10 items-end pb-1.5 text-[13px] text-soft">{e.key === "pinned" ? "Pinned" : "Chats"}</h2>}
+                {e.kind === "more" && <div style={{ paddingLeft: edge(true) }} className="pr-2"><button type="button" onClick={() => setFull(e.hidden ? [...full, e.folder] : full.filter((f) => f !== e.folder))} className="flex h-[34px] w-full items-center rounded-lg px-2.5 text-left text-sm text-soft hover:bg-ink/6 hover:text-ink">{e.hidden ? `Show ${e.hidden} more` : "Show fewer"}</button></div>}
+              </motion.li>
+            ))}
+          </ul>
+          <DragLabel />
+          {!entries.length && <div className="px-[18px] pt-2 text-sm text-soft"><p>Chats you start show up here.</p><button type="button" onClick={() => openSettings("Import")} className="mt-2 font-medium text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-ink">Import from Claude Desktop</button></div>}
+          {settled.length > 0 && (
+            <div className="mt-3" style={{ paddingLeft: lanes ? edge() - 8 : 0 }}>
+              <div className="px-2">
+                <button type="button" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)} className="flex h-[34px] w-full items-center gap-2 rounded-lg px-2.5 text-sm text-soft hover:bg-ink/6 hover:text-ink">
+                  <Archive size={16} /> Archived
+                  <CaretRight size={11} weight="bold" className={`transition-transform ${showArchived ? "rotate-90" : ""}`} />
+                  <span className="ml-auto text-[13px] tabular-nums">{settled.length}</span>
+                </button>
+              </div>
+              {showArchived && <ul>{settled.map((t) => <li key={t.id}>{row(t, true)}</li>)}</ul>}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <Footer lanes={lanes} gap={gap} />
+      <UsageMeters />
+    </nav>
+  );
+}
+
+function Footer({ lanes, gap }: { lanes: number; gap: number }) {
+  const { view, dark } = usePick("view", "dark");
+  return (
+    <div className="relative flex h-14 shrink-0 items-center gap-1 pr-2" style={{ paddingLeft: lanes ? edge() : 8 }}>
+      {/* The sleeve that holds the cables together. */}
+      {lanes > 0 && <div className="absolute top-0 left-1 h-7 rounded-md bg-ink transition-[width] duration-300" style={{ width: gap * (lanes - 1) + 13 }} />}
+      <button
+        type="button"
+        onClick={() => go({ page: "agents" })}
+        aria-current={view.page === "agents" || undefined}
+        className="flex h-9 flex-1 items-center gap-2 rounded-lg px-2.5 text-sm font-medium transition-colors hover:bg-ink/6 aria-[current]:bg-raised"
+      >
+        <Plugs size={18} /> Agents
+      </button>
+      <IconButton label="Settings (Ctrl+,)" onClick={() => useStore.setState({ settingsOpen: true })}><GearSix size={18} /></IconButton>
+      <IconButton label={dark ? "Use light theme" : "Use dark theme"} onClick={() => useStore.setState({ theme: dark ? "light" : "dark" })}>
+        {dark ? <Sun size={18} /> : <Moon size={18} />}
+      </IconButton>
+    </div>
+  );
+}

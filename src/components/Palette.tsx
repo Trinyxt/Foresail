@@ -1,0 +1,98 @@
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { openSettings } from "./Settings";
+import { addProject, go, sortThreads, toggleTerminal, useHeads, usePick, useStore } from "../lib/store";
+import { Dot } from "./ui";
+
+export function Palette() {
+  const open = useStore((s) => s.palette);
+  return <AnimatePresence>{open && <Panel />}</AnimatePresence>;
+}
+
+function Panel() {
+  const { projects, agents } = usePick("projects", "agents");
+  const threads = useHeads();
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const before = useRef(document.activeElement as HTMLElement | null);
+  const close = () => useStore.setState({ palette: false });
+
+  const results = useMemo(() => {
+    const sorted = sortThreads(threads);
+    const all = [
+      ...[...sorted.open, ...sorted.settled].map((t) => ({
+        id: t.id, name: t.title, side: projects.find((p) => p.id === t.projectId)?.name ?? "", color: agents.find((a) => a.id === t.agentId)?.color,
+        run: () => go({ page: "thread", id: t.id }),
+      })),
+      { id: "new", name: "New chat", side: "Ctrl N", run: () => go({ page: "home" }) },
+      { id: "folder", name: "Add a project folder", side: "", run: () => (go({ page: "home" }), void addProject()) },
+      { id: "agents", name: "Manage agents", side: "", run: () => go({ page: "agents" }) },
+      { id: "settings", name: "Settings", side: "Ctrl ,", run: () => useStore.setState({ settingsOpen: true }) },
+      { id: "import", name: "Import chats from Claude Desktop", side: "", run: () => openSettings("Import") },
+      { id: "changes", name: "Show or hide changes", side: "Ctrl D", run: () => useStore.setState((s) => ({ panel: !s.panel })) },
+      { id: "terminal", name: "Show or hide the terminal", side: "Ctrl J", run: () => {
+        const { view } = useStore.getState();
+        if (view.page === "thread") toggleTerminal(view.id);
+      } },
+      ...(["light", "dark", "system"] as const).map((theme) => ({ id: theme, name: theme === "system" ? "Match the system theme" : `Use ${theme} theme`, side: "", run: () => useStore.setState({ theme }) })),
+    ] as { id: string; name: string; side: string; color?: string; run: () => void }[];
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return all.filter((r) => words.every((w) => `${r.name} ${r.side}`.toLowerCase().includes(w)));
+  }, [threads, projects, agents, query]);
+
+  useEffect(() => {
+    list.current?.children[at]?.scrollIntoView({ block: "nearest" });
+  }, [at]);
+  useEffect(() => {
+    const last = before.current;
+    input.current?.focus();
+    return () => last?.focus();
+  }, []);
+
+  const choose = (i: number) => {
+    const r = results[i];
+    if (!r) return;
+    close();
+    r.run();
+  };
+
+  return (
+    <motion.div className="fixed inset-0 z-50 flex justify-center bg-ground/60 px-6 pt-[16vh]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} onPointerDown={(e) => e.target === e.currentTarget && close()}>
+      <motion.div role="dialog" aria-modal aria-label="Search" initial={{ y: -10, scale: 0.98 }} animate={{ y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 520, damping: 34 }} className="flex h-fit max-h-[56vh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl bg-raised shadow-lift ring-1 ring-line">
+        <input
+          ref={input}
+          role="combobox"
+          aria-expanded
+          aria-controls="results"
+          aria-activedescendant={results[at] && `result-${results[at].id}`}
+          aria-label="Search chats and actions"
+          placeholder="Search chats and actions"
+          value={query}
+          onChange={(e) => (setQuery(e.target.value), setAt(0))}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") close();
+            else if (e.key === "Enter") choose(at);
+            else if (e.key === "ArrowDown") setAt((at + 1) % Math.max(results.length, 1));
+            else if (e.key === "ArrowUp") setAt((at - 1 + results.length) % Math.max(results.length, 1));
+            else if (e.key !== "Tab") return;
+            e.preventDefault();
+          }}
+          className="h-16 shrink-0 bg-transparent px-6 text-xl font-light tracking-tight select-text"
+        />
+        <ul ref={list} id="results" role="listbox" aria-label="Results" className="min-h-0 overflow-y-auto border-t border-line p-2">
+          {results.map((r, i) => (
+            <li key={r.id} id={`result-${r.id}`} role="option" aria-selected={i === at} onPointerMove={() => i !== at && setAt(i)} onClick={() => choose(i)} className="relative flex h-10 items-center gap-3 px-4 text-sm">
+              {i === at && <motion.span layoutId="palette-at" className="absolute inset-0 rounded-lg bg-ink/8" transition={{ type: "spring", stiffness: 700, damping: 45 }} />}
+              <span className="grid w-2 place-items-center">{r.color && <Dot color={r.color} />}</span>
+              <span className="relative min-w-0 flex-1 truncate font-medium">{r.name}</span>
+              <span className="relative shrink-0 text-[13px] text-soft">{r.side}</span>
+            </li>
+          ))}
+          {!results.length && <li className="px-4 py-3 text-sm text-soft">Nothing matches "{query}".</li>}
+        </ul>
+      </motion.div>
+    </motion.div>
+  );
+}

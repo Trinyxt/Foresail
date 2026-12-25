@@ -1,0 +1,94 @@
+@import "tailwindcss";
+@import "@fontsource-variable/host-grotesk/wght.css";
+@import "@fontsource-variable/host-grotesk/wght-italic.css";
+@import "@fontsource/commit-mono/400.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --ground: #dce0e1;
+  --raised: #eef1f1;
+  --sunk: #d0d5d6;
+  --line: #bfc6c8;
+  --ink: #14181a;
+  --soft: #4c565a;
+  --add: #0b6b40;
+  --cut: #b02a1a;
+  --shadow: 0 1px 0 #ffffffb0 inset, 0 10px 30px -14px #1c2a3040;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --ground: #1d2224;
+  --raised: #2a3033;
+  --sunk: #161a1c;
+  --line: #3c4548;
+  --ink: #eceff0;
+  --soft: #a3aeb2;
+  --add: #5cc795;
+  --cut: #ff8d78;
+  --shadow: 0 1px 0 #ffffff0d inset, 0 14px 34px -14px #000000a0;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-raised: var(--raised);
+  --color-sunk: var(--sunk);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-add: var(--add);
+  --color-cut: var(--cut);
+  --font-sans: "Host Grotesk Variable", system-ui, sans-serif;
+  --font-mono: "Commit Mono", ui-monospace, monospace;
+  --shadow-lift: var(--shadow);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-ground font-sans text-[15px] leading-normal text-ink antialiased;
+    overflow: hidden;
+    user-select: none;
+  }
+  button:not(:disabled), [role="option"] { cursor: default; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  textarea:focus-visible, input:focus-visible { outline: none; }
+  ::placeholder { color: var(--soft); opacity: 1; }
+  ::selection { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+  * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+}
+
+.wire { fill: none; stroke-width: 3; stroke-linecap: round; transition: stroke 0.3s, opacity 0.3s; }
+/* A glint that runs along a wire while its agent is working. */
+.pulse {
+  fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; opacity: 0.9;
+  stroke-dasharray: 10 130; animation: travel 1.5s linear infinite;
+}
+@keyframes travel { from { stroke-dashoffset: 140; } to { stroke-dashoffset: 0; } }
+
+/* The wire bends away over the top 28px of a chat, so a ring lets go of it before it gets there. */
+.clip { animation: let-go linear both; animation-timeline: view(block 28px 0px); animation-range: exit 0% exit 100%; }
+@keyframes let-go { to { opacity: 0; scale: 0.3; } }
+
+.prose-agent { @apply leading-[1.65]; user-select: text; }
+.prose-agent > * + * { margin-top: 0.8em; }
+.prose-agent :is(h1, h2, h3, h4) { @apply text-[17px] leading-snug font-semibold; margin-top: 1.4em; }
+.prose-agent ul { @apply list-disc pl-5; }
+.prose-agent ol { @apply list-decimal pl-5; }
+.prose-agent li + li { margin-top: 0.3em; }
+.prose-agent a { @apply underline decoration-line underline-offset-3 hover:decoration-ink; }
+.prose-agent :not(pre) > code { @apply rounded bg-sunk px-1.5 py-0.5 font-mono text-[0.86em]; }
+.prose-agent pre { @apply overflow-x-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed; }
+.prose-agent table { @apply w-full text-left text-sm; }
+.prose-agent :is(th, td) { @apply border-b border-line py-2 pr-4 align-top; }
+.prose-agent blockquote { @apply border-l-2 border-line pl-4 text-soft; }
+
+.terminal .xterm { height: 100%; }
+.terminal .xterm-viewport { background-color: transparent !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  .pulse { display: none; }
+}

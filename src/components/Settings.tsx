@@ -1,0 +1,270 @@
+import { problemWith } from "../lib/catalog";
+import { X } from "@phosphor-icons/react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { allTools, checkTools, loadExtras, toolOn } from "../lib/claude";
+import { findAgents } from "../lib/models";
+import { go, setInstructions, setSettings, useStore, type Theme, usePick } from "../lib/store";
+import type { Tool } from "../lib/types";
+import { ImportPage } from "./ImportPage";
+import { Select } from "./Select";
+import { TeamRoles } from "./TeamPicker";
+import { Button, IconButton, Switch } from "./ui";
+
+const close = () => useStore.setState({ settingsOpen: false });
+
+const SHORTCUTS: [string, string[]][] = [
+  ["New chat", ["Ctrl", "N"]],
+  ["Search chats and actions", ["Ctrl", "K"]],
+  ["Settings", ["Ctrl", ","]],
+  ["Show or hide the sidebar", ["Ctrl", "B"]],
+  ["Show or hide changes", ["Ctrl", "D"]],
+  ["Show or hide the terminal", ["Ctrl", "J"]],
+  ["Stop the agent, from the message box", ["Esc"]],
+  ["Commands", ["/"]],
+  ["Run a terminal command", ["!"]],
+  ["Rename the focused chat", ["F2"]],
+  ["Delete the focused chat", ["Delete"]],
+];
+
+export function Settings() {
+  const open = useStore((s) => s.settingsOpen);
+  return open ? <Panel /> : null;
+}
+
+const PAGES = ["General", "Instructions", "Team", "Tools", "Skills", "Import", "Shortcuts"] as const;
+/** Opens settings on one page. */
+export const openSettings = (page: (typeof PAGES)[number]) => ((lastPage = page), useStore.setState({ settingsOpen: true, palette: false }));
+
+let lastPage: (typeof PAGES)[number] = "General";
+
+function Panel() {
+  const root = useRef<HTMLDialogElement>(null);
+  const [page, setPage] = useState(lastPage);
+  lastPage = page;
+
+  useEffect(() => {
+    if (!root.current?.open) root.current?.showModal();
+    // Otherwise the close button starts out focused, with its outline showing.
+    root.current?.focus();
+    loadExtras().catch((e) => console.error("Couldn't read Claude's tools and skills", e));
+  }, []);
+  return (
+    <dialog
+      ref={root}
+      tabIndex={-1}
+      aria-labelledby="settings-title"
+      onClose={close}
+      onPointerDown={(e) => e.target === e.currentTarget && close()}
+      className="m-auto outline-none h-[min(640px,calc(100vh-64px))] w-[min(780px,calc(100vw-48px))] overflow-hidden rounded-2xl bg-raised text-ink shadow-lift ring-1 ring-line backdrop:bg-ground/60"
+    >
+      <div className="flex h-full">
+        <nav aria-label="Settings" className="w-44 shrink-0 border-r border-line p-3">
+          <h2 id="settings-title" className="px-3 pt-2 pb-4 text-xl font-semibold tracking-tight">Settings</h2>
+          {PAGES.map((p) => (
+            <button key={p} type="button" aria-current={p === page ? "page" : undefined} onClick={() => setPage(p)} className="block h-9 w-full rounded-lg px-3 text-left text-sm font-medium text-soft transition-colors hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">{p}</button>
+          ))}
+        </nav>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex h-16 shrink-0 items-center pr-4 pl-6">
+            <h3 className="flex-1 text-base font-semibold">{page}</h3>
+            <IconButton label="Close settings (Esc)" onClick={close}><X size={17} /></IconButton>
+          </header>
+          <div key={page} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6">
+            {page === "General" && <General />}
+            {page === "Instructions" && <Instructions />}
+            {page === "Team" && <TeamPage />}
+            {page === "Tools" && <Tools />}
+            {page === "Skills" && <Skills />}
+            {page === "Import" && <ImportPage />}
+            {page === "Shortcuts" && <Shortcuts />}
+          </div>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+function General() {
+  const { theme, settings, agents, found, keys } = usePick("theme", "settings", "agents", "found", "keys");
+  const installed = agents.filter((a) => found[a.command] && !problemWith(a, { found, keys })).map((a) => a.name);
+  return (
+    <>
+      <Group title="Appearance">
+        <Row name="Theme">
+          <Choice label="Theme" value={theme} options={[["system", "System"], ["light", "Light"], ["dark", "Dark"]]} onPick={(t: Theme) => useStore.setState({ theme: t })} />
+        </Row>
+        <Row name="Size" hint="Makes everything in the app smaller or larger">
+          <Choice label="Size" value={settings.zoom} options={[[0.9, "90%"], [1, "100%"], [1.1, "110%"], [1.25, "125%"]]} onPick={(zoom) => setSettings({ zoom })} />
+        </Row>
+        <Row name="Terminal text">
+          <Choice label="Terminal text" value={settings.terminalText} options={[[12, "Small"], [13, "Normal"], [15, "Large"]]} onPick={(terminalText) => setSettings({ terminalText })} />
+        </Row>
+      </Group>
+      <Group title="Messages">
+        <Row name="Send with" hint={settings.sendWith === "enter" ? "Shift+Enter starts a new line" : "Enter starts a new line"}>
+          <Choice label="Send with" value={settings.sendWith} options={[["enter", "Enter"], ["ctrl", "Ctrl+Enter"]]} onPick={(sendWith) => setSettings({ sendWith })} />
+        </Row>
+        <Row name="Name chats automatically" hint="Claude gives new chats a short name from your first message">
+          <Switch label="Name chats automatically" on={settings.autoName} onChange={(autoName) => setSettings({ autoName })} />
+        </Row>
+      </Group>
+      <Group title="Agents">
+        <Row name="Always use my Claude account" hint="Ignores any other server or key saved in Claude Code's settings">
+          <Switch label="Always use my Claude account" on={settings.ownAccount} onChange={(ownAccount) => (setSettings({ ownAccount }), findAgents())} />
+        </Row>
+        <Row name={installed.length ? installed.join(", ") : "None installed yet"} hint="Commands, options, colours and extra models">
+          <Button onClick={() => (close(), go({ page: "agents" }))}>Manage agents</Button>
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+const EXAMPLE = "Keep answers short.\nJust do small things. Ask before deleting anything.\nRun the tests before saying it's done.";
+
+function Instructions() {
+  const { settings, projects, draft } = usePick("settings", "projects", "draft");
+  const [projectId, setProjectId] = useState("");
+  const project = projects.find((p) => p.id === projectId);
+  // The project in use comes first, since that's the likely one.
+  const sorted = [...projects].sort((a, b) => Number(b.id === draft.projectId) - Number(a.id === draft.projectId));
+  return (
+    <>
+      <p className="mb-4 text-sm text-soft">Tell Claude how you want it to act. Changes apply from your next message, in chats you've already started too.</p>
+      <div className="mb-3 flex items-center gap-3 text-sm">
+        <span>Use in</span>
+        <Select
+          className="w-60"
+          label="Use in"
+          value={projectId}
+          choices={[{ value: "", name: "Every chat" }, ...sorted.map((p) => ({ value: p.id, name: `${p.name}${p.instructions?.trim() ? " (has its own)" : ""}`, group: "One project" }))]}
+          onPick={setProjectId}
+        />
+      </div>
+      <textarea
+        aria-label="Instructions for Claude"
+        maxLength={10_000}
+        placeholder={project ? `Only for ${project.name}, on top of the ones for every chat.` : EXAMPLE}
+        value={project ? (project.instructions ?? "") : settings.instructions}
+        onChange={(e) => setInstructions(project?.id ?? null, e.target.value)}
+        className="min-h-40 w-full flex-1 resize-none rounded-lg bg-ground p-3 text-sm leading-relaxed ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink/50"
+      />
+    </>
+  );
+}
+
+function TeamPage() {
+  return (
+    <>
+      <p className="mb-5 text-sm text-soft">One model plans, one codes and one checks, each handing over to the next. Turn it on for a chat with Team, below the message box.</p>
+      <TeamRoles />
+    </>
+  );
+}
+
+const STATUS: Record<string, string> = { connected: "Connected", failed: "Didn't connect", "needs-auth": "Needs you to sign in", pending: "Connecting", disabled: "Turned off in Claude Code" };
+
+function Tools() {
+  const { settings, tools, extras, checkingTools } = usePick("settings", "tools", "extras", "checkingTools");
+  const all = allTools(tools, extras.tools);
+  // Tools from the Claude account are only known once it has connected.
+  useEffect(() => {
+    if (!useStore.getState().tools.some((t) => t.status === "connected")) checkTools(true);
+  }, []);
+  const groups: [string, Tool[]][] = [
+    ["On this computer", all.filter((t) => extras.tools.includes(t.name))],
+    ["From your Claude account", all.filter((t) => t.name.startsWith("claude.ai "))],
+    ["From plugins", all.filter((t) => !extras.tools.includes(t.name) && !t.name.startsWith("claude.ai "))],
+  ];
+  return (
+    <>
+      <div className="mb-4 flex items-start gap-4">
+        <p className="flex-1 text-sm text-soft">Turn on what Claude can use. Fewer is better: with a lot on, it starts slower and can pick the wrong one.</p>
+        <Button disabled={checkingTools} onClick={() => checkTools(true)}>{checkingTools ? "Checking" : "Check connections"}</Button>
+      </div>
+      {!all.length && <p className="text-sm">No tools found. Add one to Claude Code with <code className="font-mono text-[13px]">claude mcp add</code> and it shows up here.</p>}
+      {groups.filter(([, list]) => list.length).map(([title, list]) => (
+        <Group key={title} title={title}>
+          {list.map((t) => (
+            <Row key={t.name} name={t.name.replace(/^claude\.ai /, "").replace(/^plugin:([^:]+):(.+)$/, "$2, from $1")} hint={t.status && STATUS[t.status]}>
+              <Switch label={t.name} on={toolOn(t.name, settings.tools)} onChange={(on) => setSettings({ tools: { ...settings.tools, [t.name]: on } })} />
+            </Row>
+          ))}
+        </Group>
+      ))}
+    </>
+  );
+}
+
+function Skills() {
+  const { settings, extras } = usePick("settings", "extras");
+  const [find, setFind] = useState("");
+  const { skills } = extras;
+  const shown = skills.filter((s) => `${s.folder} ${s.hint}`.toLowerCase().includes(find.trim().toLowerCase()));
+  const off = new Set(settings.skillsOff);
+  const allOff = shown.every((s) => off.has(s.folder));
+  const turn = (folders: string[], on: boolean) => setSettings({ skillsOff: on ? settings.skillsOff.filter((f) => !folders.includes(f)) : [...new Set([...settings.skillsOff, ...folders])] });
+  if (!skills.length) return <p className="text-sm">No skills yet. Put one in <code className="font-mono text-[13px]">.claude/skills</code> in your user folder and it shows up here.</p>;
+  return (
+    <>
+      <p className="mb-4 text-sm text-soft">Know-how Claude picks up when a job calls for it. You can also start one yourself by typing / and its name.</p>
+      <div className="mb-2 flex gap-2">
+        <input type="search" aria-label="Find a skill" placeholder={`Find in ${skills.length} skills`} value={find} onChange={(e) => setFind(e.target.value)} className="h-9 min-w-0 flex-1 rounded-lg bg-ground px-3 text-sm ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink/50" />
+        <Button disabled={!shown.length} onClick={() => turn(shown.map((s) => s.folder), allOff)}>{allOff ? "Turn on" : "Turn off"} {find.trim() ? "these" : "all"}</Button>
+      </div>
+      {!shown.length && <p className="py-3 text-sm">No skill matches that.</p>}
+      {shown.map((s) => (
+        <Row key={s.folder} name={s.folder} hint={s.hint} clamp>
+          <Switch label={s.folder} on={!off.has(s.folder)} onChange={(on) => turn([s.folder], on)} />
+        </Row>
+      ))}
+    </>
+  );
+}
+
+function Shortcuts() {
+  return (
+    <dl>
+      {SHORTCUTS.map(([name, keys]) => (
+        <div key={name} className="flex h-9 items-center text-sm">
+          <dt className="flex-1">{name}</dt>
+          <dd className="flex gap-1">{keys.map((k) => <kbd key={k} className="grid h-6 min-w-6 place-items-center rounded-md bg-sunk px-1.5 font-sans text-[13px] text-soft">{k}</kbd>)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="border-t border-line py-4 first:border-0 first:pt-0">
+      <h4 className="mb-1 text-sm font-semibold">{title}</h4>
+      {children}
+    </section>
+  );
+}
+
+function Row({ name, hint, clamp, children }: { name: string; hint?: string; clamp?: boolean; children: ReactNode }) {
+  return (
+    <div className="flex min-h-13 shrink-0 items-center gap-4 py-1.5">
+      <div className="min-w-0 flex-1 text-sm">
+        <p>{name}</p>
+        {hint && <p title={clamp ? hint : undefined} className={`text-[13px] leading-snug text-soft ${clamp ? "line-clamp-2" : ""}`}>{hint}</p>}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+export function Choice<T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: [T, string][]; onPick: (value: T) => void }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex rounded-lg bg-sunk p-0.5">
+      {options.map(([v, name]) => (
+        <label key={v} className="relative grid h-8 min-w-14 place-items-center rounded-md px-3 text-sm font-medium text-soft transition-colors hover:text-ink has-checked:bg-raised has-checked:text-ink has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-ink">
+          <input type="radio" name={label} checked={v === value} onChange={() => onPick(v)} className="absolute inset-0 appearance-none" />
+          <span className="pointer-events-none relative">{name}</span>
+        </label>
+      ))}
+    </div>
+  );
+}

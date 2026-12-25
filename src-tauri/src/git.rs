@@ -1,0 +1,149 @@
+//! The few git operations threads need: which branch, what changed, separate copies, commits.
+
+use crate::agents::quiet;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager};
+
+fn git(cwd: &str, args: &[&str]) -> Result<String, String> {
+    let out = quiet("git")
+        .args(["-c", "core.quotepath=false"])
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .map_err(|e| format!("Couldn't run git: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+#[derive(Serialize)]
+pub struct Repo {
+    branch: String,
+    has_commits: bool,
+}
+
+#[tauri::command(async)]
+pub fn git_repo(cwd: String) -> Option<Repo> {
+    git(&cwd, &["rev-parse", "--git-dir"]).ok()?;
+    let branch = git(&cwd, &["branch", "--show-current"]).unwrap_or_default().trim().to_string();
+    Some(Repo {
+        branch: if branch.is_empty() { "detached".into() } else { branch },
+        has_commits: git(&cwd, &["rev-parse", "--verify", "HEAD"]).is_ok(),
+    })
+}
+
+#[derive(Serialize)]
+pub struct Change {
+    path: String,
+    added: bool,
+    patch: String,
+}
+
+/// Every uncommitted change in the folder, new files included.
+#[tauri::command(async)]
+pub fn git_changes(cwd: String) -> Result<Vec<Change>, String> {
+    let root = git(&cwd, &["rev-parse", "--show-toplevel"])?.trim().to_string();
+    let mut changes = Vec::new();
+
+    let diff = if git(&root, &["rev-parse", "--verify", "HEAD"]).is_ok() {
+        git(&root, &["diff", "HEAD", "--no-color", "--no-ext-diff"])?
+    } else {
+        git(&root, &["diff", "--cached", "--no-color", "--no-ext-diff"])?
+    };
+    for part in diff.split("diff --git ").skip(1) {
+        let path = part
+            .lines()
+            .find_map(|l| l.strip_prefix("+++ b/"))
+            .or_else(|| part.lines().find_map(|l| l.strip_prefix("--- a/")))
+            .or_else(|| part.lines().next().and_then(|l| l.split(" b/").last()))
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        changes.push(Change { path, added: part.contains("\nnew file mode"), patch: part.to_string() });
+    }
+
+    let untracked = git(&root, &["ls-files", "--others", "--exclude-standard"])?;
+    for path in untracked.lines().take(200) {
+        let full = Path::new(&root).join(path);
+        let small = std::fs::metadata(&full).map(|m| m.len() < 400_000).unwrap_or(false);
+        let body = if small { std::fs::read_to_string(&full).ok() } else { None };
+        let patch = match body {
+            Some(text) => {
+                let lines: Vec<String> = text.lines().map(|l| format!("+{l}")).collect();
+                format!("@@ -0,0 +1,{} @@\n{}", lines.len(), lines.join("\n"))
+            }
+            None => "Binary files differ".into(),
+        };
+        changes.push(Change { path: path.to_string(), added: true, patch });
+    }
+    Ok(changes)
+}
+
+#[derive(Serialize)]
+pub struct Worktree {
+    path: String,
+    branch: String,
+}
+
+fn chats(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().home_dir().map_err(|e| e.to_string())?.join(".foresail").join("chats"))
+}
+
+/// A place to work for a chat that has no project folder.
+#[tauri::command(async)]
+pub fn chat_folder(app: AppHandle, name: String) -> Result<String, String> {
+    let safe: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+        .collect();
+    let path = chats(&app)?.join(safe);
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
+/// Clears away a deleted chat's folder, but only if nothing was ever put in it.
+#[tauri::command(async)]
+pub fn chat_folder_tidy(app: AppHandle, path: String) -> Result<(), String> {
+    let path = PathBuf::from(path);
+    let now = chats(&app)?;
+    // Chats from when the app was called Patchbay still work in the folders they started with.
+    let before = now.join("../../.patchbay/chats");
+    let same = |a: &Path| path.parent().and_then(|p| p.canonicalize().ok()).is_some_and(|p| a.canonicalize().is_ok_and(|a| a == p));
+    if same(&now) || same(&before) {
+        // Fails on a folder with files in it, which is what we want.
+        let _ = std::fs::remove_dir(path);
+    }
+    Ok(())
+}
+
+/// Gives a thread its own copy of the project on a new branch.
+#[tauri::command(async)]
+pub fn git_worktree(app: AppHandle, cwd: String, name: String) -> Result<Worktree, String> {
+    let safe: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+        .collect();
+    let repo = Path::new(&cwd).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or("project".into());
+    let base: PathBuf = app
+        .path()
+        .home_dir()
+        .map_err(|e| e.to_string())?
+        .join(".foresail")
+        .join("worktrees")
+        .join(repo);
+    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    let path = base.join(&safe).display().to_string();
+    let branch = format!("foresail/{safe}");
+    git(&cwd, &["worktree", "add", "-b", &branch, &path])?;
+    Ok(Worktree { path, branch })
+}
+
+#[tauri::command(async)]
+pub fn git_commit(cwd: String, message: String) -> Result<(), String> {
+    let root = git(&cwd, &["rev-parse", "--show-toplevel"])?.trim().to_string();
+    git(&root, &["add", "-A"])?;
+    git(&root, &["commit", "-m", &message]).map(|_| ())
+}

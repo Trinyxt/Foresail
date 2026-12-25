@@ -1,0 +1,378 @@
+import { create } from "zustand";
+import { useShallow } from "zustand/react/shallow";
+import { desktop, native } from "./native";
+import { DEFAULT_TEAM } from "./team";
+import type { Drag } from "./folders";
+import type { Agent, Catalog, Command, Folder, Head, Item, Limit, Mode, Project, Skill, Team, Thread, Tool } from "./types";
+
+export type View = { page: "home" } | { page: "thread"; id: string } | { page: "agents" };
+export type Theme = "system" | "light" | "dark";
+
+export const DEFAULT_AGENTS: Agent[] = [
+  { id: "claude", name: "Claude", color: "#f0561d", driver: "claude", command: "claude", args: [], models: [] },
+  { id: "codex", name: "Codex", color: "#1f5eff", driver: "codex", command: "codex", args: [], models: [] },
+  { id: "opencode", name: "OpenCode", color: "#0a9c5b", driver: "text", command: "opencode", args: ["run", "{prompt}"], models: [] },
+  { id: "gemini", name: "Gemini", color: "#8a4dff", driver: "text", command: "agy", args: ["-p", "{prompt}"], models: [] },
+];
+
+export interface Settings {
+  /** The size of the whole interface, 1 being normal. */
+  zoom: number;
+  terminalText: number;
+  sendWith: "enter" | "ctrl";
+  autoName: boolean;
+  /** Use the signed-in Claude account, whatever server Claude Code itself is set to. */
+  ownAccount: boolean;
+  /** How Claude should act, in every chat. */
+  instructions: string;
+  /** Tools switched on or off by hand. */
+  tools: Record<string, boolean>;
+  skillsOff: string[];
+  team: Team;
+}
+
+export interface Draft {
+  /** Empty means no folder. Null means it hasn't been chosen yet. */
+  projectId: string | null;
+  agentIds: string[];
+  models: Record<string, string>;
+  efforts: Record<string, string>;
+  mode: Mode;
+  plan: boolean;
+  worktree: boolean;
+  team: boolean;
+}
+
+export interface State {
+  ready: boolean;
+  view: View;
+  theme: Theme;
+  /** The theme actually showing, once "system" is worked out. */
+  dark: boolean;
+  agents: Agent[];
+  projects: Project[];
+  threads: Thread[];
+  folders: Folder[];
+  renamingFolder: string | null;
+  /** What's being dragged in the sidebar. */
+  drag: Drag | null;
+  draft: Draft;
+  /** Command → where it's installed. Missing until checked. */
+  found: Record<string, string | null>;
+  /** What each agent said it offers, kept so the picker is full straight away next time. */
+  catalogs: Record<string, Catalog>;
+  /** Commands by agent and folder, read again each time the app runs. */
+  commands: Record<string, Command[]>;
+  /** Usage limits by agent, read again as the app runs. */
+  limits: Record<string, Limit[]>;
+  /** Whether each provider has a key that works. Missing until checked. */
+  keys: Record<string, "none" | "refused" | "ready">;
+  settings: Settings;
+  settingsOpen: boolean;
+  /** Tools Claude reported, and how they were last time it checked. */
+  tools: Tool[];
+  checkingTools: boolean;
+  /** What's set up for Claude on this computer. */
+  extras: { tools: string[]; skills: Skill[] };
+  panel: boolean;
+  /** The thread whose side chat is open. */
+  aside: string | null;
+  sidebar: boolean;
+  /** Changes whenever a row in the sidebar moves. */
+  sidebarOrder: string;
+  palette: boolean;
+  /** The thread or folder menu that's open, and where. */
+  menu: { id: string; x: number; y: number; place: "row" | "title" | "folder" } | null;
+  renaming: { id: string; place: "row" | "title" } | null;
+  /** The thread waiting for a yes before it's deleted. */
+  deleting: string | null;
+  /** Threads whose terminal is showing. */
+  terminals: Record<string, boolean>;
+  /** Threads whose shell is running, showing or not. */
+  shells: Record<string, boolean>;
+  terminalHeight: number;
+}
+
+export const useStore = create<State>(() => ({
+  ready: false,
+  view: { page: "home" },
+  theme: "system",
+  dark: false,
+  agents: DEFAULT_AGENTS,
+  projects: [],
+  threads: [],
+  folders: [],
+  renamingFolder: null,
+  drag: null,
+  draft: { projectId: null, agentIds: ["claude"], models: {}, efforts: {}, mode: "ask", plan: false, worktree: false, team: false },
+  found: {},
+  catalogs: {},
+  commands: {},
+  limits: {},
+  keys: {},
+  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  tools: [],
+  checkingTools: false,
+  extras: { tools: [], skills: [] },
+  settingsOpen: false,
+  panel: false,
+  aside: null,
+  sidebar: true,
+  sidebarOrder: "",
+  palette: false,
+  menu: null,
+  renaming: null,
+  deleting: null,
+  terminals: {},
+  shells: {},
+  terminalHeight: 300,
+}));
+
+const { getState: get, setState: set } = useStore;
+
+/** Watches only these parts of the store. */
+export const usePick = <K extends keyof State>(...keys: K[]) => useStore(useShallow((s) => Object.fromEntries(keys.map((k) => [k, s[k]])) as Pick<State, K>));
+
+let heads: Head[] = [];
+let headsFor: Thread[] | undefined;
+
+function sameHead(a: Head, b: Thread) {
+  const keys = Object.keys(b) as (keyof Thread)[];
+  return keys.length === Object.keys(a).length + 1 && keys.every((k) => k === "items" || a[k] === b[k]);
+}
+
+/** The threads without their conversations. Stays the same object while only what's said changes, so the sidebar and the rest needn't redraw for every word. */
+export function headsOf(threads: Thread[]) {
+  if (threads === headsFor) return heads;
+  headsFor = threads;
+  const before = new Map(heads.map((h) => [h.id, h]));
+  const next = threads.map((t) => {
+    const old = before.get(t.id);
+    if (old && sameHead(old, t)) return old;
+    const { items: _, ...head } = t;
+    return head;
+  });
+  if (next.length !== heads.length || next.some((h, i) => h !== heads[i])) heads = next;
+  return heads;
+}
+
+export const useHeads = () => useStore((s) => headsOf(s.threads));
+export const useHead = (id: string | null | undefined) => useStore((s) => headsOf(s.threads).find((t) => t.id === id));
+
+export const uid = () => crypto.randomUUID();
+export const threadById = (id: string) => get().threads.find((t) => t.id === id);
+
+export function patchThread(id: string, fn: (t: Thread) => Partial<Thread>) {
+  set((s) => ({ threads: s.threads.map((t) => (t.id === id ? { ...t, ...fn(t) } : t)) }));
+}
+
+export function patchItem(threadId: string, match: (i: Item) => boolean, fn: (i: Item) => Item) {
+  patchThread(threadId, (t) => ({ items: t.items.map((i) => (match(i) ? fn(i) : i)) }));
+}
+
+export function addItem(threadId: string, item: Item) {
+  patchThread(threadId, (t) => ({ items: [...t.items, item] }));
+}
+
+export function go(view: View) {
+  set({ view, palette: false });
+  if (view.page === "thread") patchThread(view.id, () => ({ unread: false }));
+}
+
+/** The threads showing next to this one, itself included. */
+export function panesOf<T extends Head>(id: string, threads: T[]): T[] {
+  const thread = threads.find((t) => t.id === id);
+  return !thread ? [] : !thread.group ? [thread] : threads.filter((t) => t.group === thread.group && (!t.settled || t.id === id));
+}
+
+/** Moves between chats in split view. */
+export function focusPane(id: string) {
+  const { view } = get();
+  if (view.page === "thread" && view.id !== id) go({ page: "thread", id });
+}
+
+export function leaveSplit(id: string) {
+  const { view, threads } = get();
+  const next = panesOf(id, threads).find((t) => t.id !== id);
+  patchThread(id, () => ({ group: undefined }));
+  if (next && view.page === "thread" && view.id === id) go({ page: "thread", id: next.id });
+}
+
+/** Puts a thread next to the open one. */
+export function openBeside(id: string) {
+  const { view } = get();
+  if (view.page !== "thread" || view.id === id) return;
+  const group = threadById(view.id)?.group ?? uid();
+  patchThread(view.id, () => ({ group }));
+  patchThread(id, () => ({ group, settled: false, unread: false }));
+}
+
+export const togglePanel = () => set((s) => ({ panel: s.aside ? true : !s.panel, aside: null }));
+
+export const toggleTerminal = (id: string) => set((s) => ({ terminals: { ...s.terminals, [id]: !s.terminals[id] } }));
+
+export const setDraft = (d: Partial<Draft>) => set((s) => ({ draft: { ...s.draft, ...d } }));
+
+export const setSettings = (d: Partial<Settings>) => set((s) => ({ settings: { ...s.settings, ...d } }));
+
+export const setInstructions = (projectId: string | null, instructions: string) =>
+  projectId ? set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, instructions } : p)) })) : setSettings({ instructions });
+
+/** Google replaced the gemini command with agy, which takes a message the same way. One that was set up differently is left alone. */
+const onAgy = (a: Agent): Agent => (a.driver === "text" && a.command === "gemini" && a.args.join(" ") === "-p {prompt}" ? { ...a, command: "agy" } : a);
+
+/** How the app used to get past another server's settings. It hid the person's tools and skills too. */
+const OLD_ACCOUNT_FIX = "--setting-sources=project,local";
+
+export async function addProject() {
+  const path = await native.pickFolder();
+  if (!path) return null;
+  const existing = get().projects.find((p) => p.path === path);
+  const project = existing ?? { id: uid(), name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, path };
+  if (!existing) set((s) => ({ projects: [project, ...s.projects] }));
+  setDraft({ projectId: project.id });
+  return project;
+}
+
+/** Everything attached in a thread, sent or waiting. */
+export const filesOf = (t: Thread) => [...t.items, ...t.queue].flatMap((i) => ("files" in i && i.files) || []);
+
+/** Threads in sidebar order: pinned, then open ones newest first, then archived ones. */
+export function sortThreads<T extends Head>(threads: T[]) {
+  // Chats in split view move as one, so they don't trade places whenever one of them finishes.
+  const latest = new Map<string, number>();
+  const key = (t: Head) => t.group ?? t.id;
+  for (const t of threads) latest.set(key(t), Math.max(latest.get(key(t)) ?? 0, t.updatedAt));
+  const place = new Map(threads.map((t, i) => [t.id, i]));
+  // Within a split view, the same order as on screen.
+  const byTime = [...threads].sort((a, b) => (key(a) === key(b) ? place.get(a.id)! - place.get(b.id)! : latest.get(key(b))! - latest.get(key(a))!));
+  const open = byTime.filter((t) => !t.settled);
+  return { open: [...open.filter((t) => t.pinned), ...open.filter((t) => !t.pinned)], settled: byTime.filter((t) => t.settled) };
+}
+
+export function closeOpenItems(items: Item[], ok = false): Item[] {
+  return items.map((i) => {
+    if (i.kind === "tool" && i.state === "running") return { ...i, state: ok ? ("done" as const) : ("failed" as const) };
+    if ((i.kind === "ask" || i.kind === "question") && i.state === "open") return { ...i, state: "expired" as const };
+    if (i.kind === "step" && i.state === "running") return { ...i, state: ok ? ("done" as const) : ("stopped" as const) };
+    if ((i.kind === "text" || i.kind === "thinking") && i.live) return { ...i, live: false };
+    return i;
+  });
+}
+
+/** The sidebar folder for a project's chats, made if there isn't one. A folder that already has its name will do. */
+export function folderFor(projectId: string) {
+  const { folders, projects } = get();
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) return undefined;
+  const mine = folders.find((f) => f.projectId === projectId) ?? folders.find((f) => !f.projectId && f.name.toLowerCase() === project.name.toLowerCase());
+  const folder = { ...(mine ?? { id: uid(), name: project.name }), projectId, closed: false };
+  set({ folders: mine ? folders.map((f) => (f.id === mine.id ? folder : f)) : [folder, ...folders] });
+  return folder.id;
+}
+
+function fileOlder() {
+  for (const t of [...get().threads].sort((a, b) => a.updatedAt - b.updatedAt)) {
+    if (t.folder) continue;
+    const folder = folderFor(t.projectId);
+    patchThread(t.id, () => ({ folder }));
+  }
+}
+
+/** Commands and side questions stop with the app. The same list comes back when there's nothing to correct. */
+function ended(items: Item[]) {
+  if (!items.some((i) => (i.kind === "shell" || i.kind === "aside") && i.state === "running")) return items;
+  return items.map((i) => (i.kind === "shell" && i.state === "running" ? { ...i, state: "stopped" as const } : i.kind === "aside" && i.state === "running" ? { ...i, state: "failed" as const, answer: "The app closed before this was answered." } : i));
+}
+
+/** Saves anything still waiting to be saved. */
+export let flush = async () => {};
+
+export async function restore() {
+  /** Each conversation as it is on disk, so only the ones that changed are written. */
+  const written = new Map<string, Item[] | null>();
+  try {
+    const { state: s, chats } = await native.load();
+    if (s) {
+      const hadFix = s.agents?.some((a) => a.driver === "claude" && a.args.includes(OLD_ACCOUNT_FIX));
+      const saved = (s.threads ?? []).map((t) => ({
+        ...t,
+        // Queued messages used to be plain text.
+        queue: t.queue.map((q) => (typeof q === "string" ? { text: q } : q)),
+        // They used to be kept with everything else.
+        items: ended(t.items ?? chats[t.id] ?? []),
+      }));
+      for (const id of Object.keys(chats)) written.set(id, null);
+      const threads = saved.map((t) =>
+        // Agents stop with the app, so nothing can still be running.
+        desktop && (t.status === "working" || t.status === "waiting") ? { ...t, status: "idle" as const, items: closeOpenItems(t.items), queue: [] } : t,
+      );
+      set((now) => ({
+        theme: s.theme ?? now.theme,
+        // Claude used to come with this fixed list. It reports its own models now.
+        agents: s.agents?.map((a) => (a.driver === "claude" ? { ...a, args: a.args.filter((x) => x !== OLD_ACCOUNT_FIX), models: a.models.join() === "fable,opus,sonnet,haiku" ? [] : a.models } : onAgy(a))) ?? now.agents,
+        catalogs: s.catalogs ?? now.catalogs,
+        // Shown until the new ones arrive.
+        limits: s.limits ?? now.limits,
+        projects: s.projects ?? now.projects,
+        draft: { ...now.draft, ...s.draft },
+        settings: { ...now.settings, ...(hadFix && { ownAccount: true }), ...s.settings },
+        tools: s.tools ?? now.tools,
+        folders: s.folders ?? now.folders,
+        threads,
+      }));
+      for (const t of threads) if (chats[t.id] && chats[t.id] === t.items) written.set(t.id, t.items);
+      // Chats from before folders were made for each project.
+      if (!("filed" in s)) fileOlder();
+      native.pruneUploads(threads.flatMap(filesOf).map((f) => f.path)).catch((e) => console.error("Couldn't tidy up pictures", e));
+    }
+  } catch (e) {
+    console.error("Couldn't read saved threads", e);
+  }
+  set({ ready: true });
+
+  let timer = 0;
+  let last = 0;
+  let wait = 600;
+  let lastState = "";
+  let saving: Promise<unknown> = Promise.resolve();
+  const save = () => {
+    clearTimeout(timer);
+    timer = 0;
+    const start = performance.now();
+    const { theme, agents, projects, threads, folders, draft, catalogs, limits, settings, tools } = get();
+    const state = JSON.stringify({ filed: true, theme, agents, projects, threads: headsOf(threads), folders, draft, catalogs, limits, settings, tools });
+    const changed = threads.filter((t) => written.get(t.id) !== t.items);
+    const chats = Object.fromEntries(changed.map((t) => [t.id, JSON.stringify(t.items)]));
+    const here = new Set(threads.map((t) => t.id));
+    const gone = [...written.keys()].filter((id) => !here.has(id));
+    const fresh = state !== lastState;
+    lastState = state;
+    for (const t of changed) written.set(t.id, t.items);
+    for (const id of gone) written.delete(id);
+    last = Date.now();
+    // A long conversation takes longer to write out, so it's written less often while it grows.
+    wait = Math.min(Math.max(600, (performance.now() - start) * 60), 3000);
+    if (!fresh && !changed.length && !gone.length) return;
+    // One at a time, so an older save can never land on top of a newer one.
+    saving = saving.then(() => native.save(fresh ? state : null, chats, gone)).catch((e) => {
+      console.error("Couldn't save", e);
+      // Tried again soon, or with the next change.
+      if (!timer) timer = window.setTimeout(save, 5000);
+      lastState = "";
+      for (const t of changed) if (written.get(t.id) === t.items) written.set(t.id, null);
+      for (const id of gone) if (!written.has(id)) written.set(id, null);
+    });
+  };
+  flush = async () => {
+    if (timer) save();
+    await saving;
+  };
+  useStore.subscribe((s, prev) => {
+    if (s.theme === prev.theme && s.agents === prev.agents && s.projects === prev.projects && s.threads === prev.threads && s.folders === prev.folders && s.draft === prev.draft && s.catalogs === prev.catalogs && s.limits === prev.limits && s.settings === prev.settings && s.tools === prev.tools) return;
+    // Straight away, but only every so often while text is streaming in. New and deleted threads never wait,
+    // so closing the app right after deleting one can't bring it back.
+    if (s.threads.length !== prev.threads.length || Date.now() - last > wait) save();
+    else if (!timer) timer = window.setTimeout(save, wait);
+  });
+}

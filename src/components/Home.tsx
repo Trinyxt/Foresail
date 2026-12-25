@@ -1,0 +1,155 @@
+import { CaretDown, Plus } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { commandsFor, refreshCommands } from "../lib/commands";
+import { startThreads } from "../lib/runner";
+import { modelsOf, problemWith } from "../lib/catalog";
+import { ROLES, roleAgent } from "../lib/team";
+import { addProject, go, setDraft, useStore, usePick } from "../lib/store";
+import type { Attachment } from "../lib/types";
+import BlurText from "./bits/BlurText";
+import { EffortPicker } from "./EffortPicker";
+import { ModelList } from "./ModelList";
+import { TeamPicker } from "./TeamPicker";
+import { Popover } from "./ui";
+import { Composer, ModePicker, ProjectPicker, Toggle } from "./Composer";
+
+const DROP = 104;
+
+/** Wires from the message box down to each chosen agent. */
+function Fan({ width, columns, picked }: { width: number; columns: number; picked: { id: string; color: string; column: number }[] }) {
+  const mid = (picked.length - 1) / 2;
+  return (
+    <svg aria-hidden width={width} height={DROP} className="block overflow-visible">
+      <AnimatePresence>
+        {picked.map((p, k) => {
+          const to = ((p.column + 0.5) * width) / columns;
+          const port = width / 2 + (k - mid) * 9;
+          // An agent almost straight below gets a straight wire instead of a tiny kink.
+          const from = Math.abs(to - port) < 16 ? to : port;
+          // Outer wires turn first, so they never cross the inner ones.
+          const turn = 34 + (mid - Math.abs(k - mid)) * 11;
+          const side = Math.sign(to - from);
+          const r = Math.min(14, Math.abs(to - from) / 2);
+          const d = `M${from} 0 V${turn - r} Q${from} ${turn} ${from + side * r} ${turn} H${to - side * r} Q${to} ${turn} ${to} ${turn + r} V${DROP}`;
+          return (
+            <motion.path key={p.id} className="wire" stroke={p.color} initial={{ pathLength: 0, opacity: 1, d }} animate={{ pathLength: 1, d }} exit={{ pathLength: 0, opacity: 0 }} transition={{ type: "spring", stiffness: 210, damping: 28 }} />
+          );
+        })}
+      </AnimatePresence>
+    </svg>
+  );
+}
+
+export function Home() {
+  const { agents, found, draft, projects, catalogs, settings, keys } = usePick("agents", "found", "draft", "projects", "catalogs", "settings", "keys");
+  const [error, setError] = useState("");
+  const [width, setWidth] = useState(0);
+  const column = useRef<HTMLDivElement>(null);
+  const usable = (id: string) => !problemWith(agents.find((a) => a.id === id), { found, keys });
+  const jobs = (id: string) => (draft.team ? ROLES.filter((r) => roleAgent(settings.team, r.id, agents)?.id === id).map((r) => r.name) : []);
+  const picked = agents.map((a, i) => ({ id: a.id, color: a.color, column: i })).filter((a) => (draft.team ? jobs(a.id).length > 0 : draft.agentIds.includes(a.id)) && usable(a.id));
+  // Commands belong to an agent, so with several chosen the first one that has any sets the list.
+  const chosen = picked.flatMap((p) => agents.find((a) => a.id === p.id) ?? []);
+  const speaker = (draft.team ? roleAgent(settings.team, "plan", agents) : chosen.find((a) => a.driver === "claude")) ?? chosen[0];
+  const project = projects.find((p) => p.id === draft.projectId);
+
+  useLayoutEffect(() => {
+    const el = column.current!;
+    const watch = new ResizeObserver(() => setWidth(el.clientWidth));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  const pick = (id: string) => {
+    if (draft.team) return setDraft({ team: false, agentIds: [id] });
+    const now = picked.map((p) => p.id);
+    const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+    if (next.length) setDraft({ agentIds: next });
+  };
+
+  const start = async (text: string, files: Attachment[]) => {
+    setError("");
+    try {
+      const now = useStore.getState();
+      if (now.draft.projectId !== "" && !now.projects.some((p) => p.id === now.draft.projectId) && !(await addProject())) throw new Error("Choose a folder first, or pick No folder.");
+      if (!picked.length) throw new Error("Pick an installed agent below first.");
+      if (!draft.team) setDraft({ agentIds: picked.map((p) => p.id) });
+      await startThreads(text, files);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      throw e;
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 overflow-y-auto px-8">
+      <div ref={column} className="m-auto w-full max-w-[720px] pt-4 pb-16">
+        <h1 aria-label="What needs doing?" className="mb-9 text-center text-[clamp(2.4rem,5.4vw,3.75rem)] leading-none font-light tracking-[-0.045em]">
+          <BlurText text="What needs doing?" className="justify-center" delay={70} distance={14} blur={8} stepDuration={0.28} />
+        </h1>
+        <Composer id="new"
+          large
+          placeholder={project ? `Describe a task for ${project.name}` : "Describe a task"}
+          commands={() => commandsFor(speaker, project?.path ?? "")}
+          onCommands={() => refreshCommands(speaker, project?.path ?? "")}
+          onSend={start}
+          controls={
+            <>
+              <ProjectPicker value={draft.projectId} onPick={(projectId) => setDraft({ projectId })} onAdd={addProject} />
+              <ModePicker up={false} value={draft.mode} agents={chosen} onPick={(mode) => setDraft({ mode })} />
+              {speaker && speaker.driver !== "text" && <TeamPicker up={false} on={draft.team} onChange={(team) => setDraft({ team })} />}
+              <Toggle icon="plan" on={draft.plan} onChange={(plan) => setDraft({ plan })} hint="Agree on a plan before anything is changed">Plan first</Toggle>
+              {draft.projectId !== "" && <Toggle icon="branch" on={draft.worktree || (!draft.team && picked.length > 1)} onChange={(worktree) => setDraft({ worktree })} hint="Work in a separate copy on a new branch">Separate copy</Toggle>}
+            </>
+          }
+        />
+        {width > 0 && <Fan width={width} columns={agents.length + 1} picked={picked} />}
+        <div role="group" aria-label="Agents" className="grid" style={{ gridTemplateColumns: `repeat(${agents.length + 1}, minmax(0, 1fr))` }}>
+          {agents.map((a, i) => {
+            const on = picked.some((p) => p.id === a.id);
+            const missing = problemWith(a, { found, keys });
+            return (
+              <div key={a.id} className="flex min-w-0 flex-col items-center">
+              <button type="button" aria-pressed={on} onClick={() => (missing ? go({ page: "agents" }) : pick(a.id))} className="group flex max-w-full flex-col items-center rounded-lg pb-1">
+                <Connector color={a.color} on={on} />
+                <span className={`mt-3 max-w-full truncate px-1 text-sm transition-colors ${on ? "font-semibold" : "font-medium text-soft group-hover:text-ink"}`}>{a.name}</span>
+                {missing && <span className="text-[13px] text-soft">{missing}</span>}
+              </button>
+              {on && draft.team && <span className="text-center text-sm text-soft">{jobs(a.id).map((j, n) => (n ? j.toLowerCase() : j)).join(", ")}</span>}
+              {on && !draft.team && (
+                <Popover
+                  label={`Model for ${a.name}`}
+                  width={290}
+                  align={i > agents.length / 2 ? "right" : "left"}
+                  trigger={<><span className="truncate" title={modelsOf(a, catalogs).find((m) => m.id === draft.models[a.id])?.name}>{modelsOf(a, catalogs).find((m) => m.id === (draft.models[a.id] ?? ""))?.name ?? draft.models[a.id]}</span><CaretDown size={11} className="shrink-0" /></>}
+                >
+                  {(close) => <ModelList agent={a} value={draft.models[a.id] ?? ""} onPick={(m) => (setDraft({ models: { ...draft.models, [a.id]: m } }), close())} />}
+                </Popover>
+              )}
+              {on && !draft.team && <EffortPicker agent={a} model={draft.models[a.id] ?? ""} value={draft.efforts[a.id]} align={i > agents.length / 2 ? "right" : "left"} onPick={(e) => setDraft({ efforts: { ...draft.efforts, [a.id]: e } })} />}
+              </div>
+            );
+          })}
+          <button type="button" onClick={() => go({ page: "agents" })} className="group flex flex-col items-center rounded-lg pb-2 text-soft hover:text-ink">
+            <span className="grid h-[46px] w-9 place-items-center rounded-lg border-2 border-dashed border-line transition-colors group-hover:border-soft"><Plus size={16} weight="bold" /></span>
+            <span className="mt-3 text-sm font-medium">Add</span>
+          </button>
+        </div>
+        <p role="status" className="mt-6 min-h-6 text-center text-sm">
+          {error ? <span className="text-cut">{error}</span> : !draft.team && picked.length > 1 && <span className="text-soft">{draft.projectId === "" ? "Each agent works on its own, so you can compare what they do." : "Each agent works in its own copy, so you can compare what they do."}</span>}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Connector({ color, on }: { color: string; on: boolean }) {
+  return (
+    <motion.svg aria-hidden width={36} height={46} viewBox="0 0 36 46" initial={false} animate={{ y: on ? 0 : 7 }} transition={{ type: "spring", stiffness: 500, damping: 22 }}>
+      <rect x={12} y={0} width={12} height={14} rx={3} className="transition-colors duration-200" fill={on ? color : "var(--line)"} />
+      <rect x={1} y={9} width={34} height={36} rx={7} className="transition-colors duration-200" fill={on ? "var(--ink)" : "var(--raised)"} stroke={on ? "var(--ink)" : "var(--line)"} strokeWidth={2} />
+      {[0, 1, 2].flatMap((c) => [0, 1].map((r) => <rect key={`${c}${r}`} x={8 + c * 8} y={20 + r * 9} width={4} height={5} rx={1} className="transition-colors duration-200" fill={on ? color : "var(--line)"} />))}
+    </motion.svg>
+  );
+}

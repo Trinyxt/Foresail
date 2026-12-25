@@ -1,0 +1,206 @@
+export type Driver = "claude" | "codex" | "text";
+
+/** A service used with the person's own API key. The key itself is never here. */
+export interface Server {
+  url: string;
+  /** Whose requests it understands. Decides whether Claude Code or Codex does the work. */
+  kind: "anthropic" | "openai";
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  color: string;
+  /** How to talk to it: Claude Code's or Codex's event stream, or plain text. */
+  driver: Driver;
+  command: string;
+  /** Use this service instead of the command's own sign-in. */
+  server?: Server;
+  /** For a server: the model to use when none is picked. */
+  defaultModel?: string;
+  /** For plain-text agents. `{prompt}` is replaced by the message; without it the message goes to standard input. */
+  args: string[];
+  /** Added by hand, on top of what the agent reports itself. */
+  models: string[];
+}
+
+export interface Model {
+  /** Who makes it, when one agent offers models from several. */
+  group?: string;
+  /** How many tokens a conversation can hold. */
+  room?: number;
+  /** What the agent calls it. Empty means its own default. */
+  id: string;
+  name: string;
+  hint?: string;
+  older?: boolean;
+  /** Effort levels it allows, lowest first. */
+  efforts?: string[];
+}
+
+export interface Command {
+  name: string;
+  hint?: string;
+  /** What can follow it, like "[name]". */
+  args?: string;
+}
+
+/** Something Claude is connected to, by the name it was set up with. */
+export interface Tool {
+  name: string;
+  status?: "connected" | "failed" | "needs-auth" | "pending" | "disabled";
+  /** Set up on this computer, for every project. */
+  own?: boolean;
+}
+
+export interface Skill {
+  folder: string;
+  name: string;
+  hint: string;
+}
+
+export interface Attachment {
+  name: string;
+  path: string;
+  /** The image type, for pictures. `path` is then the app's own copy. */
+  image?: string;
+  /** Where a picture came from, when it was on disk already. */
+  source?: string;
+}
+
+export interface Message {
+  text: string;
+  files?: Attachment[];
+}
+
+export interface Catalog {
+  models: Model[];
+  commands?: Command[];
+  plan?: string;
+}
+
+export interface Tokens {
+  fresh: number;
+  /** Read again from an earlier request, which costs far less. */
+  reused: number;
+  written: number;
+}
+
+/** One of an account's usage limits: the short one lasts hours, the other a week. */
+export interface Limit {
+  span: "short" | "week";
+  /** Which models it covers, when an account has separate limits for some. */
+  group?: string;
+  /** Percent. */
+  used: number;
+  resetsAt?: number;
+}
+
+export type TeamRole = "plan" | "code" | "check";
+export type Team = Record<TeamRole, { agentId?: string; model: string; effort: string }> & {
+  /** How many times problems go back to the coder. */
+  fixes: number;
+};
+
+export type Mode = "ask" | "edits" | "auto" | "full";
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  /** How Claude should act here, on top of what applies everywhere. */
+  instructions?: string;
+}
+
+export interface Question {
+  question: string;
+  header?: string;
+  multiSelect?: boolean;
+  options: { label: string; description?: string }[];
+}
+
+/** What each agent remembered at one point in a thread, so the thread can go back there. */
+export interface Memory {
+  sessions: Record<string, string>;
+  /** The last reply in each session. */
+  at?: Record<string, string>;
+}
+
+export type Item =
+  | { id: string; kind: "user"; text: string; files?: Attachment[]; before?: Memory }
+  /** A side question and its answer. Not part of the conversation. */
+  | { id: string; kind: "aside"; question: string; answer?: string; state: "running" | "done" | "failed" }
+  | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped" }
+  | { id: string; kind: "text"; text: string; agentId: string; live?: boolean }
+  | { id: string; kind: "thinking"; text: string; live?: boolean }
+  | { id: string; kind: "tool"; label: string; detail: string; output?: string; state: "running" | "done" | "failed" }
+  | { id: string; kind: "ask"; tool: string; label: string; detail: string; input: unknown; state: "open" | "allowed" | "denied" | "expired" }
+  | { id: string; kind: "question"; input: { questions: Question[] }; state: "open" | "answered" | "expired"; answers?: Record<string, string> }
+  | { id: string; kind: "error"; text: string }
+  /** Where one of the team takes over. */
+  | { id: string; kind: "step"; role: TeamRole; agentId?: string; model: string; fixing?: boolean; answered?: boolean; state: "running" | "done" | "stopped"; verdict?: "pass" | "problems" | "unclear" }
+  | { id: string; kind: "end"; seconds: number; stopped?: boolean; tokens?: Tokens };
+
+/** A folder of threads in the sidebar. */
+export interface Folder {
+  id: string;
+  name: string;
+  closed?: boolean;
+  /** Made for this project. Its new chats go here, and it hides while it's empty. */
+  projectId?: string;
+}
+
+export interface Thread {
+  id: string;
+  title: string;
+  /** False while the title is only the start of the first message. */
+  titled?: boolean;
+  /** Empty for a chat without a folder. */
+  projectId: string;
+  cwd: string;
+  branch?: string;
+  agentId: string;
+  model: string;
+  /** Missing or empty means the model's own default. */
+  effort?: string;
+  mode: Mode;
+  plan: boolean;
+  /** Three models share each task: one plans, one codes, one checks. */
+  team?: boolean;
+  /** Each agent's own session id, so it can pick the conversation back up. */
+  sessions: Record<string, string>;
+  at?: Memory["at"];
+  /** Sessions to pick up from an earlier reply, after a message was edited. */
+  rewind?: Record<string, string>;
+  /** Tokens used so far, by agent. */
+  used?: Record<string, Tokens>;
+  /** Codex reports a running total per session. This is how much of it has been counted. */
+  counted?: Record<string, Tokens>;
+  items: Item[];
+  status: "idle" | "working" | "waiting" | "failed";
+  unread: boolean;
+  settled: boolean;
+  /** Threads with the same group open next to each other. */
+  group?: string;
+  /** The Claude chat it was copied from. */
+  importedFrom?: string;
+  /** The sidebar folder it's in. */
+  folder?: string;
+  /** Kept at the top of the open threads. */
+  pinned?: boolean;
+  queue: Message[];
+  updatedAt: number;
+  startedAt?: number;
+}
+
+/** A thread without its conversation, which is all most of the app looks at. */
+export type Head = Omit<Thread, "items">;
+
+export const MODES: { id: Mode; name: string; hint: string }[] = [
+  { id: "ask", name: "Ask first", hint: "Checks with you before commands and edits" },
+  { id: "edits", name: "Allow edits", hint: "Edits files freely, asks about commands" },
+  { id: "auto", name: "Auto", hint: "The agent decides what's risky enough to ask" },
+  { id: "full", name: "Full access", hint: "Never asks" },
+];
+
+export const WIRE_COLORS = ["#f0561d", "#1f5eff", "#0a9c5b", "#8a4dff", "#e3a500", "#e63e8c", "#0aa5b5", "#8b5e3c"];

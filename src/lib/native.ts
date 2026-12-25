@@ -1,0 +1,117 @@
+import type { DesktopChat, ExportChat, ImportEntry } from "./importer";
+import type { State } from "./store";
+import type { Item, Server, Skill } from "./types";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { appDataDir } from "@tauri-apps/api/path";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+export const desktop = isTauri();
+
+export interface StartOptions {
+  run: string;
+  command: string;
+  args: string[];
+  cwd: string;
+  input: string | null;
+  keepOpen: boolean;
+  /** The agent whose saved key and address to use. */
+  server?: string;
+  env?: Record<string, string>;
+}
+export interface Change {
+  path: string;
+  added: boolean;
+  patch: string;
+}
+export interface Handlers {
+  line: (run: string, stream: "out" | "err", line: string) => void;
+  exit: (run: string, code: number | null) => void;
+}
+
+/** What was saved: everything but the conversations, and each of those by its thread. */
+export interface Saved {
+  state: (Omit<Partial<State>, "draft"> & { draft?: Partial<State["draft"]>; filed?: boolean }) | null;
+  chats: Record<string, Item[]>;
+}
+
+const real = {
+  async listen(h: Handlers) {
+    await listen<{ run: string; stream: "out" | "err"; line: string }>("agent-line", ({ payload: p }) => h.line(p.run, p.stream, p.line));
+    await listen<{ run: string; code: number | null }>("agent-exit", ({ payload: p }) => h.exit(p.run, p.code));
+  },
+  load: () => invoke<Saved>("load_state"),
+  /** `state` is null when only conversations changed. */
+  save: (state: string | null, chats: Record<string, string>, gone: string[]) => invoke<void>("save_state", { state, chats, gone }),
+  find: (commands: string[]) => invoke<Record<string, string | null>>("find_commands", { commands }),
+  start: (o: StartOptions) => invoke<void>("agent_start", { ...o }),
+  write: (run: string, line: string) => invoke<void>("agent_write", { run, line }),
+  finish: (run: string) => invoke<void>("agent_finish", { run }),
+  stop: (run: string) => invoke<void>("agent_stop", { run }),
+  repo: (cwd: string) => invoke<{ branch: string; has_commits: boolean } | null>("git_repo", { cwd }),
+  changes: (cwd: string) => invoke<Change[]>("git_changes", { cwd }),
+  worktree: (cwd: string, name: string) => invoke<{ path: string; branch: string }>("git_worktree", { cwd, name }),
+  folderExists: (path: string) => invoke<boolean>("folder_exists", { path }),
+  importSessions: () => invoke<DesktopChat[]>("import_sessions"),
+  importSession: (id: string) => invoke<{ entries: ImportEntry[]; lastReply: string | null }>("import_session", { id }),
+  importExportList: (path: string) => invoke<ExportChat[]>("import_export_list", { path }),
+  importExportRead: (path: string, ids: string[]) => invoke<ExportChat[]>("import_export_read", { path, ids }),
+  pickExport: () => open({ filters: [{ name: "Claude export", extensions: ["zip", "json"] }] }),
+  chatFolder: (name: string) => invoke<string>("chat_folder", { name }),
+  tidyChatFolder: (path: string) => invoke<void>("chat_folder_tidy", { path }),
+  commit: (cwd: string, message: string) => invoke<void>("git_commit", { cwd, message }),
+  openTerminal(id: string, cwd: string, cols: number, rows: number, onData: (data: ArrayBuffer) => void) {
+    const output = new Channel<ArrayBuffer>();
+    output.onmessage = onData;
+    return invoke<void>("terminal_open", { id, cwd, cols, rows, output });
+  },
+  writeTerminal: (id: string, data: string) => invoke<void>("terminal_write", { id, data }),
+  resizeTerminal: (id: string, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
+  endTerminal: (id: string) => invoke<void>("terminal_end", { id }),
+  async onTerminalEnded(ended: (id: string) => void) {
+    await listen<{ id: string }>("terminal-ended", ({ payload }) => ended(payload.id));
+  },
+  claudeExtras: () => invoke<{ tools: string[]; skills: Skill[] }>("claude_extras"),
+  providerModels: (id: string) => invoke<{ status: number; body: string } | null>("provider_models", { id }),
+  providerSave: (id: string, url: string, kind: Server["kind"], key: string) => invoke<{ status: number; body: string }>("provider_save", { id, url, kind, key }),
+  providerRemove: (id: string) => invoke<void>("provider_remove", { id }),
+  dataDir: () => appDataDir(),
+  shellCommand: (script: string) => invoke<[string, string[]]>("shell_command", { script }),
+  saveUpload: (name: string, data: string) => invoke<string>("save_upload", { name, data }),
+  readUpload: (path: string) => invoke<string>("read_upload", { path }),
+  removeUploads: (paths: string[]) => invoke<void>("remove_uploads", { paths }),
+  pruneUploads: (keep: string[]) => invoke<void>("prune_uploads", { keep }),
+  setZoom: (zoom: number) => getCurrentWebview().setZoom(zoom),
+  /** Files dragged over the window, and where they are once dropped. */
+  onDrop: (over: (dragging: boolean) => void, drop: (paths: string[]) => void) =>
+    getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === "enter") over(payload.paths.length > 0);
+      if (payload.type === "leave" || payload.type === "drop") over(false);
+      if (payload.type === "drop") drop(payload.paths);
+    }),
+  pickFiles: async () => (await open({ multiple: true, title: "Attach files" })) ?? [],
+  pickFolder: () => open({ directory: true, title: "Choose a project folder" }) as Promise<string | null>,
+};
+
+export type Native = typeof real;
+
+/** The Rust side. In a plain browser during development, a stand-in with sample threads. */
+export let native: Native = real;
+export async function connect() {
+  if (!desktop && import.meta.env.DEV) native = (await import("./demo")).demo;
+}
+
+export const win = {
+  minimize: () => desktop && getCurrentWindow().minimize(),
+  maximize: () => desktop && getCurrentWindow().toggleMaximize(),
+  close: () => desktop && getCurrentWindow().close(),
+};
+
+export function openLink(url: string) {
+  if (!/^https?:\/\//i.test(url)) return;
+  if (desktop) openUrl(url);
+  else window.open(url, "_blank", "noopener");
+}

@@ -1,0 +1,111 @@
+import { Fragment, useEffect } from "react";
+import { useStore, usePick } from "../lib/store";
+import type { Head, Limit } from "../lib/types";
+import { addTokens, count, refreshUsage, totalOf } from "../lib/usage";
+import { Dot, Popover } from "./ui";
+
+const when = (at: number) => new Date(at).toLocaleString(undefined, at - Date.now() < 20 * 3_600_000 ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
+
+// Once it has reset, the old number no longer means anything.
+const usedOf = (l: Limit) => (l.resetsAt && l.resetsAt < Date.now() ? 0 : Math.min(100, Math.round(l.used)));
+
+function Bar({ used, color }: { used: number; color: string }) {
+  return (
+    <span aria-hidden className="block h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-ink/12">
+      <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${used}%`, background: used >= 90 ? "var(--cut)" : color }} />
+    </span>
+  );
+}
+
+/** The limit each account will run into first. All of them are one click away. */
+export function UsageMeters() {
+  const { agents, limits } = usePick("agents", "limits");
+  useEffect(() => {
+    const timer = setInterval(() => document.visibilityState === "visible" && refreshUsage(), 5 * 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const shown = agents.filter((a) => limits[a.id]?.length);
+  if (!shown.length) return null;
+  return (
+    <div className="mx-2 mb-2 shrink-0">
+      <Popover
+        label="Usage limits"
+        wide="tall"
+        width={284}
+        onOpen={() => refreshUsage(true)}
+        trigger={
+          <span className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1.5 text-left text-[13px]">
+            {shown.map((a) => {
+              // Its own models come first. Limits on other companies' are in the panel.
+              const first = limits[a.id].filter((l) => l.group === limits[a.id][0].group).reduce((most, l) => (usedOf(l) > usedOf(most) ? l : most));
+              const used = usedOf(first);
+              return (
+                <Fragment key={a.id}>
+                  <span className="max-w-24 truncate font-medium text-ink">{a.name}</span>
+                  <Bar used={used} color={a.color} />
+                  <span className={`text-right tabular-nums ${used >= 90 ? "text-cut" : ""}`}>{used >= 100 && first.resetsAt ? `Back ${when(first.resetsAt)}` : `${used}% of ${first.span === "week" ? "week" : "5 hours"}`}</span>
+                </Fragment>
+              );
+            })}
+          </span>
+        }
+      >
+        {() => (
+          <div className="space-y-4 p-2.5 text-[13px]">
+            {shown.map((a) => (
+              <section key={a.id} aria-label={a.name}>
+                <h3 className="mb-1.5 text-sm font-medium">{a.name}</h3>
+                <ul className="space-y-2.5">
+                  {limits[a.id].map((l, i, all) => {
+                    const used = usedOf(l);
+                    return (
+                      <li key={`${l.group} ${l.span}`}>
+                        {i > 0 && l.group !== all[i - 1].group && <p className="pt-1 pb-1.5 text-soft">{l.group}</p>}
+                        <span className="flex justify-between gap-3">
+                          <span className="min-w-0 truncate">{l.span === "week" ? "Week" : "5 hours"}{l.resetsAt && l.resetsAt > Date.now() && <span className="text-soft"> resets {when(l.resetsAt)}</span>}</span>
+                          <span className={`shrink-0 tabular-nums ${used >= 90 ? "text-cut" : ""}`}>{used}%</span>
+                        </span>
+                        <span className="mt-1.5 flex"><Bar used={used} color={a.color} /></span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </Popover>
+    </div>
+  );
+}
+
+/** Tokens used in one thread, by agent. */
+export function TokenCounter({ thread }: { thread: Head }) {
+  const agents = useStore((s) => s.agents);
+  const used = Object.entries(thread.used ?? {});
+  if (!used.length) return null;
+  const all = used.reduce((sum, [, t]) => addTokens(sum, t), { fresh: 0, reused: 0, written: 0 });
+  const rows = [...used.map(([id, t]) => ({ id, agent: agents.find((a) => a.id === id), t })), ...(used.length > 1 ? [{ id: "all", agent: undefined, t: all }] : [])];
+  return (
+    <Popover label="Tokens used in this chat" up={false} align="right" width={360} trigger={<span className="tabular-nums">{count(totalOf(all))} tokens</span>}>
+      {() => (
+        <div className="p-2.5">
+          <table className="w-full text-sm tabular-nums">
+            <thead className="text-[13px] text-soft">
+              <tr>{["", "New", "Reused", "Written", "Total"].map((h) => <th key={h} scope="col" className="pb-1.5 text-right font-normal first:text-left">{h}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rows.map(({ id, agent, t }) => (
+                <tr key={id} className={id === "all" ? "border-t border-line" : ""}>
+                  <th scope="row" className="py-1.5 text-left font-medium"><span className="flex items-center gap-1.5">{agent && <Dot color={agent.color} />}{id === "all" ? "Together" : (agent?.name ?? "Removed agent")}</span></th>
+                  {[t.fresh, t.reused, t.written, totalOf(t)].map((n, i) => <td key={i} className="py-1.5 text-right last:font-medium">{count(n)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[13px] leading-snug text-soft">The agent reads the conversation again for every step. Those reused tokens cost much less than new ones.</p>
+        </div>
+      )}
+    </Popover>
+  );
+}

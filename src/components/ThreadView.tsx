@@ -1,0 +1,427 @@
+import { ArrowClockwise, ArrowDown, CaretRight, PencilSimple, X } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { answerAsk, answerQuestion, readQuestions } from "../lib/adapters";
+import { commandsFor, refreshCommands } from "../lib/commands";
+import { decidePlan, editMessage, runOf, send, stop, stopShell } from "../lib/runner";
+import { patchThread, threadById, useHead, useStore } from "../lib/store";
+import { ROLES, roleAgent } from "../lib/team";
+import { count, totalOf } from "../lib/usage";
+import type { Head, Item } from "../lib/types";
+import GradualBlur from "./bits/GradualBlur";
+import { FileChip } from "./FileChip";
+import { Prose } from "./Prose";
+import { TeamPicker } from "./TeamPicker";
+import { TerminalDrawer } from "./TerminalDrawer";
+import { EffortPicker } from "./EffortPicker";
+import { AgentPicker, Composer, ModePicker, Toggle } from "./Composer";
+import { Button, CopyButton, duration, IconButton, sends, WorkingText } from "./ui";
+
+export function ThreadView({ id, active, split }: { id: string; split: boolean; /** The one in use, when several are open. */ active: boolean }) {
+  const thread = useHead(id);
+  const agents = useStore((s) => s.agents);
+  const settings = useStore((s) => s.settings);
+  const terminal = useStore((s) => !!s.terminals[id]);
+  const [away, setAway] = useState(false);
+  const agent = agents.find((a) => a.id === thread?.agentId);
+  const team = !!agent && agent.driver !== "text" && !!thread?.team;
+  const busy = thread?.status === "working" || thread?.status === "waiting";
+
+  if (!thread) return <p className="m-auto text-soft">This chat has been deleted.</p>;
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+      <section className="relative flex min-h-0 flex-1 flex-col px-6">
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <Conversation thread={thread} color={agent?.color ?? "var(--line)"} away={away} setAway={setAway} />
+          <GradualBlur position="bottom" height="3.5rem" strength={1} layers={5} zIndex={5} />
+          <AnimatePresence>
+            {away && (
+              <motion.button type="button" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} onClick={() => setAway(false)} className="absolute bottom-3 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-lg bg-ink px-3 text-sm font-medium text-ground">
+                <ArrowDown size={14} weight="bold" /> Latest
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </div>
+        <div className="mx-auto w-full max-w-[760px] pb-5">
+          <Composer
+            id={id}
+            autoFocus={active}
+            placeholder={busy ? (split ? "Send next" : "Add a message to send next") : `Reply to ${agent?.name ?? "the agent"}${split ? "" : ", or type / for commands"}`}
+            commands={() => commandsFor(agent, thread.cwd, threadById(id))}
+            onCommands={() => refreshCommands(agent, thread.cwd)}
+            onSend={(text, files) => (setAway(false), send(id, text, files))}
+            onStop={busy ? () => stop(id) : undefined}
+            controls={
+              <>
+                {!team && <AgentPicker agentId={thread.agentId} model={thread.model} onPick={(agentId, model) => patchThread(id, () => ({ agentId, model }))} />}
+                {!team && <EffortPicker agent={agent} model={thread.model} value={thread.effort} onPick={(effort) => patchThread(id, () => ({ effort }))} />}
+                {agent && agent.driver !== "text" && <TeamPicker on={team} onChange={(team) => patchThread(id, () => ({ team }))} />}
+                <ModePicker value={thread.mode} agents={team ? ROLES.flatMap((r) => roleAgent(settings.team, r.id, agents) ?? []) : agent ? [agent] : []} onPick={(mode) => patchThread(id, () => ({ mode }))} />
+                <Toggle icon="plan" on={thread.plan} onChange={(plan) => patchThread(id, () => ({ plan }))} hint="Agree on a plan before anything is changed">Plan first</Toggle>
+              </>
+            }
+          />
+        </div>
+      </section>
+      <AnimatePresence initial={false}>{terminal && <TerminalDrawer key="terminal" thread={thread} />}</AnimatePresence>
+      </div>
+    </div>
+  );
+}
+
+/** How many entries are drawn to begin with. Earlier ones join as you scroll up to them. */
+const FIRST = 50;
+
+function Conversation({ thread, color, away, setAway }: { thread: Head; color: string; away: boolean; setAway: (away: boolean) => void }) {
+  const { id } = thread;
+  const items = useStore((s) => s.threads.find((t) => t.id === id)?.items);
+  // Side questions have a chat of their own.
+  const all = useMemo(() => (items ?? []).filter((i) => i.kind !== "aside"), [items]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [from, setFrom] = useState(() => Math.max(0, all.length - FIRST));
+  // Going back to an earlier message leaves fewer than there were.
+  const start = Math.min(from, Math.max(0, all.length - FIRST));
+  /** How far the view was from the end before earlier entries joined, so it can stay put. */
+  const hold = useRef<number | null>(null);
+  const more = () => {
+    const el = scroller.current;
+    if (!el || !start || hold.current !== null) return;
+    hold.current = el.scrollHeight - el.scrollTop;
+    setFrom(Math.max(0, start - Math.max(FIRST, all.length - start)));
+  };
+
+  // Follow new output, unless the reader has scrolled up.
+  useLayoutEffect(() => {
+    if (!away) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+  }, [all, thread.queue, away]);
+  useLayoutEffect(() => {
+    const el = scroller.current!;
+    if (hold.current !== null) el.scrollTop = el.scrollHeight - hold.current;
+    hold.current = null;
+    if (el.scrollHeight < el.clientHeight * 2) more();
+  }, [start]);
+  // Lets go of the earlier ones again after a long stretch at the end.
+  useEffect(() => {
+    if (!away && all.length - start > FIRST * 4) setFrom(all.length - FIRST);
+  }, [all.length, away]);
+  // The search in the page only finds what's there.
+  useEffect(() => {
+    const find = (e: KeyboardEvent) => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && setAway(true) === undefined && setFrom(0);
+    addEventListener("keydown", find);
+    return () => removeEventListener("keydown", find);
+  }, []);
+
+  return (
+    <div
+      ref={scroller}
+      data-scroller
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 80);
+        if (el.scrollTop < 1500) more();
+      }}
+      className="-mx-6 min-h-0 flex-1 overflow-y-auto px-[calc(24px-var(--bar))] [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
+    >
+      <div style={{ "--wire": color } as CSSProperties} className="mx-auto max-w-[760px] space-y-3 pt-10 pr-2 pb-20 pl-[52px]">
+        {all.slice(start).map((item, i, shown) => {
+          const last = i === shown.length - 1;
+          return <Entry key={item.id} item={item} threadId={id} last={last} failed={last && thread.status === "failed"} />;
+        })}
+        {thread.status === "working" && <Working since={thread.startedAt ?? Date.now()} />}
+        {thread.queue.map((q, i) => (
+          <div key={i} className="flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line">
+            <p className="min-w-0 flex-1 whitespace-pre-wrap">{q.text || q.files?.map((f) => f.name).join(", ")}</p>
+            <span className="text-[13px] leading-6">Sends next</span>
+            <button type="button" aria-label="Remove from queue" className="grid size-6 place-items-center rounded hover:bg-ink/8 hover:text-ink" onClick={() => patchThread(id, (t) => ({ queue: t.queue.filter((_, k) => k !== i) }))}><X size={14} /></button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Working({ since }: { since: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <p role="status" className="flex gap-2 pt-1 text-sm text-soft">
+      <WorkingText />
+      <span className="tabular-nums">{duration(Math.max(0, Math.round((Date.now() - since) / 1000)))}</span>
+    </p>
+  );
+}
+
+/** Where an entry clips onto the wire. */
+function Clip({ color = "var(--wire)", top, solid }: { color?: string; top: number; solid?: boolean }) {
+  return <span aria-hidden className="clip absolute z-20 size-[11px] rounded-full border-[3px]" style={{ left: -37.5, top, borderColor: color, background: solid ? color : "var(--ground)" }} />;
+}
+
+interface Shown<K extends Item["kind"]> { item: Extract<Item, { kind: K }>; threadId: string }
+
+/** Takes no more of the thread than it needs. Otherwise every entry would be drawn again for each new word. */
+const Entry = memo(function Entry({ item, threadId, last, failed }: { item: Item; threadId: string; last: boolean; /** The turn that just ended here went wrong. */ failed: boolean }) {
+  switch (item.kind) {
+    case "user":
+      return <Asked item={item} threadId={threadId} last={last} />;
+    case "aside":
+      return null;
+    case "shell":
+      return <Shell item={item} threadId={threadId} />;
+    case "text":
+      return (
+        <div className="prose-agent py-1">
+          <Prose text={item.text} live={item.live} />
+        </div>
+      );
+    case "thinking":
+      return <Fold title={item.live ? "Thinking" : "Thought it through"} body={item.text} />;
+    case "tool":
+      return <Tool item={item} />;
+    case "step":
+      return <Step item={item} />;
+    case "ask":
+      return <Ask item={item} threadId={threadId} />;
+    case "question":
+      return <Questions item={item} threadId={threadId} />;
+    case "error":
+      return (
+        <div role="alert" className="relative rounded-xl px-4 py-3 ring-1 ring-cut/50">
+          <p className="text-sm leading-relaxed whitespace-pre-wrap text-cut select-text">{item.text}</p>
+        </div>
+      );
+    case "end":
+      return (
+        <div className="flex h-7 items-center gap-1 pb-4 text-[13px] text-soft box-content">
+          <p className="mr-1">{item.stopped ? "You stopped this after" : "Took"} {duration(item.seconds)}{item.tokens && `, ${count(totalOf(item.tokens))} tokens`}</p>
+          {replyBefore(threadId, item.id) && <CopyButton label="Copy reply" text={() => replyBefore(threadId, item.id)} />}
+          {failed && (
+            <button type="button" onClick={() => retry(threadId)} className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-ink hover:bg-ink/8"><ArrowClockwise size={14} weight="bold" /> Try again</button>
+          )}
+        </div>
+      );
+  }
+});
+
+/** What the agent wrote in the turn that ends at `endId`. */
+function replyBefore(threadId: string, endId: string) {
+  const all = threadById(threadId)?.items ?? [];
+  const items = all.slice(0, all.findIndex((i) => i.id === endId));
+  const asked = items.findLastIndex((i) => i.kind === "user");
+  return items.slice(asked + 1).flatMap((i) => (i.kind === "text" ? [i.text] : [])).join("\n\n");
+}
+
+function retry(threadId: string) {
+  const last = threadById(threadId)?.items.findLast((i) => i.kind === "user");
+  if (last?.kind === "user") send(threadId, last.text, last.files);
+}
+
+function Fold({ title, body }: { title: string; body: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="text-sm text-soft">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1.5 rounded hover:text-ink">
+        {title} <CaretRight size={12} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open && <p className="mt-2 leading-relaxed whitespace-pre-wrap select-text">{body}</p>}
+    </div>
+  );
+}
+
+function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
+  const [open, setOpen] = useState(false);
+  const failed = item.state === "failed";
+  return (
+    <div className="relative text-sm">
+      <Clip color={failed ? "var(--cut)" : undefined} top={5} />
+      <button type="button" aria-expanded={open} disabled={!item.output} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 rounded text-left text-soft enabled:hover:text-ink">
+        <span className={`shrink-0 font-medium ${failed ? "text-cut" : ""}`}>{item.label}{failed && ", failed"}</span>
+        <span className="min-w-0 truncate font-mono text-[13px]">{item.detail}</span>
+        {item.output && <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
+      </button>
+      {open && <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap select-text">{item.output}</pre>}
+    </div>
+  );
+}
+
+/** A message you sent. Editing it goes back to that point in the conversation. */
+function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const editing = draft !== null;
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "0";
+    el.style.height = `${Math.min(el.scrollHeight, 360)}px`;
+  }, [draft]);
+  useEffect(() => {
+    if (editing) input.current?.setSelectionRange(item.text.length, item.text.length);
+  }, [editing]);
+
+  const files = item.files && <ul aria-label="Attached files" className={`flex flex-wrap gap-2 ${item.text ? "mt-3" : ""}`}>{item.files.map((f) => <li key={f.path}><FileChip file={f} large /></li>)}</ul>;
+  const save = () => {
+    const text = draft!.trim();
+    if (!text && !item.files) return;
+    setDraft(null);
+    editMessage(threadId, item.id, text);
+  };
+  if (editing)
+    return (
+      <div className="relative my-2 rounded-xl bg-raised p-4 shadow-lift ring-1 ring-line focus-within:ring-ink/40">
+        <Clip top={20} solid />
+        <textarea
+          ref={input}
+          autoFocus
+          aria-label="Edit message"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (sends(e)) save();
+            else if (e.key === "Escape") setDraft(null);
+            else return;
+            e.preventDefault();
+          }}
+          className="block w-full resize-none bg-transparent leading-relaxed select-text"
+        />
+        {files}
+        <div className="mt-3 flex items-center gap-2">
+          <p className="min-w-0 flex-1 text-[13px] leading-snug text-soft">{last ? "" : "Everything below this is replaced. Files already changed stay as they are."}</p>
+          <Button onClick={() => setDraft(null)}>Cancel</Button>
+          <Button solid disabled={!draft.trim() && !item.files} onClick={save}>Send</Button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="group flex items-end gap-1 pt-5 pb-1 first:pt-0">
+      <div className="relative max-w-[85%] rounded-xl bg-raised px-4 py-2.5">
+        <Clip top={17} solid />
+        {item.text && <p className="leading-relaxed break-words whitespace-pre-wrap select-text">{item.text}</p>}
+        {files}
+      </div>
+      <div className="flex shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+        <IconButton label="Edit message" className="size-7!" onClick={() => setDraft(item.text)}><PencilSimple size={15} /></IconButton>
+        <CopyButton label="Copy message" text={() => item.text} />
+      </div>
+    </div>
+  );
+}
+
+function Shell({ item, threadId }: Shown<"shell">) {
+  const output = useRef<HTMLPreElement>(null);
+  const running = item.state === "running";
+  useLayoutEffect(() => {
+    if (running) output.current?.scrollTo({ top: output.current.scrollHeight });
+  }, [item.output]);
+  return (
+    <div className="group relative rounded-xl bg-sunk">
+      <Clip color={item.state === "failed" ? "var(--cut)" : undefined} top={14} />
+      <div className="flex min-h-10 items-center gap-3 py-1.5 pr-2 pl-4">
+        <p className="min-w-0 flex-1 font-mono text-[13px] break-words whitespace-pre-wrap select-text"><span className="text-soft">$ </span>{item.command}</p>
+        {running ? <button type="button" onClick={() => stopShell(threadId, item.id)} className="h-7 rounded-md px-2 text-[13px] font-medium hover:bg-ink/8">Stop</button> : item.output && <CopyButton label="Copy output" text={() => item.output.trimEnd()} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />}
+        {item.state !== "done" && <span className={`pr-2 text-[13px] ${item.state === "failed" ? "font-medium text-cut" : "text-soft"}`}>{running ? <WorkingText /> : item.state === "failed" ? "Failed" : "Stopped"}</span>}
+      </div>
+      {item.output && <pre ref={output} className="max-h-80 overflow-auto border-t border-line px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap select-text">{item.output.trimEnd()}</pre>}
+    </div>
+  );
+}
+
+const DOING = { plan: ["Planning", "Planned"], code: ["Coding", "Coded"], fix: ["Fixing", "Fixed"], check: ["Checking", "Checked"] };
+const VERDICT = { pass: "No problems found", problems: "Found problems", unclear: "Didn't say whether it's right" };
+
+function Step({ item }: { item: Extract<Item, { kind: "step" }> }) {
+  // In its own agent's colour, so it's plain who did what.
+  const own = useStore((s) => s.agents.find((a) => a.id === item.agentId)?.color);
+  const [doing, did] = DOING[item.fixing ? "fix" : item.role];
+  return (
+    <div className="relative flex items-baseline gap-2 pt-5 text-sm">
+      <Clip color={own} top={25} solid />
+      <h3 className="font-semibold">{item.answered ? "Answered" : item.state === "done" ? did : doing}</h3>
+      <span className="text-soft">with {item.model}{item.state === "stopped" && ", not finished"}</span>
+      {item.verdict && <span className={`ml-auto font-medium ${item.verdict === "pass" ? "" : "text-cut"}`}>{VERDICT[item.verdict]}</span>}
+    </div>
+  );
+}
+
+function Ask({ item, threadId }: Shown<"ask">) {
+  const plan = item.tool === "ExitPlanMode";
+  const open = item.state === "open";
+  const [error, setError] = useState("");
+  const team = item.tool === "TeamPlan";
+  const answer = async (allow: boolean) => {
+    if (team) return decidePlan(threadId, allow) ? undefined : setError("This task has already ended.");
+    const run = runOf(threadId);
+    if (!run) return setError("This agent has already finished.");
+    await answerAsk(run, threadId, item, allow).catch((e) => setError(String(e)));
+  };
+  if (!open)
+    return (
+      <p className="flex gap-2 text-sm text-soft">
+        <span className="shrink-0 font-medium">{{ allowed: "You allowed", denied: "You declined", expired: "No answer given to" }[item.state as "allowed"]}</span>
+        <span className="truncate font-mono text-[13px]">{plan || team ? "the plan" : item.detail || item.label}</span>
+      </p>
+    );
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 420, damping: 32 }} className="relative rounded-xl bg-raised p-4 shadow-lift ring-1 ring-line">
+      <Clip top={20} solid />
+      <p className="font-semibold">{team ? "Go ahead with this plan?" : plan ? "Ready to go ahead with this plan?" : item.label === "Run" ? "Run this command?" : item.label === "Edit" || item.label === "Write" ? "Change this file?" : `Allow ${item.label}?`}</p>
+      {team ? <p className="mt-1 text-sm text-soft">If you'd like it changed, stop here and say what's different.</p> : plan ? (
+        <div className="prose-agent mt-3 max-h-96 overflow-y-auto"><Markdown remarkPlugins={[remarkGfm]}>{item.detail}</Markdown></div>
+      ) : (
+        <pre className="mt-3 max-h-60 overflow-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] whitespace-pre-wrap select-text">{item.detail}</pre>
+      )}
+      <div className="mt-4 flex items-center gap-2">
+        <Button solid onClick={() => answer(true)}>{plan || team ? "Go ahead" : "Allow"}</Button>
+        <Button onClick={() => answer(false)}>{team ? "Stop here" : plan ? "Keep planning" : "Decline"}</Button>
+        {error && <span className="text-sm text-cut">{error}</span>}
+      </div>
+    </motion.div>
+  );
+}
+
+function Questions({ item, threadId }: Shown<"question">) {
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const questions = readQuestions(item.input);
+  if (item.state !== "open")
+    return (
+      <div className="space-y-1 text-sm text-soft">
+        {questions.map((q) => <p key={q.question}>{q.question} <span className="font-medium text-ink">{item.answers?.[q.question] ?? "No answer given"}</span></p>)}
+      </div>
+    );
+  const complete = questions.every((q) => picked[q.question]?.length);
+  const submit = () => {
+    const run = runOf(threadId);
+    if (run) answerQuestion(run, threadId, item, Object.fromEntries(questions.map((q) => [q.question, picked[q.question].join(", ")])));
+  };
+  return (
+    <div className="relative space-y-5 rounded-xl bg-raised p-4 shadow-lift ring-1 ring-line">
+      <Clip top={20} solid />
+      {questions.map((q) => (
+        <fieldset key={q.question}>
+          <legend className="mb-2 font-semibold">{q.question}</legend>
+          {q.options.map((o) => {
+            const on = !!picked[q.question]?.includes(o.label);
+            const toggle = () =>
+              setPicked((p) => {
+                const now = p[q.question] ?? [];
+                return { ...p, [q.question]: !q.multiSelect ? [o.label] : on ? now.filter((x) => x !== o.label) : [...now, o.label] };
+              });
+            return (
+              <button key={o.label} type="button" aria-pressed={on} onClick={toggle} className="mt-1 block w-full rounded-lg px-3 py-2 text-left text-sm ring-1 ring-line transition-colors ring-inset hover:bg-ink/5 aria-pressed:bg-ink aria-pressed:text-ground">
+                <span className="font-medium">{o.label}</span>
+                {o.description && <span className="block opacity-75">{o.description}</span>}
+              </button>
+            );
+          })}
+        </fieldset>
+      ))}
+      <Button solid disabled={!complete} onClick={submit}>Answer</Button>
+    </div>
+  );
+}

@@ -1,0 +1,208 @@
+import { Archive, ArrowDown, ArrowUp, Check, Columns, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
+import { motion } from "motion/react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { deleteFolder, moveToFolder, newFolder, patchFolder, placeFolder, visibleFolders } from "../lib/folders";
+import { deleteThread } from "../lib/runner";
+import { leaveSplit, openBeside, panesOf, patchThread, useHead, useStore } from "../lib/store";
+import type { Folder as FolderType, Head } from "../lib/types";
+import { Submenu } from "./Submenu";
+import { Button } from "./ui";
+
+const WIDTH = 232;
+
+/** The menu for a thread or a folder. Opens from its dots, a right-click, or the title at the top. */
+export function ThreadMenu() {
+  const menu = useStore((s) => s.menu);
+  const thread = useHead(menu?.id);
+  const folder = useStore((s) => s.folders.find((f) => f.id === s.menu?.id));
+  const key = menu ? `${menu.id} ${menu.x} ${menu.y}` : "";
+  if (menu && folder) return <Shell key={key} {...menu} label={`Actions for ${folder.name}`}><FolderItems folder={folder} /></Shell>;
+  return menu && thread ? <Shell key={key} {...menu} label={`Actions for ${thread.title}`}><ThreadItems thread={thread} place={menu.place === "title" ? "title" : "row"} /></Shell> : null;
+}
+
+const close = () => useStore.setState({ menu: null });
+
+function Item({ icon, children, run, danger, checked }: { icon?: ReactNode; children: ReactNode; run: () => void; danger?: boolean; checked?: boolean }) {
+  return (
+    <button type="button" data-option role={checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={checked} onClick={() => (close(), run())} className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium outline-none hover:bg-ink/6 focus:bg-ink/6 ${danger ? "text-cut" : ""}`}>
+      {icon} <span className="min-w-0 flex-1 truncate">{children}</span> {checked && <Check size={14} weight="bold" />}
+    </button>
+  );
+}
+
+function Shell({ x, y, label, children }: { x: number; y: number; label: string; children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+  const before = useRef(document.activeElement as HTMLElement | null);
+  const [top, setTop] = useState(y);
+
+  useLayoutEffect(() => setTop(Math.max(8, Math.min(y, innerHeight - root.current!.offsetHeight - 8))), [y]);
+  useEffect(() => {
+    // Without the ones in a menu that's open beside it.
+    const items = () => [...root.current!.querySelectorAll<HTMLElement>("button")].filter((b) => !b.closest("[popover]"));
+    items()[0].focus();
+    const outside = (e: PointerEvent) => !root.current?.contains(e.target as Node) && close();
+    const keys = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Tab") {
+        e.preventDefault();
+        close();
+        before.current?.focus();
+      }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const all = items();
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      all[(at + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length].focus();
+    };
+    addEventListener("pointerdown", outside);
+    addEventListener("keydown", keys);
+    addEventListener("resize", close);
+    addEventListener("blur", close);
+    return () => {
+      removeEventListener("pointerdown", outside);
+      removeEventListener("keydown", keys);
+      removeEventListener("resize", close);
+      removeEventListener("blur", close);
+    };
+  }, []);
+  return (
+    <motion.div
+      ref={root}
+      role="menu"
+      aria-label={label}
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ type: "spring", stiffness: 600, damping: 38 }}
+      style={{ width: WIDTH, left: Math.max(8, Math.min(x, innerWidth - WIDTH - 8)), top, transformOrigin: "top left" }}
+      className="fixed z-50 rounded-xl bg-raised p-1.5 shadow-lift ring-1 ring-line"
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+function ThreadItems({ thread, place }: { thread: Head; place: "row" | "title" }) {
+  const { view, threads, folders } = useStore.getState();
+  const open = view.page === "thread" ? view.id : "";
+  const together = panesOf(thread.id, threads).length > 1;
+  const inside = folders.some((f) => f.id === thread.folder);
+  return (
+    <>
+      {!thread.settled && <Item icon={thread.pinned ? <PushPinSlash size={16} /> : <PushPin size={16} />} run={() => patchThread(thread.id, (t) => ({ pinned: !t.pinned }))}>{thread.pinned ? "Unpin" : "Pin to top"}</Item>}
+      <Item icon={<PencilSimple size={16} />} run={() => useStore.setState({ renaming: { id: thread.id, place } })}>Rename</Item>
+      {!thread.settled && (
+        <Submenu label="Move to folder" icon={<Folder size={16} />}>
+          {folders.map((f) => <Item key={f.id} checked={f.id === thread.folder} run={() => moveToFolder(thread.id, f.id)}>{f.name}</Item>)}
+          <div className={folders.length ? "mt-1 border-t border-line pt-1" : ""}>
+            {inside && <Item icon={<FolderMinus size={16} />} run={() => moveToFolder(thread.id, undefined)}>Take out of folder</Item>}
+            <Item icon={<FolderPlus size={16} />} run={() => newFolder(thread.id)}>New folder</Item>
+          </div>
+        </Submenu>
+      )}
+      {together ? <Item icon={<Columns size={16} />} run={() => leaveSplit(thread.id)}>Take out of split view</Item> : open && open !== thread.id && <Item icon={<Columns size={16} />} run={() => openBeside(thread.id)}>Open beside this one</Item>}
+      <Item icon={<Archive size={16} />} run={() => patchThread(thread.id, (t) => ({ settled: !t.settled }))}>{thread.settled ? "Take out of archive" : "Archive"}</Item>
+      <div className="mt-1 border-t border-line pt-1"><Item icon={<Trash size={16} />} run={() => useStore.setState({ deleting: thread.id })} danger>Delete</Item></div>
+    </>
+  );
+}
+
+function FolderItems({ folder }: { folder: FolderType }) {
+  const { folders, threads } = useStore.getState();
+  const shown = visibleFolders(threads, folders);
+  const at = shown.findIndex((f) => f.id === folder.id);
+  const swap = (with_: number) => placeFolder(folder.id, folders.indexOf(shown[with_]));
+  return (
+    <>
+      <Item icon={<PencilSimple size={16} />} run={() => useStore.setState({ renamingFolder: folder.id })}>Rename</Item>
+      {at > 0 && <Item icon={<ArrowUp size={16} />} run={() => swap(at - 1)}>Move up</Item>}
+      {at < shown.length - 1 && <Item icon={<ArrowDown size={16} />} run={() => swap(at + 1)}>Move down</Item>}
+      <div className="mt-1 border-t border-line pt-1"><Item icon={<Trash size={16} />} run={() => deleteFolder(folder.id)} danger>Delete folder, keep chats</Item></div>
+    </>
+  );
+}
+
+/** Edits a thread's title in place. */
+export function RenameInput({ thread, className }: { thread: Head; className: string }) {
+  return <NameInput label="Chat name" name={thread.title} className={className} onDone={(title) => {
+    if (title) patchThread(thread.id, () => ({ title, titled: true }));
+    useStore.setState({ renaming: null });
+  }} />;
+}
+
+export function FolderNameInput({ folder, className }: { folder: FolderType; className: string }) {
+  return <NameInput label="Folder name" name={folder.name} className={className} onDone={(name) => {
+    if (name) patchFolder(folder.id, { name });
+    useStore.setState({ renamingFolder: null });
+  }} />;
+}
+
+/** Enter or clicking away saves, Escape doesn't. */
+function NameInput({ label, name, className, onDone }: { label: string; name: string; className: string; onDone: (name: string) => void }) {
+  const [text, setText] = useState(name);
+  const done = useRef(false);
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(save ? text.trim() : "");
+  };
+  return (
+    <input
+      autoFocus
+      aria-label={label}
+      value={text}
+      maxLength={120}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Enter") finish(true);
+        else if (e.key === "Escape") finish(false);
+      }}
+      className={`rounded-md bg-raised px-2 ring-1 ring-ink/40 select-text ${className}`}
+    />
+  );
+}
+
+export function DeleteDialog() {
+  const thread = useHead(useStore((s) => s.deleting));
+  return thread ? <Confirm key={thread.id} thread={thread} /> : null;
+}
+
+function Confirm({ thread }: { thread: Head }) {
+  const root = useRef<HTMLDialogElement>(null);
+  const yes = useRef<HTMLButtonElement>(null);
+  const project = useStore((s) => s.projects.find((p) => p.id === thread.projectId));
+  const close = () => useStore.setState({ deleting: null });
+  const busy = thread.status === "working" || thread.status === "waiting";
+  const copy = !!project && project.path !== thread.cwd;
+  const loose = !thread.projectId;
+
+  useEffect(() => {
+    if (!root.current?.open) root.current?.showModal();
+    // Opening a dialog focuses its first button, which is Cancel.
+    yes.current?.focus();
+  }, []);
+  return (
+    <dialog
+      ref={root}
+      aria-labelledby="delete-title"
+      onClose={close}
+      onPointerDown={(e) => e.target === e.currentTarget && close()}
+      className="m-auto w-[min(420px,calc(100vw-48px))] rounded-2xl bg-raised text-ink shadow-lift ring-1 ring-line backdrop:bg-ground/60"
+    >
+      <div className="p-5">
+        <h2 id="delete-title" className="text-lg font-semibold tracking-tight">Delete this chat?</h2>
+        <p className="mt-2 text-sm leading-relaxed text-soft">
+          <span className="font-medium break-words text-ink">{thread.title}</span> will be gone for good.
+          {busy && " Its agent is still working and will be stopped."} Files it changed stay as they are.
+        </p>
+        {copy && <p className="mt-2 text-sm leading-relaxed text-soft">Its separate copy of the project also stays, in <span className="font-mono text-[13px] break-all">{thread.cwd}</span>.</p>}
+        {loose && <p className="mt-2 text-sm leading-relaxed text-soft">Anything it made is in <span className="font-mono text-[13px] break-all">{thread.cwd}</span>.</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button onClick={close}>Cancel</Button>
+          <button ref={yes} type="button" onClick={() => (close(), deleteThread(thread.id))} className="h-9 rounded-lg bg-cut px-3.5 text-sm font-medium text-ground transition hover:opacity-85 active:translate-y-px">Delete</button>
+        </div>
+      </div>
+    </dialog>
+  );
+}

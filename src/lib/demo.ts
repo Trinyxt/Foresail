@@ -1,0 +1,154 @@
+/** Sample threads for looking at the interface in a browser. Never part of the built app. */
+import type { Handlers, Native } from "./native";
+import type { Thread } from "./types";
+
+const now = Date.now();
+const min = 60_000;
+const base = { cwd: "D:/code/harbor", model: "", mode: "ask" as const, plan: false, sessions: {}, unread: false, settled: false, queue: [] };
+
+const threads: Thread[] = [
+  { ...base, id: "t1", title: "Rate limit the public search endpoint", projectId: "p1", branch: "foresail/search-rate-limit", agentId: "claude", status: "waiting", updatedAt: now - 1 * min, items: [
+    { id: "1", kind: "user", text: "Add a rate limit to the public search endpoint. 60 requests a minute per API key." },
+    { id: "2", kind: "tool", label: "Read", detail: "src/routes/search.ts", state: "done", output: "export const search = router.get('/search', handler)" },
+    { id: "3", kind: "tool", label: "Search", detail: "rateLimit|throttle", state: "done", output: "No matches" },
+    { id: "4", kind: "text", agentId: "claude", text: "Search has no limit today. I added a sliding window of 60 requests a minute per API key. The counters need a new table, so I have to run the migration." },
+    { id: "5", kind: "tool", label: "Edit", detail: "src/routes/search.ts", state: "done" },
+    { id: "6", kind: "ask", tool: "Bash", label: "Run", detail: "npm run db:migrate", input: {}, state: "open" },
+  ] },
+  { ...base, id: "t2", title: "Sync offline edits on reconnect", projectId: "p1", branch: "foresail/offline-sync", agentId: "codex", status: "working", startedAt: now - 2 * min, updatedAt: now - 2 * min, items: [
+    { id: "1", kind: "user", text: "Notes typed offline are lost on reload. Queue edits locally and sync them when we reconnect." },
+    { id: "2", kind: "thinking", text: "Edits go straight to the API. I need a queue that survives a reload, so IndexedDB." },
+    { id: "3", kind: "tool", label: "Read", detail: "src/notes/store.ts", state: "done" },
+    { id: "4", kind: "tool", label: "Edit", detail: "src/notes/queue.ts", state: "done" },
+    { id: "5", kind: "tool", label: "Run", detail: "npm test -- notes", state: "running" },
+  ] },
+  { ...base, id: "t3", title: "Fix the flaky checkout test", projectId: "p1", branch: "main", agentId: "claude", status: "idle", unread: true, updatedAt: now - 24 * min, items: [
+    { id: "1", kind: "user", text: "The checkout test fails about one run in ten. Find out why and fix it." },
+    { id: "2", kind: "tool", label: "Run", detail: "npx vitest run checkout --repeat 40", state: "failed", output: "3 of 40 runs failed\nExpected 'paid', received 'pending'" },
+    { id: "3", kind: "tool", label: "Edit", detail: "test/checkout.test.ts", state: "done" },
+    { id: "4", kind: "text", agentId: "claude", text: "The test read the order before the payment webhook had been handled, so it passed only when the webhook won the race.\n\nIt now waits for the order to change state instead of sleeping for 200 ms.\n\n| Check | Result |\n| --- | --- |\n| Checkout test, 200 runs | All passed |\n| Full suite | 312 passed |\n\nThe fix is one helper in `test/checkout.test.ts`:\n\n```ts\nawait waitFor(() => orders.get(id).status === \"paid\");\n```" },
+    { id: "5", kind: "end", seconds: 134 },
+    { id: "6", kind: "user", text: "Is anything else in the suite waiting with a sleep?" },
+    { id: "7", kind: "text", agentId: "claude", text: "Two more, both in the refunds tests. They haven't failed yet, but they have the same race. Want me to change them too?" },
+    { id: "8", kind: "end", seconds: 19 },
+  ] },
+  { ...base, id: "t4", title: "Rewrite the quickstart guide", projectId: "p2", agentId: "opencode", status: "idle", updatedAt: now - 130 * min, items: [{ id: "1", kind: "user", text: "Rewrite the quickstart so someone can follow it in five minutes." }] },
+  { ...base, id: "t5", title: "Export notes as CSV", projectId: "p2", agentId: "gemini", status: "failed", updatedAt: now - 300 * min, items: [
+    { id: "1", kind: "user", text: "Add a CSV export to the notes list." },
+    { id: "2", kind: "error", text: "Individual quota reached. Resets in 31h0m14s." },
+  ] },
+  { ...base, id: "t6", title: "Upgrade to Node 24", projectId: "p1", branch: "main", agentId: "codex", status: "idle", settled: true, updatedAt: now - 2000 * min, items: [{ id: "1", kind: "user", text: "Upgrade to Node 24." }] },
+  ...["Paginate the notes list", "Cache avatars", "Log slow queries", "Move emails to templates", "Tidy the build script", "Add a health check"].map((title, i): Thread => ({ ...base, id: `m${i}`, title, projectId: "p1", branch: "main", agentId: i % 2 ? "codex" : "claude", status: "idle", updatedAt: now - (400 + i * 300) * min, items: [{ id: "1", kind: "user", text: title }] })),
+  ...["Plan a week of dinners", "Names for a running club"].map((title, i): Thread => ({ ...base, id: `n${i}`, title, projectId: "", cwd: "C:/Users/you/.foresail/chats", agentId: "claude", status: "idle", pinned: !i, updatedAt: now - (90 + i * 700) * min, items: [{ id: "1", kind: "user", text: title }] })),
+];
+
+const patch = (a: string) => a.trim();
+let h: Handlers;
+const emit = (run: string, o: unknown) => h.line(run, "out", JSON.stringify(o));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const answers = new Map<string, () => void>();
+const stopped = new Set<string>();
+const shells = new Map<string, (text: string) => void>();
+
+async function pretend(run: string) {
+  await wait(500);
+  emit(run, { type: "system", subtype: "init", session_id: "demo" });
+  emit(run, { type: "assistant", message: { content: [{ type: "tool_use", id: run + "a", name: "Read", input: { file_path: "README.md" } }] } });
+  await wait(900);
+  emit(run, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: run + "a", content: "# Harbor" }] } });
+  emit(run, { type: "control_request", request_id: run + "q", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npm test" } } });
+  await new Promise<void>((r) => answers.set(run, r));
+  const text = "This is a sample reply, because agents only run in the desktop app. **Formatting** works, and so does `code`.";
+  for (const word of text.split(/(?<= )/)) {
+    if (stopped.has(run)) return;
+    emit(run, { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: word } } });
+    await wait(40);
+  }
+  emit(run, { type: "assistant", message: { content: [{ type: "text", text }] } });
+  emit(run, { type: "result", subtype: "success", result: text });
+}
+
+export const demo: Native = {
+  async listen(handlers) { h = handlers; },
+  load: async () => ({ chats: {}, state: {
+    threads,
+    projects: [{ id: "p1", name: "harbor", path: "D:/code/harbor" }, { id: "p2", name: "fieldnotes", path: "D:/code/fieldnotes" }],
+    draft: { projectId: "p1" },
+  } }),
+  save: async () => {},
+  find: async (c) => Object.fromEntries(c.map((x) => [x, `C:/tools/${x}.exe`])),
+  start: async ({ run, args }) => {
+    const later = (hours: number) => new Date(now + hours * 60 * min).toISOString();
+    if (args[0] === "models") {
+      for (const [slug, name, levels] of [["gemini-4-neon", "Gemini 4 Neon", "Low Medium High XHigh"], ["gemini-4-hydrogen", "Gemini 4 Hydrogen", "Low Medium High XHigh"], ["claude-opus-5-5", "Claude Opus 5.5", "Low Medium High"]]) for (const l of levels.split(" ")) h.line(run, "out", `${slug}-${l.toLowerCase()}\t${name} (${l})`);
+      return h.exit(run, 0);
+    }
+    if (args[0] === "usage") {
+      const bucket = (window: string, remaining_fraction: number, hours: number) => ({ window, remaining_fraction, reset_time: later(hours) });
+      emit(run, { status: "SUCCESS", command: { data: { groups: [{ name: "Gemini Models", buckets: [bucket("weekly", 0.66, 90), bucket("5h", 0.88, 3)] }, { name: "Claude and GPT models", buckets: [bucket("weekly", 0.99, 90), bucket("5h", 1, 5)] }] } } });
+      return h.exit(run, 0);
+    }
+    if (args.includes("app-server")) emit(run, { id: 1, result: { rateLimits: { primary: { usedPercent: 5, windowDurationMins: 300, resetsAt: Date.parse(later(4)) / 1000 }, secondary: { usedPercent: 26, windowDurationMins: 10_080, resetsAt: Date.parse(later(130)) / 1000 } } } });
+    if (args.includes("--strict-mcp-config")) emit(run, { response: { request_id: "get_usage", response: { rate_limits: { five_hour: { utilization: 40, resets_at: later(2) }, seven_day: { utilization: 80, resets_at: later(60) } } } } });
+    if (!args.includes("--strict-mcp-config")) return void pretend(run);
+    const model = (value: string, displayName: string, description = "") => ({ value, displayName, description, supportsEffort: !value.includes("sonnet"), supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] });
+    emit(run, { type: "control_response", response: { response: { account: { subscriptionType: "Sample plan" }, commands: [{ name: "compact", description: "Free up context by summarizing the conversation so far" }, { name: "context", description: "Show current context usage" }], models: [model("default", "Default (recommended)", "Opus 5.5 · Best for everyday, complex tasks"), model("opus", "Opus 5.5", "For complex work and everyday tasks"), model("haiku", "Haiku 5.5", "Fastest for quick answers"), model("claude-opus-5", "Opus 5"), model("claude-sonnet-5", "Sonnet 5")] } } });
+  },
+  write: async (run) => answers.get(run)?.(),
+  finish: async () => {},
+  stop: async (run) => void stopped.add(run),
+  repo: async () => ({ branch: "main", has_commits: true }),
+  changes: async () => [
+    { path: "test/checkout.test.ts", added: false, patch: patch(`
+@@ -14,9 +14,9 @@ describe("checkout", () => {
+   const id = await checkout(cart);
+   await webhook.deliver(id);
+-  await sleep(200);
++  await waitFor(() => orders.get(id).status === "paid");
+ 
+-  expect(orders.get(id).status).toBe("paid");
++  expect(orders.get(id)).toMatchObject({ status: "paid", total: 4200 });
+ });`) },
+    { path: "test/helpers/wait-for.ts", added: true, patch: patch(`
+@@ -0,0 +1,7 @@
++export async function waitFor(ready: () => boolean, limit = 5000) {
++  const end = Date.now() + limit;
++  while (!ready()) {
++    if (Date.now() > end) throw new Error("Timed out waiting");
++    await new Promise((r) => setTimeout(r, 10));
++  }
++}`) },
+  ],
+  folderExists: async () => true,
+  importSessions: async () => [],
+  importSession: async () => ({ entries: [], lastReply: null }),
+  importExportList: async () => [],
+  importExportRead: async () => [],
+  pickExport: async () => null,
+  chatFolder: async (name) => `D:/chats/${name}`,
+  tidyChatFolder: async () => {},
+  worktree: async (_c, name) => ({ path: `D:/copies/${name}`, branch: `foresail/${name}` }),
+  commit: async () => {},
+  openTerminal: async (id, cwd, _c, _r, onData) => {
+    shells.set(id, (text) => onData(new TextEncoder().encode(text).buffer));
+    shells.get(id)!(`Sample terminal. The desktop app opens a real shell here.\r\n\x1b[32m${cwd}\x1b[0m> `);
+  },
+  writeTerminal: async (id, data) => shells.get(id)?.(data === "\r" ? "\r\n> " : data),
+  resizeTerminal: async () => {},
+  endTerminal: async (id) => void shells.delete(id),
+  onTerminalEnded: async () => {},
+  shellCommand: async (script) => ["shell", [script]],
+  saveUpload: async (name) => name,
+  readUpload: async () => "",
+  removeUploads: async () => {},
+  pruneUploads: async () => {},
+  setZoom: async () => {},
+  claudeExtras: async () => ({ tools: ["playwright", "photoshop"], skills: [{ folder: "frontend-design", name: "frontend-design", hint: "Guidance for distinctive visual design." }] }),
+  providerModels: async () => null,
+  providerSave: async () => ({ status: 401, body: "" }),
+  providerRemove: async () => {},
+  dataDir: async () => "",
+  onDrop: async () => () => {},
+  pickFiles: async () => ["D:/notes/brief.pdf"],
+  pickFolder: async () => "D:/code/new-project",
+};
