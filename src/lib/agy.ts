@@ -43,5 +43,8 @@ export function readLimits(text: string): Limit[] | undefined {
   }
 }
 
+/** With nobody there to ask, agy turns down its own edits unless it's told they're fine. Commands stay up to its own settings. */
+export const agyCoderArgs = (agent: Agent) => (agent.args.some((a) => /^--(mode|dangerously-skip-permissions)\b/.test(a)) ? [] : ["--mode", "accept-edits"]);
+
 /** The model goes in front of the person's own options, unless those already choose one. */
 export const agyArgs = (agent: Agent, model: string, effort: string) => (!model || agent.args.some((a) => a.startsWith("--model") || a.includes("{model}")) ? [] : ["--model", effort ? `${model}-${effort}` : model]);

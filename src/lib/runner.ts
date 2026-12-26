@@ -5,7 +5,7 @@ import { native, type Handlers, type StartOptions } from "./native";
 import { modelsOf } from "./catalog";
 import { addItem, closeOpenItems, filesOf, go, patchItem, folderFor, panesOf, patchThread, threadById, uid, useStore } from "./store";
 import { endTerminal } from "./terminals";
-import { changedFiles, checkPrompt, CODE_PROMPT, fixPrompt, handOver, planPrompt, readMark, roleAgent, teamNotes, textOf } from "./team";
+import { canTeam, changedFiles, checkPrompt, CODE_PROMPT, fixPrompt, handOver, planPrompt, readMark, roleAgent, teamNotes, textOf } from "./team";
 import { serverFor } from "./providers";
 import { addTokens, refreshUsage } from "./usage";
 import { changedBetween, look, savesFrom, undoNote, watchFiles } from "./undo";
@@ -210,7 +210,7 @@ export function stopShell(threadId: string, id: string) {
 async function takeTurn(threadId: string, { text, files = [] }: Message, past: Save[] = []) {
   const { agents, settings } = useStore.getState();
   const agent = agents.find((a) => a.id === threadById(threadId)?.agentId);
-  const inTeam = !!threadById(threadId)?.team && !!agent && agent.driver !== "text" && !text.startsWith("/");
+  const inTeam = !!threadById(threadId)?.team && !!agent && canTeam(agent) && !text.startsWith("/");
   const notes = text.startsWith("/") ? "" : teamNotes(threadById(threadId)!.items, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id) + shellNotes(threadById(threadId)!);
   const prompt = notes + text;
   if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [text, ...files.map((f) => f.name)].join("\n"));
@@ -275,11 +275,11 @@ async function takeTurn(threadId: string, { text, files = [] }: Message, past: S
   const planner = roleAgent(settings.team, "plan", agents);
   const coder = roleAgent(settings.team, "code", agents);
   /** The coder was there for the planning, so it only needs telling to begin. */
-  const together = planner?.id === coder?.id;
+  const together = planner?.id === coder?.id && coder?.driver !== "text";
   if (!inTeam) return start(prompt, finish).catch((e) => finish(String(e)));
 
   if (!planner || !coder || !roleAgent(settings.team, "check", agents)) return finish("Someone in the team has been removed. Pick models again under Team.");
-  if (coder.driver === "codex" && threadById(threadId)?.mode === "ask") return finish(`${coder.name} can't stop to ask here, so with "Ask first" it isn't able to change files. Pick another permission below, or a Claude model to code, then try again.`);
+  if (coder.driver !== "claude" && threadById(threadId)?.mode === "ask") return finish(`${coder.name} can't stop to ask here, so with "Ask first" it isn't able to change files. Pick another permission below, or a Claude model to code, then try again.`);
 
   /** One model's part of the work. Resolves with what it wrote once its process has ended, so the next one finds the conversation saved. */
   const play = (role: TeamRole, words: string, fixing = false) =>
@@ -303,10 +303,12 @@ async function takeTurn(threadId: string, { text, files = [] }: Message, past: S
         const mine = items.slice(items.findIndex((i) => i.id === stepId));
         const last = mine.findLast((i) => i.kind === "text");
         const { mark } = readMark(last?.kind === "text" ? last.text : "");
-        patchThread(threadId, (t) => ({ items: t.items.map((i) => (i.id === stepId && i.kind === "step" ? { ...i, state: "done" as const } : i.id === last?.id && i.kind === "text" ? { ...i, text: readMark(i.text).text } : i)) }));
+        patchThread(threadId, (t) => ({ items: t.items.map((i) => (i.id === stepId && i.kind === "step" ? { ...i, state: "done" as const } : i.id === last?.id && i.kind === "text" ? { ...i, text: readMark(i.text).text, live: false } : i)) }));
         resolve({ mark, text: readMark(textOf(mine)).text, items: mine, stepId });
       };
-      entry.exit = (error) => (ended ? over() : finish(error ?? `${actor.name} stopped before finishing.`));
+      // One that only prints text is done when it closes.
+      const replied = () => actor.driver === "text" && threadById(threadId)!.items.slice(threadById(threadId)!.items.findIndex((i) => i.id === stepId)).some((i) => i.kind === "text" && i.text.trim());
+      entry.exit = (error) => (ended || (!error && replied()) ? over() : finish(error ?? `${actor.name} stopped before finishing.`));
       const done = (error?: string) => {
         if (error) return finish(error);
         ended = true;
@@ -352,7 +354,7 @@ async function takeTurn(threadId: string, { text, files = [] }: Message, past: S
     if (verdict !== "problems") return finish();
     if (fixes >= most) return finish(`The checker ${most ? `still found problems after ${most === 1 ? "a round" : `${most} rounds`} of fixes` : "found problems"}. What it found is above.`);
     report = check.text;
-    const more = changedFiles((await play("code", fixPrompt(report), true)).items);
+    const more = changedFiles((await play("code", coder.driver === "text" ? `${handOver(request, plan.text)}\n\nThat has been done already. ${fixPrompt(report)}` : fixPrompt(report), true)).items);
     changed.push(...more.filter((f) => !changed.includes(f)));
   }
 }

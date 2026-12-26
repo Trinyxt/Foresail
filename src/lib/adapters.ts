@@ -1,4 +1,4 @@
-import { agyArgs, isAgy } from "./agy";
+import { agyArgs, agyCoderArgs, isAgy } from "./agy";
 import { chatArgs } from "./claude";
 import { native, type StartOptions } from "./native";
 import { serverArgs, serverFor, usualModel } from "./providers";
@@ -100,12 +100,12 @@ const resultText = (content: Json): string =>
   typeof content === "string" ? content : Array.isArray(content) ? content.map((c) => c.text ?? "").join("\n") : "";
 
 /** A short transcript, for an agent joining a thread it hasn't seen. */
-function catchUp(thread: Thread, prompt: string) {
+function catchUp(thread: Thread, prompt: string, most = 24_000) {
   const past = thread.items
     .slice(0, thread.items.findLastIndex((i) => i.kind === "user"))
     .flatMap((i) => (i.kind === "user" ? [`User: ${i.text}`] : i.kind === "text" ? [`Assistant: ${i.text}`] : []))
     .join("\n\n");
-  return past ? `Here is the conversation so far:\n\n${past.slice(-24_000)}\n\nContinue from there. The new message is:\n\n${prompt}` : prompt;
+  return past && most > 0 ? `Here is the conversation so far:\n\n${past.slice(-most)}\n\nContinue from there. The new message is:\n\n${prompt}` : prompt;
 }
 
 const withFiles = (prompt: string, paths: string[]) => (paths.length ? `${prompt}\n\nAttached files:\n${paths.map((p) => `- ${p}`).join("\n")}`.trim() : prompt);
@@ -325,12 +325,14 @@ function codex({ thread, agent, prompt, files, role, spent, done }: TurnContext)
 
 /* ---- Anything else: whatever it prints is the reply ---- */
 
-function plain({ thread, agent, prompt, files }: TurnContext): Turn {
+function plain({ thread, agent, prompt, files, role }: TurnContext): Turn {
   const text = live(thread.id, "text", agent.id);
-  const full = catchUp(thread, withFiles(prompt, files.map((f) => f.source ?? f.path)));
   const viaArgs = agent.args.some((a) => a.includes("{prompt}"));
+  const words = withFiles(prompt, files.map((f) => f.source ?? f.path));
+  // Windows takes about 32,000 characters on a command line.
+  const full = role === "check" ? words : catchUp(thread, words, viaArgs ? Math.min(24_000, 29_000 - words.length) : undefined);
   return {
-    start: { args: [...(isAgy(agent) ? agyArgs(agent, thread.model, effortFor(thread, agent)) : []), ...agent.args.map((a) => a.replaceAll("{prompt}", full).replaceAll("{model}", thread.model))], input: viaArgs ? null : full, keepOpen: false },
+    start: { args: [...(isAgy(agent) ? [...agyArgs(agent, thread.model, effortFor(thread, agent)), ...(role === "code" ? agyCoderArgs(agent) : [])] : []), ...agent.args.map((a) => a.replaceAll("{prompt}", full).replaceAll("{model}", thread.model))], input: viaArgs ? null : full, keepOpen: false },
     // eslint-disable-next-line no-control-regex
     line: (raw) => text.append(raw.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "") + "\n"),
   };

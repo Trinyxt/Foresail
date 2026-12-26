@@ -5,7 +5,7 @@ import { commandsFor, refreshCommands } from "../lib/commands";
 import { greeting } from "../lib/greeting";
 import { startThreads } from "../lib/runner";
 import { modelsOf, problemWith } from "../lib/catalog";
-import { ROLES, roleAgent } from "../lib/team";
+import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { addProject, go, setDraft, useStore, usePick } from "../lib/store";
 import type { Attachment } from "../lib/types";
 import BlurText from "./bits/BlurText";
@@ -100,7 +100,7 @@ export function Home() {
             <>
               <ProjectPicker value={draft.projectId} onPick={(projectId) => setDraft({ projectId })} onAdd={addProject} />
               <ModePicker up={false} value={draft.mode} agents={chosen} onPick={(mode) => setDraft({ mode })} />
-              {speaker && speaker.driver !== "text" && <TeamPicker up={false} on={draft.team} onChange={(team) => setDraft({ team })} />}
+              {speaker && canTeam(speaker) && <TeamPicker up={false} on={draft.team} onChange={(team) => setDraft({ team })} />}
               <Toggle icon="plan" on={draft.plan} onChange={(plan) => setDraft({ plan })} hint="Agree on a plan before anything is changed">Plan first</Toggle>
               {draft.projectId !== "" && <Toggle icon="branch" on={draft.worktree || (!draft.team && picked.length > 1)} onChange={(worktree) => setDraft({ worktree })} hint="Work in a separate copy on a new branch">Separate copy</Toggle>}
             </>

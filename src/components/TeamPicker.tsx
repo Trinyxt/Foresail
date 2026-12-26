@@ -1,7 +1,7 @@
 import { UsersThree } from "@phosphor-icons/react";
 import { allowedEffort, problemWith, effortName, effortsOf, modelsOf } from "../lib/catalog";
 import { setSettings, usePick } from "../lib/store";
-import { ROLES, roleAgent } from "../lib/team";
+import { canTeam, ROLES, roleAgent } from "../lib/team";
 import type { TeamRole } from "../lib/types";
 import { Select } from "./Select";
 import { Popover, Switch } from "./ui";
@@ -10,13 +10,13 @@ import { Popover, Switch } from "./ui";
 export function TeamRoles() {
   const { settings, agents, catalogs, found, keys } = usePick("settings", "agents", "catalogs", "found", "keys");
   const { team } = settings;
-  // Only agents that say when they're done and let a model be picked can take part.
-  const able = agents.filter((a) => a.driver !== "text" && ((found[a.command] && !problemWith(a, { found, keys })) || ROLES.some((r) => roleAgent(team, r.id, agents)?.id === a.id)));
+  const able = agents.filter((a) => canTeam(a) && ((found[a.command] && !problemWith(a, { found, keys })) || ROLES.some((r) => roleAgent(team, r.id, agents)?.id === a.id)));
+  const missing = agents.filter((a) => canTeam(a) && found[a.command] === null && !able.includes(a));
   const models = [false, true].flatMap((older) =>
     able.flatMap((a) =>
       modelsOf(a, catalogs)
         .filter((m) => !!m.older === older)
-        .map((m) => ({ value: `${a.id}|${m.id}`, name: m.id ? m.name : `${a.name}'s default`, group: [a.name, m.group, older && "more models"].filter(Boolean).join(", ") })),
+        .map((m) => ({ value: `${a.id}|${m.id}`, name: m.id ? m.name : `${a.name}'s default`, group: [a.name, m.group !== a.name && m.group, older && "more models"].filter(Boolean).join(", ") })),
     ),
   );
   const set = (role: TeamRole, change: Partial<{ agentId: string; model: string; effort: string }>) => setSettings({ team: { ...team, [role]: { ...team[role], ...change } } });
@@ -54,6 +54,7 @@ export function TeamRoles() {
           </div>
         );
       })}
+      {missing.map((a) => <p key={a.id} className="text-[13px] leading-snug text-soft">{a.name} can join once it's installed. Foresail looks for "{a.command}".</p>)}
       <div className="flex items-center gap-3 border-t border-line pt-3 text-sm">
         <span className="flex-1">If the check finds problems</span>
         <Select

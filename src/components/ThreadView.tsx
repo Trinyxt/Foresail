@@ -7,7 +7,7 @@ import { answerAsk, answerQuestion, readQuestions } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
 import { decidePlan, editMessage, runOf, send, sendQueued, stop, stopShell } from "../lib/runner";
 import { patchThread, threadById, useHead, useStore } from "../lib/store";
-import { ROLES, roleAgent } from "../lib/team";
+import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { mark } from "../lib/search";
 import { canUndo } from "../lib/undo";
 import { count, totalOf } from "../lib/usage";
@@ -28,7 +28,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
   const terminal = useStore((s) => !!s.terminals[id]);
   const [away, setAway] = useState(false);
   const agent = agents.find((a) => a.id === thread?.agentId);
-  const team = !!agent && agent.driver !== "text" && !!thread?.team;
+  const team = !!agent && canTeam(agent) && !!thread?.team;
   const busy = thread?.status === "working" || thread?.status === "waiting";
 
   if (!thread) return <p className="m-auto text-soft">This chat has been deleted.</p>;
@@ -60,7 +60,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
               <>
                 {!team && <AgentPicker agentId={thread.agentId} model={thread.model} onPick={(agentId, model) => patchThread(id, () => ({ agentId, model }))} />}
                 {!team && <EffortPicker agent={agent} model={thread.model} value={thread.effort} onPick={(effort) => patchThread(id, () => ({ effort }))} />}
-                {agent && agent.driver !== "text" && <TeamPicker on={team} onChange={(team) => patchThread(id, () => ({ team }))} />}
+                {agent && canTeam(agent) && <TeamPicker on={team} onChange={(team) => patchThread(id, () => ({ team }))} />}
                 <ModePicker value={thread.mode} agents={team ? ROLES.flatMap((r) => roleAgent(settings.team, r.id, agents) ?? []) : agent ? [agent] : []} onPick={(mode) => patchThread(id, () => ({ mode }))} />
                 <Toggle icon="plan" on={thread.plan} onChange={(plan) => patchThread(id, () => ({ plan }))} hint="Agree on a plan before anything is changed">Plan first</Toggle>
               </>

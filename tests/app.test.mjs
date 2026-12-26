@@ -175,6 +175,60 @@ test("shows what the checker changed itself", async () => {
   assert.equal(savesFrom(chat("c").items, kinds("user")[0].id).length, 1);
 });
 
+/** Puts agy in some of the jobs, and has it reply with `say(words, args)`. */
+function agyTeam(jobs, reply) {
+  const { settings } = store.useStore.getState();
+  store.useStore.setState({ settings: { ...settings, team: { ...settings.team, ...Object.fromEntries(jobs.map((j) => [j, { agentId: "gemini", model: "gemini-3-pro", effort: "" }])) } } });
+  const others = rust.agent;
+  rust.agent = (o) => {
+    if (o.command !== "agy") return others(o);
+    const { text, code = 0 } = reply(o.args.at(-1), o.args);
+    if (text) text.split("\n").forEach((l) => o.say(l));
+    o.exit(code);
+  };
+}
+
+test("agy does every job in a team", async () => {
+  fresh({ team: true, agentId: "gemini", mode: "edits" });
+  let checks = 0;
+  const heard = [];
+  agyTeam(["plan", "code", "check"], (words, args) => {
+    heard.push([words, args]);
+    if (/^You are the checker/.test(words)) return { text: checks++ ? "Good.\n[verdict: pass]" : "Bad line 3.\n[verdict: problems]" };
+    return { text: /planner in a team/.test(words) ? "The plan." : ((rust.files["a.ts"] = String(heard.length)), "Coded.") };
+  });
+  runner.send("c", "do it");
+  await until(idle);
+  assert.equal(chat("c").status, "idle");
+  assert.deepEqual(kinds("step").map((s) => [s.role, s.verdict]), [["plan", undefined], ["code", undefined], ["check", "problems"], ["code", undefined], ["check", "pass"]]);
+  assert.deepEqual(kinds("text").map((i) => i.text.trim()), ["The plan.", "Coded.", "Bad line 3.", "Coded.", "Good."]);
+  // It remembers nothing between steps, so each one gets everything.
+  assert.match(heard[1][0], /do it[^]*The plan\./);
+  assert.match(heard[3][0], /do it[^]*The plan\.[^]*Bad line 3/);
+  assert.match(heard[2][0], /- a\.ts/);
+  assert.deepEqual(heard.map(([, a]) => a.includes("accept-edits")), [false, true, false, true, false]);
+  assert.ok(heard.every(([, a]) => a.includes("gemini-3-pro")));
+});
+
+test("agy codes for a Claude planner", async () => {
+  fresh({ team: true });
+  crew(() => "[verdict: pass]");
+  agyTeam(["code"], () => ({ text: "Coded." }));
+  runner.send("c", "do it");
+  await until(idle);
+  assert.deepEqual([chat("c").status, kinds("step").length], ["idle", 3]);
+});
+
+for (const [what, answer] of [["fails", { text: "half", code: 1 }], ["says nothing", {}]])
+  test(`a team stops when agy ${what}`, async () => {
+    fresh({ team: true });
+    crew(() => "[verdict: pass]");
+    agyTeam(["code"], () => answer);
+    runner.send("c", "do it");
+    await until(idle);
+    assert.deepEqual([chat("c").status, kinds("step").length], ["failed", 2]);
+  });
+
 test("a team still works without snapshots", async () => {
   fresh({ team: true });
   const heard = crew(() => "[verdict: pass]");

@@ -1,5 +1,9 @@
 /** The hand-offs when a task goes through three models: one plans, one codes, one checks. */
+import { isAgy } from "./agy";
 import type { Agent, Item, Team, TeamRole } from "./types";
+
+/** Whether an agent can take part: its model can be picked, and it says when it has finished or failed. */
+export const canTeam = (a: Agent) => a.driver !== "text" || isAgy(a);
 
 export const ROLES: { id: TeamRole; name: string; hint: string }[] = [
   { id: "plan", name: "Plans", hint: "Looks into it and writes the plan" },

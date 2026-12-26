@@ -1,5 +1,10 @@
 # What's new
 
+## 0.7.1 (2026-12-26)
+
+- Gemini (agy) can plan, code or check in a team
+- The team menu says when an agent is missing because it isn't installed
+
 ## 0.7.0 (2026-12-26)
 
 - Keep the winner: compare what each agent did in split view, and bring the version you like into your project
