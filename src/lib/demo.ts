@@ -136,6 +136,8 @@ export const demo: Native = {
   folderExists: async () => true,
   importSessions: async () => [],
   importSession: async () => ({ entries: [], lastReply: null, spent: null }),
+  notify: async (_, title, text) => console.info(`${title}: ${text}`),
+  onOpenChat: async () => {},
   updateCheck: async () => ({ version: "9.9.9", automatic: true, ready: false }),
   updateDownload: () => new Promise((r) => setTimeout(r, 1500)),
   updateRelaunch: async () => location.reload(),

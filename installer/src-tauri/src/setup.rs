@@ -181,6 +181,8 @@ pub fn uninstall(data: bool) -> Result<(), String> {
         let _ = fs::rename(&remover, env::temp_dir().join(format!("foresail-removed-{}.exe", std::process::id())));
     }
     let _ = fs::remove_dir(&folder);
+    // The name and picture the app gave Windows for its alerts.
+    let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(format!(r"Software\Classes\AppUserModelId\{DATA}"));
     gone(RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(key())).map_err(|e| e.to_string())
 }
 

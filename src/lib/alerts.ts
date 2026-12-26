@@ -1,0 +1,50 @@
+import { duration } from "../components/ui";
+import { native } from "./native";
+import { go, threadById, useStore } from "./store";
+import type { Thread } from "./types";
+
+const short = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 160);
+
+/** What it's waiting for, from the last thing that's still open. */
+function wants({ items }: Thread) {
+  const open = items.findLast((i) => (i.kind === "ask" || i.kind === "question") && i.state === "open");
+  if (open?.kind === "question") return `Has a question: ${open.input.questions?.[0]?.question ?? "open the chat to see it"}`;
+  if (open?.kind !== "ask") return "Needs you";
+  if (open.tool === "TeamPlan" || open.tool === "ExitPlanMode") return "Has a plan ready for you to look over";
+  if (open.label === "Run") return `Wants to run ${open.detail}`;
+  if (open.label === "Edit" || open.label === "Write") return `Wants to change ${open.detail}`;
+  return `Wants to use ${open.label}`;
+}
+
+/** What to say about a chat that just stopped working, if anything. */
+function news(thread: Thread) {
+  if (thread.status === "waiting") return wants(thread);
+  const end = thread.items.findLast((i) => i.kind === "end");
+  if (thread.status === "failed") {
+    const error = thread.items.findLast((i) => i.kind === "error");
+    return `Failed${error?.kind === "error" ? `: ${error.text}` : ""}`;
+  }
+  // You stopped it yourself, so you know.
+  if (thread.status !== "idle" || end?.kind !== "end" || end.stopped) return "";
+  return `Finished in ${duration(end.seconds)}`;
+}
+
+/** Tells you when a chat finishes, fails or needs you, unless you're already in the app. */
+export async function connectAlerts() {
+  await native.onOpenChat((id) => {
+    if (threadById(id)) (useStore.setState({ settingsOpen: false, palette: false, menu: null }), go({ page: "thread", id }));
+  });
+  useStore.subscribe((now, before) => {
+    if (now.threads === before.threads || document.hasFocus()) return;
+    for (const { id, status } of now.threads) {
+      const was = before.threads.find((t) => t.id === id)?.status;
+      if (status === was || status === "working" || (was !== "working" && was !== "waiting")) continue;
+      // A message that was waiting its turn starts right away. Then it isn't finished yet.
+      queueMicrotask(() => {
+        const thread = threadById(id);
+        const text = thread?.status === status && news(thread);
+        if (text) native.notify(id, short(thread.title), short(text)).catch((e) => console.error("Couldn't show an alert", e));
+      });
+    }
+  });
+}

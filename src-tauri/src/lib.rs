@@ -5,6 +5,7 @@ mod git;
 mod import;
 mod import_agy;
 mod import_codex;
+mod notify;
 mod providers;
 mod saved;
 mod terminal;
@@ -16,18 +17,19 @@ use tauri::{Manager, RunEvent, WindowEvent};
 pub fn run() {
     tauri::Builder::default()
         // Two at once would save over each other's chats. Has to come before everything else.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| notify::show_window(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(agents::Agents::default())
         .manage(terminal::Terminals::default())
         .manage(updates::Updates::default())
+        .manage(notify::Alerts::default())
+        .setup(|app| {
+            if let Err(e) = notify::register(app.handle()) {
+                eprintln!("Couldn't set up alerts: {e}");
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             saved::load_state,
             saved::save_state,
@@ -52,6 +54,7 @@ pub fn run() {
             git::chat_folder,
             git::chat_folder_tidy,
             git::git_commit,
+            notify::notify,
             providers::provider_models,
             providers::provider_save,
             providers::provider_remove,
@@ -68,7 +71,9 @@ pub fn run() {
         .expect("error while building the app")
         .run(|app, event| match event {
             RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } | RunEvent::ExitRequested { .. } => updates::leave_soon(),
+            RunEvent::WindowEvent { event: WindowEvent::Focused(true), .. } => notify::clear(app),
             RunEvent::Exit => {
+                notify::clear(app);
                 app.state::<agents::Agents>().stop_all();
                 app.state::<terminal::Terminals>().end_all();
                 app.state::<updates::Updates>().install();

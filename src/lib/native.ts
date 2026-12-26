@@ -81,6 +81,11 @@ const real = {
   updateCheck: () => invoke<{ version: string; automatic: boolean; ready: boolean } | null>("update_check"),
   updateDownload: () => invoke<void>("update_download"),
   updateRelaunch: () => invoke<void>("update_relaunch"),
+  notify: (chat: string, title: string, text: string) => invoke<void>("notify", { chat, title, text }),
+  /** A click on an alert. */
+  async onOpenChat(open: (id: string) => void) {
+    await listen<string>("open-chat", ({ payload }) => open(payload));
+  },
   dataDir: () => appDataDir(),
   shellCommand: (script: string) => invoke<[string, string[]]>("shell_command", { script }),
   saveUpload: (name: string, data: string) => invoke<string>("save_upload", { name, data }),
