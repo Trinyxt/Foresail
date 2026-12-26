@@ -53,7 +53,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             id={id}
             autoFocus={active}
             placeholder={busy ? (split ? "Send next" : "Add a message to send next") : `Reply to ${agent?.name ?? "the agent"}${split ? "" : ", or type / for commands"}`}
-            commands={() => commandsFor(agent, thread.cwd, threadById(id))}
+            commands={() => commandsFor(agent, thread.cwd, threadById(id)!)}
             onCommands={() => refreshCommands(agent, thread.cwd)}
             onSend={(text, files) => (setAway(false), send(id, text, files))}
             onStop={busy ? () => stop(id) : undefined}
@@ -158,7 +158,7 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
         {thread.status === "working" && <Working since={thread.startedAt ?? Date.now()} />}
         {thread.queue.map((q, i) => (
           <div key={i} className="flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line">
-            <p className="min-w-0 flex-1 whitespace-pre-wrap">{q.text || q.files?.map((f) => f.name).join(", ")}</p>
+            <p className="min-w-0 flex-1 whitespace-pre-wrap">{q.display || q.text || q.files?.map((f) => f.name).join(", ")}</p>
             {thread.status === "working" || thread.status === "waiting" ? <span className="text-[13px] leading-6">Sends next</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Send now</button>}
             <button type="button" aria-label="Remove from queue" className="grid size-6 place-items-center rounded hover:bg-ink/8 hover:text-ink" onClick={() => patchThread(id, (t) => ({ queue: t.queue.filter((_, k) => k !== i) }))}><X size={14} /></button>
           </div>
@@ -256,7 +256,7 @@ function replyBefore(threadId: string, endId: string) {
 
 function retry(threadId: string) {
   const last = threadById(threadId)?.items.findLast((i) => i.kind === "user");
-  if (last?.kind === "user") send(threadId, last.text, last.files);
+  if (last?.kind === "user") send(threadId, last.sent ?? last.text, last.files, undefined, { display: last.text, goal: last.goal });
 }
 
 export function Fold({ title, body }: { title: string; body: string }) {

@@ -1,13 +1,25 @@
 import { loadCommands } from "./models";
-import { askAside } from "./runner";
+import { expand } from "./prompts";
+import { askAside, send, startThreads } from "./runner";
 import { go, patchThread, setDraft, showSubagents, useStore } from "./store";
 import { runInTerminal } from "./terminals";
-import type { Agent, Command, Thread } from "./types";
+import type { Agent, Attachment, Command, Thread } from "./types";
+import { exportThread, forkThread, orSay, runGoal, runLoop, runPlan, runSwarm, sendCommand } from "./workflows";
 
 export interface AppCommand extends Command {
   /** The app does this itself instead of sending it to the agent. */
-  run?: (rest: string) => void;
+  run?: (rest: string, files: Attachment[]) => unknown;
+  /** Only offered when the agent has no command of its own by that name. */
+  spare?: boolean;
+  /** Sends the attached files along. */
+  sends?: boolean;
 }
+
+const GOAL = { name: "goal", hint: "Keep going until it's done and checked", args: "<task>" };
+const SWARM = { name: "swarm", hint: "Three agents at once: one plans, one builds, one checks", args: "<task>" };
+const REVIEW = { name: "review", hint: "Look for bugs in the changes", args: "[what to look at]", spare: true };
+const GRILL = { name: "grill-me", hint: "Have the agent ask you questions before it starts", args: "[topic]", spare: true };
+const RESUME = { name: "resume", hint: "Find another chat", run: () => useStore.setState({ palette: true }) };
 
 /** Claude commands left out of the list: replaced by the app's own, only for a terminal, or gone again after one message. */
 const HIDDEN = new Set([
@@ -28,8 +40,23 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
     { name: "terminal", hint: "Open the terminal", run: () => useStore.setState((s) => ({ terminals: { ...s.terminals, [id]: true } })) },
     { name: "changes", hint: "See what changed in the project", run: () => useStore.setState({ panel: true, aside: null, subagents: null }) },
     { name: "subagents", hint: "See what this chat's subagents are doing", run: () => showSubagents(id) },
+    { ...GOAL, run: (rest) => runGoal(id, rest) },
+    { ...SWARM, run: (rest) => orSay(id, runSwarm(rest, thread)) },
+    { name: "loop", hint: "Send the same message every so often", args: "<5m message, or stop>", run: (rest) => runLoop(id, rest) },
+    { name: "plan", hint: "Agree on a plan before anything is changed", args: "[task]", run: (rest) => runPlan(id, rest) },
+    { ...REVIEW, run: (rest) => sendCommand(id, `/review ${rest}`) },
+    { ...GRILL, run: (rest) => sendCommand(id, `/grill-me ${rest}`) },
+    { name: "commit", hint: "Have the agent commit the changes", args: "[message]", spare: true, run: (rest) => sendCommand(id, `/commit ${rest}`) },
+    { name: "pr", hint: "Have the agent open a pull request", args: "[title]", spare: true, run: (rest) => sendCommand(id, `/pr ${rest}`) },
+    { name: "diff", hint: "Show the changes as a git diff", run: () => send(id, "!git diff") },
+    { name: "branch", hint: "List branches, or start a new one", args: "[name]", run: (name) => send(id, name.trim() ? `!git switch -c ${quote(name.trim())}` : "!git branch") },
+    { name: "fork", hint: "Carry on from here in a new chat, keeping this one", args: "[name]", run: (name) => forkThread(id, name) },
+    { name: "export", hint: "Save this chat as a file in Downloads", run: () => exportThread(id) },
+    RESUME,
   ];
   if (document.querySelector(`[data-pane="${id}"] [aria-label="Effort for ${agent?.name}"]`)) list.splice(1, 0, { name: "effort", hint: "Choose how hard it thinks", run: () => press(id, `Effort for ${agent!.name}`) });
+  // Claude has a real one, which frees up space.
+  if (agent?.driver !== "claude") list.push({ name: "compact", hint: "Sum up the chat so far", spare: true, run: () => sendCommand(id, "/compact") });
   if (agent?.driver === "claude") {
     const start = `${agent.command.includes(" ") ? "& " : ""}${[agent.command, ...agent.args, ...(useStore.getState().settings.ownAccount ? ["--setting-sources=project,local"] : []), "auth", "login"].map(quote).join(" ")}`;
     list.unshift({ name: "btw", hint: "Ask something on the side, in a chat of its own on the right", args: "[question]", run: (question) => askAside(id, question) });
@@ -39,12 +66,32 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
   return list;
 }
 
+/** What works before there's a chat. `launch` starts one once a folder and an agent are chosen. */
+function atStart(launch: Launch): AppCommand[] {
+  const begin = (text: string) => (rest: string, files: Attachment[]) => {
+    const message = expand(`${text} ${rest}`, useStore.getState().settings.goalMaxRounds);
+    return message && launch(() => startThreads(message.display!, files, undefined, () => message));
+  };
+  return [
+    { ...GOAL, sends: true, run: begin("/goal") },
+    { ...SWARM, run: (rest) => launch(() => runSwarm(rest)) },
+    { name: "plan", hint: "Agree on a plan before anything is changed", args: "[task]", sends: true, run: (rest, files) => (setDraft({ plan: true }), rest.trim() ? launch(() => startThreads(rest.trim(), files)) : undefined) },
+    { ...REVIEW, sends: true, run: begin("/review") },
+    { ...GRILL, sends: true, run: begin("/grill-me") },
+    RESUME,
+  ];
+}
+
+export type Launch = (start: () => Promise<unknown>) => Promise<void>;
+
 /** Every command for this agent in this folder: the app's own first, then what the agent reports. */
-export function commandsFor(agent: Agent | undefined, cwd: string, thread?: Thread): AppCommand[] {
+export function commandsFor(agent: Agent | undefined, cwd: string, at: Thread | Launch): AppCommand[] {
   const { commands, catalogs, settings, extras } = useStore.getState();
   const off = new Set(settings.skillsOff.flatMap((f) => [f, extras.skills.find((s) => s.folder === f)?.name ?? f]));
   const reported = (agent && (commands[`${agent.id} ${cwd}`] ?? catalogs[agent.id]?.commands)) ?? [];
-  return [...(thread ? own(thread, agent) : []), ...reported.filter((c) => !HIDDEN.has(c.name) && !off.has(c.name) && !c.name.startsWith("_"))];
+  const theirs = reported.filter((c) => !HIDDEN.has(c.name) && !off.has(c.name) && !c.name.startsWith("_"));
+  const ours = (typeof at === "function" ? atStart(at) : own(at, agent)).filter((c) => !c.spare || !theirs.some((t) => t.name === c.name));
+  return [...ours, ...theirs.filter((c) => !ours.some((o) => o.name === c.name))];
 }
 
 /** Projects can have their own commands, so the list is read again for each folder. */

@@ -3,6 +3,7 @@ import { chatArgs, claudeArgs } from "./claude";
 import { forgetImages } from "./files";
 import { native, type Handlers, type StartOptions } from "./native";
 import { modelsOf } from "./catalog";
+import { expand, nextRound, reached, withoutMark } from "./prompts";
 import { addItem, closeOpenItems, filesOf, go, patchItem, folderFor, panesOf, patchThread, threadById, uid, useStore, type Draft } from "./store";
 import { endTerminal } from "./terminals";
 import { canTeam, changedFiles, checkPrompt, CODE_PROMPT, fixPrompt, handOver, planPrompt, readMark, roleAgent, teamNotes, textOf } from "./team";
@@ -16,6 +17,8 @@ export const unsent = new Map<string, Message>();
 
 interface Run {
   threadId: string;
+  /** What it keeps working on until that's done. */
+  goal?: Message["goal"];
   turn: Turn;
   errors: string[];
   /** When it last printed something. */
@@ -206,17 +209,37 @@ export function stopShell(threadId: string, id: string) {
   patchItem(threadId, (i) => i.id === id && i.kind === "shell", (i) => ({ ...i, state: "stopped" }) as typeof i);
 }
 
+/** After a round of a goal: another one, unless it's done or has gone on long enough. Your own waiting messages go first. */
+function carryOn(threadId: string, asked: string, goal: NonNullable<Message["goal"]>) {
+  const { items } = threadById(threadId)!;
+  const done = items.slice(items.findIndex((i) => i.id === asked)).some((i) => i.kind === "text" && reached(i.text));
+  if (!done && (!goal.most || goal.round < goal.most)) return patchThread(threadId, (t) => ({ queue: [...t.queue, nextRound(goal)] }));
+  if (done) patchThread(threadId, (t) => ({ items: t.items.flatMap((i) => (i.kind !== "text" || !reached(i.text) ? [i] : withoutMark(i.text) ? [{ ...i, text: withoutMark(i.text) }] : [])) }));
+  const rounds = goal.round === 1 ? "1 round" : `${goal.round} rounds`;
+  addItem(threadId, { id: uid(), kind: "text", agentId: threadById(threadId)!.agentId, text: done ? `The goal ended after ${rounds}.` : `The goal stopped after ${rounds}, the most allowed in Settings. Send a message to carry on.` });
+}
+
+/** Ends a goal after the reply it's on. False when there was none. */
+export function stopGoal(threadId: string) {
+  const run = runs.get(runOf(threadId) ?? "");
+  const queue = threadById(threadId)?.queue ?? [];
+  const had = !!run?.goal || queue.some((q) => q.goal);
+  if (run) run.goal = undefined;
+  if (had) patchThread(threadId, () => ({ queue: queue.filter((q) => !q.goal) }));
+  return had;
+}
+
 /** `past` holds the snapshots of the messages this one replaces. */
-async function takeTurn(threadId: string, { text, files = [] }: Message, past: Save[] = []) {
+async function takeTurn(threadId: string, { text, display = text, goal, files = [] }: Message, past: Save[] = []) {
   const { agents, settings } = useStore.getState();
   const agent = agents.find((a) => a.id === threadById(threadId)?.agentId);
   const inTeam = !!threadById(threadId)?.team && !!agent && canTeam(agent) && !text.startsWith("/");
   const notes = text.startsWith("/") ? "" : teamNotes(threadById(threadId)!.items, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id) + shellNotes(threadById(threadId)!);
   const prompt = notes + text;
-  if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [text, ...files.map((f) => f.name)].join("\n"));
+  if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [display, ...files.map((f) => f.name)].join("\n"));
   const { sessions, at } = threadById(threadId)!;
   const asked = uid();
-  addItem(threadId, { id: asked, kind: "user", text, ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
+  addItem(threadId, { id: asked, kind: "user", text: display, ...(display !== text && { sent: text }), ...(goal && { goal }), ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
   const startedAt = Date.now();
   patchThread(threadId, () => ({ status: "working", startedAt, updatedAt: startedAt, settled: false }));
 
@@ -241,6 +264,7 @@ async function takeTurn(threadId: string, { text, files = [] }: Message, past: S
     }));
     watch?.done(stopped);
     refreshUsage();
+    if (entry.goal && !failed && !stopped) carryOn(threadId, asked, entry.goal);
     const next = threadById(threadId)?.queue[0];
     if (next && !failed && !stopped) {
       patchThread(threadId, (t) => ({ queue: t.queue.slice(1) }));
@@ -248,13 +272,10 @@ async function takeTurn(threadId: string, { text, files = [] }: Message, past: S
     }
   };
 
-  if (!agent) {
-    runs.set(run, { threadId, turn: { start: { args: [], input: null, keepOpen: false }, line() {} }, errors: [], finish });
-    return finish("The agent this chat used has been removed. Pick another one below.");
-  }
   // Taken from here on, so a message sent while pictures load waits its turn.
-  const entry: Run = { threadId, turn: { start: { args: [], input: null, keepOpen: false }, line() {} }, errors: [], finish };
+  const entry: Run = { threadId, goal, turn: { start: { args: [], input: null, keepOpen: false }, line() {} }, errors: [], finish };
   runs.set(run, entry);
+  if (!agent) return finish("The agent this chat used has been removed. Pick another one below.");
   watch = watchFiles(threadId, asked, threadById(threadId)!.cwd);
   const start = async (prompt: string, done: Run["finish"], role?: TeamRole) => {
     const now = run;
@@ -370,11 +391,11 @@ export function decidePlan(threadId: string, go: boolean) {
 export const shellOf = (text: string) => (text.startsWith("!") ? text.slice(1).trim() : "");
 
 /** Sends now, or right after the current turn when the agent is busy. */
-export function send(threadId: string, text: string, files: Attachment[] = [], past?: Save[]) {
+export function send(threadId: string, text: string, files: Attachment[] = [], past?: Save[], { display, goal }: Partial<Message> = {}) {
   const command = shellOf(text);
   if (command) runShell(threadId, command);
-  else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, files }] }));
-  else takeTurn(threadId, { text, files }, past);
+  else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, display, goal, files }] }));
+  else takeTurn(threadId, { text, display, goal, files }, past);
 }
 
 /** Sends the first of the messages that were left waiting. The others follow it. */
@@ -399,7 +420,9 @@ export function editMessage(threadId: string, itemId: string, text: string) {
   const back = item.before?.at ?? {};
   const sessions = Object.fromEntries(Object.entries(item.before?.sessions ?? {}).filter(([agent]) => back[agent]));
   patchThread(threadId, () => ({ items: [...thread.items.slice(0, at), ...thread.items.slice(at).filter((i) => i.kind === "aside")], queue: [], sessions, at: back, rewind: back }));
-  send(threadId, text, item.files, past);
+  // A command that was really a longer message still is one.
+  const again = item.sent === undefined ? null : text === item.text ? { text: item.sent, display: text, goal: item.goal } : expand(text, useStore.getState().settings.goalMaxRounds);
+  send(threadId, again?.text ?? text, item.files, past, again ?? {});
 }
 
 /** Asks Claude something on the side: it knows the conversation, but this never becomes part of it. */
@@ -456,7 +479,7 @@ export function deleteThreads(ids: string[]) {
     unsent.delete(id);
   }
   useStore.setState((s) => ({ threads: s.threads.filter((t) => !gone.has(t.id)), selecting: null }));
-  for (const t of going) if (!t.projectId) native.tidyChatFolder(t.cwd);
+  for (const t of going) if (!t.projectId && !threads.some((o) => !gone.has(o.id) && o.cwd === t.cwd)) native.tidyChatFolder(t.cwd);
   // Their pictures go too, unless another thread started from the same message.
   const kept = new Set(useStore.getState().threads.flatMap(filesOf).map((f) => f.path));
   const unused = [...new Set(going.flatMap(filesOf).map((f) => f.path))].filter((p) => !kept.has(p));
@@ -467,8 +490,8 @@ export function deleteThreads(ids: string[]) {
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "thread";
 
-/** Starts the task as one thread per chosen agent. Two or more agents each get their own copy of the project. `instead` is for tasks from somewhere else, which leave the window as it is. */
-export async function startThreads(prompt: string, files: Attachment[] = [], instead?: Partial<Draft>) {
+/** Starts the task as one thread per chosen agent. Two or more agents each get their own copy of the project. `instead` is for tasks from somewhere else, which leave the window as it is. `message` is what each one is really sent. */
+export async function startThreads(prompt: string, files: Attachment[] = [], instead?: Partial<Draft>, message?: (i: number) => Message) {
   const { projects, agents, settings, draft: usual } = useStore.getState();
   const draft = { ...usual, ...instead };
   const project = projects.find((p) => p.id === draft.projectId);
@@ -497,6 +520,6 @@ export async function startThreads(prompt: string, files: Attachment[] = [], ins
   }
   useStore.setState((s) => ({ threads: [...created, ...s.threads] }));
   if (!instead) go({ page: "thread", id: created[0].id });
-  created.forEach((t) => send(t.id, prompt, files));
+  created.forEach((t, i) => send(t.id, message?.(i).text ?? prompt, files, undefined, message?.(i)));
   return created.map((t) => t.id);
 }

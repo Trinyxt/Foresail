@@ -366,7 +366,7 @@ function push() {
       else set.push(i);
     }
     const order = shown.map((i) => i.id);
-    const queued = thread.queue.map((q) => cut(q.text, 500));
+    const queued = thread.queue.map((q) => cut(q.display ?? q.text, 500));
     const places = `${order.join()} ${earlier}`;
     if (!set.length && !Object.keys(add).length && s.order === places && s.queued === JSON.stringify(queued)) continue;
     s.had = new Map(shown.map((i) => [i.id, i]));

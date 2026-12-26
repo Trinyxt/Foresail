@@ -24,6 +24,7 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in one Windo
 - **Changes and branches.** See what changed in the project, commit it, or give a chat its own copy of the project so agents don't get in each other's way.
 - **Undo.** Put files back to how they were before any message, and redo it if you change your mind. Your own edits and git history are left alone. Needs [Git](https://git-scm.com).
 - **A terminal in every chat,** already in the right folder.
+- **Goals and swarms.** Type `/goal` to keep an agent going until the task is done and checked, or `/swarm` to have three plan, build and check it at once.
 - **Side questions.** Type `/btw` to ask something in a second chat without interrupting the first.
 - **Usage.** See how many tokens each chat used, and how close each account is to its limits.
 - **Your own API keys.** Add any service that works with Claude Code or Codex. Keys are kept in Windows Credential Manager.

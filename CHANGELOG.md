@@ -1,5 +1,15 @@
 # What's new
 
+## 0.10.1 (2026-12-26)
+
+- `/goal` keeps the agent going until the task is done and checked. Choose how many rounds it may take in Settings, under Longest goal
+- `/swarm` gives one task to three agents at once: one plans, one builds and one checks, each in its own copy of the project
+- `/loop` sends the same message every so often
+- `/fork` carries on in a new chat, and `/export` saves a chat to your Downloads folder
+- More commands: `/plan`, `/review`, `/grill-me`, `/commit`, `/pr`, `/diff`, `/branch` and `/resume`
+- Some commands now work on the start screen too
+- Thanks to Trinyxt for these
+
 ## 0.10.0 (2026-12-26)
 
 - See what subagents are doing. Click one in the chat, or the new button at the top, to open them in a panel on the side: each one's steps as they happen, and what it reported. Works with Claude and Codex

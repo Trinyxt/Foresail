@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
-import { chat, claudeSays, fresh, runner, rust, server, sleep, store, team, until } from "./app.mjs";
+import { chat, claudeSays, commands, fresh, runner, rust, server, sleep, store, team, until, workflows } from "./app.mjs";
 
 after(() => server.close());
 const idle = () => !["working", "waiting"].includes(chat("c").status);
@@ -483,6 +483,135 @@ test("choosing chats with Ctrl and Shift", async () => {
   stopSelecting();
   assert.deepEqual(click("3", { shiftKey: true }), ["1", "2", "3"], "from the open chat");
   stopSelecting();
+});
+
+const type = (text, at = chat("c")) => {
+  const [, name, rest] = /^\/(\S+)\s*([\s\S]*)$/.exec(text);
+  return commands.commandsFor(store.useStore.getState().agents.find((a) => a.id === "claude"), "C:/p", at).find((c) => c.name === name).run(rest, []);
+};
+const asked = (o) => JSON.parse(o.input).message.content;
+const goalRounds = (goalMaxRounds) => store.useStore.setState((s) => ({ settings: { ...s.settings, goalMaxRounds } }));
+
+test("a goal goes on until it's done, after your own waiting messages", async () => {
+  fresh();
+  goalRounds(20);
+  let turns = 0;
+  rust.agent = ({ say, exit }) => (claudeSays(say, ++turns === 4 ? "All of it works.\n\n$stopgoal" : "I haven't written $stopgoal yet."), exit());
+  runner.send("c", "first");
+  type("/goal fix the build");
+  await until(() => rust.alive.size);
+  runner.send("c", "mine");
+  await until(() => idle() && turns === 4);
+  assert.deepEqual(kinds("user").map((i) => i.text), ["first", "/goal fix the build", "mine", "Carry on with the goal (round 2 of 20)"]);
+  assert.deepEqual(kinds("text").slice(-2).map((i) => i.text), ["All of it works.", "The goal ended after 2 rounds."]);
+  assert.match(asked(starts()[1]), /^fix the build\n[\s\S]*\$stopgoal/);
+  assert.equal(chat("c").queue.length, 0);
+});
+
+test("a goal ends at its limit, when you stop it and when it fails", async () => {
+  fresh();
+  goalRounds(3);
+  rust.agent = ({ say, exit }) => (claudeSays(say, "Not yet."), exit());
+  type("/goal x");
+  await until(() => idle() && kinds("end").length === 3);
+  await sleep(30);
+  assert.equal(starts().length, 3);
+  assert.match(kinds("text").at(-1).text, /stopped after 3 rounds/);
+
+  fresh();
+  rust.agent = () => {};
+  type("/goal x");
+  await until(() => rust.alive.size);
+  runner.stop("c");
+  assert.equal(chat("c").queue.length, 0);
+
+  fresh();
+  let reply;
+  rust.agent = (o) => (reply = o);
+  type("/goal x");
+  await until(() => reply);
+  type("/goal stop");
+  claudeSays(reply.say, "Not yet.");
+  reply.exit();
+  await until(idle);
+  await sleep(30);
+  assert.equal(starts().length, 1);
+
+  fresh();
+  rust.agent = ({ exit }) => exit(1);
+  type("/goal x");
+  await until(() => chat("c").status === "failed");
+  await sleep(30);
+  assert.equal(starts().length, 1);
+});
+
+test("editing a command sends what it stands for", async () => {
+  fresh();
+  goalRounds(20);
+  rust.agent = ({ say, exit }) => (claudeSays(say, "Fine. \n$stopgoal"), exit());
+  type("/review the parser");
+  await until(() => idle() && kinds("end").length === 1);
+  runner.editMessage("c", kinds("user")[0].id, "/review the lexer");
+  await until(() => idle() && starts().length === 2 && kinds("end").length === 1);
+  assert.match(asked(starts()[1]), /Focus on: the lexer/);
+  assert.equal(kinds("user")[0].text, "/review the lexer");
+});
+
+test("each agent in a swarm is told its job", async () => {
+  fresh();
+  store.useStore.setState({ projects: [{ id: "p", name: "p", path: "C:/p" }] });
+  rust.repo = null;
+  await assert.rejects(workflows.runSwarm("add dark mode", chat("c")), /Git project/);
+  rust.repo = { has_commits: true, branch: "main" };
+  rust.agent = ({ exit }) => exit();
+  await workflows.runSwarm("add dark mode", chat("c"));
+  await until(() => starts().length === 3);
+  const made = store.useStore.getState().threads.filter((t) => t.id !== "c");
+  assert.deepEqual(made.map((t) => t.title), ["Architect: add dark mode", "Builder: add dark mode", "Verifier: add dark mode"]);
+  for (const [i, t] of made.entries()) assert.match(t.items[0].sent, new RegExp(`^You are the ${["Architect", "Builder", "Verifier"][i]} [\\s\\S]*add dark mode$`));
+  rust.repo = null;
+});
+
+test("a loop skips a turn while the agent is busy, and stops", async () => {
+  fresh();
+  rust.agent = () => {};
+  type("/loop 1s check it");
+  await until(() => starts().length === 1);
+  await sleep(1100);
+  assert.equal(chat("c").queue.length, 0);
+  type("/loop stop");
+  runner.stop("c");
+  await sleep(1100);
+  assert.equal(starts().length, 1);
+  type("/loop 99999h never");
+  assert.match(kinds("text").at(-1).text, /^Say how often/);
+});
+
+test("a fork carries on by itself, and a chat reads well as Markdown", async () => {
+  fresh();
+  rust.agent = ({ say, exit }) => (claudeSays(say, "Hello."), exit());
+  runner.send("c", "hi");
+  await until(() => idle() && kinds("end").length);
+  type("/fork Other way");
+  const copy = store.useStore.getState().threads[0];
+  assert.deepEqual([copy.title, copy.items.length, copy.status], ["Other way", chat("c").items.length, "idle"]);
+  runner.send(copy.id, "more");
+  await until(() => starts().length === 2);
+  assert.deepEqual([flag(starts()[1], "--resume"), flag(starts()[1], "--resume-session-at"), starts()[1].args.includes("--fork-session")], ["s1", "r1", true]);
+  assert.equal(chat("c").sessions.claude, "s1");
+  assert.equal(workflows.asMarkdown(chat("c")), "# Chat\n\n## You\n\nhi\n\n## Claude\n\nHello.\n");
+});
+
+test("an agent's own command wins over a stand-in, and none is listed twice", () => {
+  fresh();
+  const claude = store.useStore.getState().agents.find((a) => a.id === "claude");
+  const codex = store.useStore.getState().agents.find((a) => a.id === "codex");
+  store.useStore.setState({ commands: { "claude C:/p": ["compact", "review", "goal"].map((name) => ({ name, hint: "theirs" })) } });
+  const names = commands.commandsFor(claude, "C:/p", chat("c"));
+  assert.equal(new Set(names.map((c) => c.name)).size, names.length);
+  assert.deepEqual(["compact", "review", "goal"].map((n) => !!names.find((c) => c.name === n).run), [false, false, true]);
+  assert.ok(commands.commandsFor(codex, "C:/p", chat("c")).find((c) => c.name === "compact").run);
+  store.useStore.setState({ commands: {} });
 });
 
 test("the changelog covers this version", async () => {

@@ -1,9 +1,10 @@
 // Runs the app's own code in Node, with a stand-in for everything on the Rust side.
+import { basename } from "node:path";
 import { createServer } from "vite";
 
 globalThis.window = globalThis;
 globalThis.isTauri = true;
-globalThis.document = { hasFocus: () => false, addEventListener() {}, documentElement: { classList: { toggle() {} }, style: {} } };
+globalThis.document = { hasFocus: () => false, addEventListener() {}, querySelector: () => null, documentElement: { classList: { toggle() {} }, style: {} } };
 globalThis.addEventListener ??= () => {};
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 
@@ -32,6 +33,8 @@ const answers = {
   shell_command: ({ script }) => ["shell", [script]],
   keep_version: () => (Object.assign(rust.files, rust.kept.files.length ? { kept: "x" } : {}), rust.kept),
   codex_helper: ({ id }) => rust.helpers?.[id] ?? null,
+  git_repo: () => rust.repo ?? null,
+  git_worktree: ({ name }) => ({ path: `C:/w/${name}`, branch: name }),
   notify: ({ text }) => void rust.alerts.push(text),
 };
 globalThis.__TAURI_INTERNALS__ = {
@@ -43,8 +46,9 @@ globalThis.__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
 };
 
-export const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true, include: [] } });
-export const [store, runner, alerts, team] = await Promise.all(["store", "runner", "alerts", "team"].map((f) => server.ssrLoadModule(`/src/lib/${f}.ts`)));
+// Test files run at the same time, and would trip over each other in one folder.
+export const server = await createServer({ cacheDir: `node_modules/.vite/${basename(process.argv[1])}`, server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true, include: [] } });
+export const [store, runner, alerts, team, commands, workflows] = await Promise.all(["store", "runner", "alerts", "team", "commands", "workflows"].map((f) => server.ssrLoadModule(`/src/lib/${f}.ts`)));
 await runner.connectRunner();
 await alerts.connectAlerts();
 

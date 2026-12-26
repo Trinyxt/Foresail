@@ -121,6 +121,9 @@ function General() {
         <Row name="Stop stuck agents" hint="After this long without printing anything. Gemini and others that only print once they're done need a longer limit.">
           <Choice label="Stop stuck agents" value={settings.quietLimit} options={[[10, "10 min"], [30, "30 min"], [120, "2 hours"], [0, "Never"]]} onPick={(quietLimit) => setSettings({ quietLimit })} />
         </Row>
+        <Row name="Longest goal" hint="How many rounds /goal carries on for by itself. Each round uses more of your limit.">
+          <Choice label="Longest goal" value={settings.goalMaxRounds} options={[[5, "5"], [20, "20"], [50, "50"], [0, "No limit"]]} onPick={(goalMaxRounds) => setSettings({ goalMaxRounds })} />
+        </Row>
         <Row name="Always use my Claude account" hint="Ignores any other server or key saved in Claude Code's settings">
           <Switch label="Always use my Claude account" on={settings.ownAccount} onChange={(ownAccount) => (setSettings({ ownAccount }), findAgents())} />
         </Row>

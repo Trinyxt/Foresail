@@ -1,7 +1,7 @@
 import { CaretDown, Plus } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { commandsFor, refreshCommands } from "../lib/commands";
+import { commandsFor, refreshCommands, type Launch } from "../lib/commands";
 import { greeting } from "../lib/greeting";
 import { startThreads } from "../lib/runner";
 import { modelsOf, problemWith } from "../lib/catalog";
@@ -70,14 +70,14 @@ export function Home() {
     if (next.length) setDraft({ agentIds: next });
   };
 
-  const start = async (text: string, files: Attachment[]) => {
+  const launch: Launch = async (start) => {
     setError("");
     try {
       const now = useStore.getState();
       if (now.draft.projectId !== "" && !now.projects.some((p) => p.id === now.draft.projectId) && !(await addProject())) throw new Error("Choose a folder first, or pick No folder.");
       if (!picked.length) throw new Error("Pick an installed agent below first.");
       if (!draft.team) setDraft({ agentIds: picked.map((p) => p.id) });
-      await startThreads(text, files);
+      await start();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       throw e;
@@ -93,9 +93,9 @@ export function Home() {
         <Composer id="new"
           large
           placeholder={project ? `Describe a task for ${project.name}` : "Describe a task"}
-          commands={() => commandsFor(speaker, project?.path ?? "")}
+          commands={() => commandsFor(speaker, project?.path ?? "", launch)}
           onCommands={() => refreshCommands(speaker, project?.path ?? "")}
-          onSend={start}
+          onSend={(text: string, files: Attachment[]) => launch(() => startThreads(text, files))}
           controls={
             <>
               <ProjectPicker value={draft.projectId} onPick={(projectId) => setDraft({ projectId })} onAdd={addProject} />

@@ -92,7 +92,17 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
     const own = name && commands().find((c) => c.run && c.name === name);
     if (own) {
       change({ text: "" });
-      return own.run!(rest);
+      setBusy(true);
+      try {
+        await own.run!(rest, files);
+        if (own.sends && rest.trim()) change({ files: [] });
+      } catch {
+        // Its caller shows what went wrong.
+        change({ text: message });
+      } finally {
+        setBusy(false);
+      }
+      return;
     }
     setBusy(true);
     try {

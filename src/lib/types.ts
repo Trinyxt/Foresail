@@ -70,6 +70,10 @@ export interface Attachment {
 
 export interface Message {
   text: string;
+  /** What the chat shows instead, when the text has instructions only the agent needs. */
+  display?: string;
+  /** Asks again by itself until the agent says this is done. `most` is how many rounds, 0 for no limit. */
+  goal?: { task: string; round: number; most: number };
   files?: Attachment[];
 }
 
@@ -135,7 +139,7 @@ export interface Save {
 }
 
 export type Item =
-  | { id: string; kind: "user"; text: string; files?: Attachment[]; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
+  | { id: string; kind: "user"; text: string; /** What the agent was sent, when that isn't what's shown. */ sent?: string; goal?: Message["goal"]; files?: Attachment[]; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
   /** A side question and its answer. Not part of the conversation. */
   | { id: string; kind: "aside"; question: string; answer?: string; state: "running" | "done" | "failed" }
   | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped" }
