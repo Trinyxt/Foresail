@@ -30,6 +30,7 @@ function Panel() {
       { id: "folder", name: "Add a project folder", side: "", run: () => (go({ page: "home" }), void addProject()) },
       { id: "agents", name: "Manage agents", side: "", run: () => go({ page: "agents" }) },
       { id: "settings", name: "Settings", side: "Ctrl ,", run: () => useStore.setState({ settingsOpen: true }) },
+      { id: "changelog", name: "What's new", side: "", run: () => openSettings("What's new") },
       { id: "import", name: "Import chats from Claude Desktop", side: "", run: () => openSettings("Import") },
       { id: "changes", name: "Show or hide changes", side: "Ctrl D", run: () => useStore.setState((s) => ({ panel: !s.panel })) },
       { id: "terminal", name: "Show or hide the terminal", side: "Ctrl J", run: () => {

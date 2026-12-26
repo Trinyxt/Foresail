@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { chat, claudeSays, fresh, runner, rust, server, sleep, store, until } from "./app.mjs";
 
@@ -182,6 +183,13 @@ test("a team still works without snapshots", async () => {
   await until(idle);
   assert.equal(chat("c").status, "idle");
   assert.match(heard[2], /You are the checker/);
+});
+
+test("the changelog covers this version", async () => {
+  const { RELEASES } = await server.ssrLoadModule("/src/lib/changelog.ts");
+  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  assert.ok(RELEASES.some((r) => r.version === version), `CHANGELOG.md says nothing about ${version}`);
+  for (const r of RELEASES) assert.ok(/^\d+\.\d+\.\d+$/.test(r.version) && /^\d{4}-\d\d-\d\d$/.test(r.date) && r.changes.length, `${r.version} isn't written like the others`);
 });
 
 // Last, because from here on the store is saved.

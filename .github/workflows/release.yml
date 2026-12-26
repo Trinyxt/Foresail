@@ -87,7 +87,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $hash = (Get-FileHash Foresail-Setup.exe).Hash.ToLower()
+          $changes = [regex]::Match((Get-Content CHANGELOG.md -Raw), "(?ms)^## $([regex]::Escape($env:VERSION)) .*?\n(.*?)(?=^## |\z)").Groups[1].Value.Trim()
           @"
+          $changes
+
           Download ``Foresail-Setup.exe`` below and open it. If you already have Foresail, it updates it and keeps your chats.
 
           The installer isn't signed, so Windows may warn you. Choose **More info**, then **Run anyway**.

@@ -1,0 +1,46 @@
+# What's new
+
+## 0.6.0 (2026-12-26)
+
+- See what changed in each version under What's new in Settings
+
+## 0.5.1 (2026-12-26)
+
+- Queued messages are still there after you close and reopen the app
+- Stop works while an agent is still starting, and on one that ignores its input
+- A team chat no longer says it finished when the checker still found problems
+- The checker is told about every file that changed, including ones changed with commands
+- See which files changed during a check, and undo them
+
+## 0.5.0 (2026-12-26)
+
+- Undo an agent's changes from any message, and redo them
+- Pick which files go back before anything happens. Files you also edited are left out unless you tick them
+
+## 0.4.0 (2026-12-26)
+
+- Windows tells you when a chat finishes, fails or needs you. Click the alert to open that chat
+
+## 0.3.2 (2026-12-26)
+
+- In team chats, the wire fades to the color of whichever model is working
+
+## 0.3.1 (2026-12-26)
+
+- Wires in the sidebar curve in from the left
+- A different heading on the home screen every day
+
+## 0.3.0 (2026-12-26)
+
+- Updates download in the background and install when you close or relaunch
+- Opening the app twice brings up the copy that's already open
+- Folders sit further left, so they're easier to tell apart from chats
+
+## 0.2.0 (2026-12-25)
+
+- Import chats from Codex, ChatGPT and Gemini
+- Check for updates in Settings
+
+## 0.1.0 (2026-12-25)
+
+- The first version

@@ -2,6 +2,7 @@ import { problemWith } from "../lib/catalog";
 import { X } from "@phosphor-icons/react";
 import { version } from "../../package.json";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { RELEASES } from "../lib/changelog";
 import { allTools, checkTools, loadExtras, toolOn } from "../lib/claude";
 import { findAgents } from "../lib/models";
 import { openLink } from "../lib/native";
@@ -34,7 +35,7 @@ export function Settings() {
   return open ? <Panel /> : null;
 }
 
-const PAGES = ["General", "Instructions", "Team", "Tools", "Skills", "Import", "Shortcuts"] as const;
+const PAGES = ["General", "Instructions", "Team", "Tools", "Skills", "Import", "Shortcuts", "What's new"] as const;
 /** Opens settings on one page. */
 export const openSettings = (page: (typeof PAGES)[number]) => ((lastPage = page), useStore.setState({ settingsOpen: true, palette: false }));
 
@@ -80,6 +81,7 @@ function Panel() {
             {page === "Skills" && <Skills />}
             {page === "Import" && <ImportPage />}
             {page === "Shortcuts" && <Shortcuts />}
+            {page === "What's new" && <WhatsNew />}
           </div>
         </div>
       </div>
@@ -122,6 +124,19 @@ function General() {
       <Updates />
     </>
   );
+}
+
+function WhatsNew() {
+  return RELEASES.map((r) => (
+    <section key={r.version} aria-label={`Version ${r.version}`} className="grid grid-cols-[104px_1fr] gap-x-4 border-t border-line py-4 first:border-0 first:pt-1">
+      <div>
+        <h4 className="text-sm font-semibold tabular-nums">{r.version}</h4>
+        {r.date && <p className="text-[13px] text-soft">{new Date(`${r.date}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</p>}
+        {r.version === version && <p className="text-[13px] text-soft">Installed</p>}
+      </div>
+      <ul className="space-y-1.5 text-sm leading-relaxed select-text">{r.changes.map((c) => <li key={c}>{c}</li>)}</ul>
+    </section>
+  ));
 }
 
 const DOWNLOAD = "https://github.com/raicug/Foresail/releases/latest/download/Foresail-Setup.exe";

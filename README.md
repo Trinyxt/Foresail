@@ -25,6 +25,8 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in one Windo
 - **Your own API keys.** Add any service that works with Claude Code or Codex. Keys are kept in Windows Credential Manager.
 - **Import.** Bring in chats from Claude, ChatGPT, Codex and Gemini.
 
+See [what changed in each version](CHANGELOG.md).
+
 ## Getting started
 
 1. Install at least one agent and sign in to it:
