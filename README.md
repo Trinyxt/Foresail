@@ -1,40 +1,19 @@
-<img src="src/assets/logo.svg" width="80" alt="">
+<img src="src/assets/logo.svg" width="88" alt="">
 
 # Foresail
 
-Run Claude Code, Codex, Gemini and other coding agents side by side in one Windows app. It uses the agents already on your computer and the accounts you're signed in to.
+One Windows app for Claude Code, Codex, Gemini, OpenCode and any other coding agent you run from a terminal. It uses the agents already on your PC and the accounts you're signed in to, so there's no new account to make.
 
-**[Download for Windows](https://github.com/raicug/Foresail/releases/latest/download/Foresail-Setup.exe)**
+**[Download for Windows](https://github.com/raicug/Foresail/releases/latest/download/Foresail-Setup.exe)** or see [what's new](CHANGELOG.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
-  <img src="docs/light.png" alt="A chat with Claude in Foresail. Claude is asking whether it may run a command, while Codex works on something else in the sidebar.">
+  <img src="docs/light.png" alt="A chat in Foresail where Claude has split a task between subagents. A panel on the right lists what each one is doing, and the sidebar shows chats with other agents.">
 </picture>
 
-## What it does
+## Get started
 
-- **Several agents at once.** Give the same task to more than one and watch them in split view, or keep separate chats going in different projects.
-- **Keep the winner.** Compare what each agent changed and bring one version into your project. It can be undone.
-- **Search.** Ctrl+K finds chats, and words inside messages.
-- **Teams.** One model plans, another writes the code and a third checks it. You pick who does what, and they can be from different companies.
-- **Subagents.** See what each helper an agent starts is doing, step by step, and stop one of Claude's without stopping the rest.
-- **You stay in charge.** Agents can ask before they change files or run commands, or plan first and wait for your go-ahead.
-- **Alerts.** Windows tells you when a chat finishes, fails or needs you. Click the alert to open that chat.
-- **Remote control.** Read and answer your chats from your phone while they run on your PC. Off until you switch it on in Settings, and encrypted so the server in between can't read them.
-- **Changes and branches.** See what changed in the project, commit it, or give a chat its own copy of the project so agents don't get in each other's way.
-- **Undo.** Put files back to how they were before any message, and redo it if you change your mind. Your own edits and git history are left alone. Needs [Git](https://git-scm.com).
-- **A terminal in every chat,** already in the right folder.
-- **Goals and swarms.** Type `/goal` to keep an agent going until the task is done and checked, or `/swarm` to split a big task between lots of subagents at once.
-- **Side questions.** Type `/btw` to ask something in a second chat without interrupting the first.
-- **Usage.** See how many tokens each chat used, and how close each account is to its limits.
-- **Your own API keys.** Add any service that works with Claude Code or Codex. Keys are kept in Windows Credential Manager.
-- **Import.** Bring in chats from Claude, ChatGPT, Codex and Gemini.
-
-See [what changed in each version](CHANGELOG.md).
-
-## Getting started
-
-1. Install at least one agent and sign in to it:
+1. Install at least one agent and sign in to it.
 
    | Agent | Command it needs |
    | --- | --- |
@@ -43,11 +22,74 @@ See [what changed in each version](CHANGELOG.md).
    | Gemini, through Google's Antigravity CLI | `agy` |
    | [OpenCode](https://opencode.ai) | `opencode` |
 
-   Anything else you can start from a terminal can be added under Agents.
-2. [Download Foresail](https://github.com/raicug/Foresail/releases/latest/download/Foresail-Setup.exe) and open it. It isn't signed, so Windows may warn you. Choose "More info", then "Run anyway".
+   Add anything else that starts from a terminal under **Agents**.
+2. [Download Foresail](https://github.com/raicug/Foresail/releases/latest/download/Foresail-Setup.exe) and open it. The installer isn't signed, so Windows may warn you. Choose **More info**, then **Run anyway**.
 3. Pick a project folder, or none, and say what you want done.
 
-Foresail downloads new versions in the background and installs them when you close it.
+New versions download in the background and install when you close the app.
+
+## What you can do
+
+### Run several agents
+
+- **Side by side.** Give one task to several agents and watch them in split view. In a Git project, each works in its own copy.
+- **Keep the winner.** Compare what each one changed and bring the version you like into your project.
+- **Teams.** One model plans, another writes the code and a third checks it. They can be from different companies.
+- **Subagents.** `/swarm` splits a big task between lots of subagents. A panel on the side shows what each is doing, step by step.
+- **Goals.** `/goal` keeps an agent going until the task is done and checked, for as many rounds as you allow.
+
+### Stay in charge
+
+- **Permissions.** Choose whether an agent asks first, edits freely, decides for itself or never asks. Or have it agree on a plan with you before it starts.
+- **Changes.** See what changed in the project and commit it.
+- **Undo.** Put files back to how they were before any message, and redo it if you change your mind. Files you edited too are left alone unless you say otherwise. Needs [Git](https://git-scm.com).
+- **Alerts.** Windows tells you when a chat finishes, fails or needs you.
+- **Usage.** See how many tokens each chat used and how close your accounts are to their limits.
+
+### Work your way
+
+- **From your phone.** Read and answer chats, allow commands and start new ones while they run on your PC. Switch it on in Settings, under **Remote**, and scan the code. Your PC has to stay on with Foresail open.
+- **Side questions.** `/btw` asks something in a second chat without interrupting the first.
+- **Terminal.** Every chat has one, already in the right folder.
+- **Find anything.** Ctrl+K searches your chats and the words inside them.
+- **Bring your chats.** Import them from Claude, ChatGPT, Codex and Gemini.
+- **Your own API keys.** Add any service that works with Claude Code or Codex, such as OpenRouter.
+
+### What works with which agent
+
+Foresail can only do what each agent's command allows.
+
+| | Claude | Codex | Gemini | OpenCode and others |
+| --- | :---: | :---: | :---: | :---: |
+| Chats, split view, undo, `/goal` | Yes | Yes | Yes | Yes |
+| Can stop and ask you first | Yes | No, "Ask first" makes it read-only | No, uses its own settings | No, uses its own settings |
+| Teams | Yes | Yes | Yes | No |
+| Shows subagents, `/swarm` | Yes | Yes | No | No |
+| Stop a single subagent | Yes | No | No | No |
+| Account limits | Yes | Yes | Yes | No |
+| `/btw`, your own instructions, tools and skills | Yes | No | No | No |
+
+## Commands
+
+Type `/` in the message box to see them all, along with the agent's own.
+
+| Command | |
+| --- | --- |
+| `/goal` | Keep going until it's done and checked. `/goal stop` ends it |
+| `/swarm` | Split a big task between lots of subagents. Say how many if you want a certain number |
+| `/loop 5m` | Send the same message every five minutes, or however often you like. `/loop stop` ends it |
+| `/plan` | Agree on a plan before anything is changed |
+| `/grill-me` | Have the agent ask you questions before it starts |
+| `/review` | Look for bugs in the changes |
+| `/commit`, `/pr` | Have the agent commit the changes or open a pull request |
+| `/diff`, `/branch` | Show the changes, or list and start branches |
+| `/btw` | Ask something on the side |
+| `/fork` | Carry on from here in a new chat |
+| `/export` | Save the chat to your Downloads folder |
+
+Start a message with `!` to run a terminal command yourself, like `!git status`.
+
+`/goal`, `/swarm` and `/loop` can use up your limits quickly. Settings has a limit for how many rounds a goal may take.
 
 ### Shortcuts
 
@@ -55,35 +97,60 @@ Foresail downloads new versions in the background and installs them when you clo
 | --- | --- |
 | Ctrl+N | New chat |
 | Ctrl+K | Search |
-| Ctrl+B | Show or hide the sidebar |
+| Ctrl+B | Sidebar |
 | Ctrl+J | Terminal |
-| Ctrl+D | What changed in the project |
+| Ctrl+D | Changes |
 | Ctrl+, | Settings |
+| Esc | Stop the agent, from the message box |
 
-## Where your things are kept
+## Privacy
 
-Chats and settings stay on your computer, in `%APPDATA%\com.swagharness.app`. What you send goes to the agent you picked, under that company's terms. Foresail itself only contacts GitHub, to look for updates, and the relay if you switch on remote control. The relay passes on encrypted messages and doesn't keep them.
+Your chats and settings stay on your PC, in `%APPDATA%\com.swagharness.app`. API keys are kept in Windows Credential Manager. What you send goes to the agent you picked, under that company's terms.
 
-Copies of projects go in `~/.foresail/worktrees`, and chats without a project work in `~/.foresail/chats`.
+Foresail itself only goes online for these:
 
-## Building it yourself
+- **GitHub,** to look for updates and download them.
+- **The remote control relay,** only if you switch that on. Messages are encrypted between your PC and phone, so the relay can't read them, and it doesn't keep them.
+- **Services you added an API key for,** to list their models.
+- **Pictures from the web,** when an agent puts one in a reply.
+
+Chats that work in a copy of a project keep it in `.foresail\worktrees` in your user folder. Chats without a project work in `.foresail\chats`.
+
+## Build it yourself
 
 You need [Node.js](https://nodejs.org) 24 and [what Tauri needs on Windows](https://tauri.app/start/prerequisites/#windows), which includes Rust.
 
-```
+```sh
 npm install
-npm run tauri dev      # the app
-npm run dev            # only the interface, in a browser, with sample chats
-npm run installer      # the installer, in release/
+npm run tauri dev    # the app
+npm run dev          # only the interface, in a browser, with sample chats
+npm test             # the tests
+npm run installer    # the installer, in release/
 ```
 
-It's built with [Tauri](https://tauri.app), React and TypeScript. The interface is in `src`, the part that starts agents and handles files is in `src-tauri`, and the installer is in `installer`. To support a new kind of agent, start with `src/lib/adapters.ts`.
+It's made with [Tauri](https://tauri.app), React and TypeScript.
 
-To release a new version, change `version` in `package.json` and push to `main`. GitHub builds the installer, tests it and publishes it.
+| Folder | |
+| --- | --- |
+| `src` | The interface, and how each agent is run and read. To support a new kind of agent, start with `src/lib/adapters.ts` |
+| `src-tauri` | The Rust part, which starts agents and handles files, Git and updates |
+| `src/phone`, `phone` | The phone page |
+| `relay` | The relay between PC and phone, a Cloudflare Worker |
+| `installer` | The installer |
 
-### The relay
+### Use your own relay
 
-Remote control goes through a small relay, a Cloudflare Worker in [relay](relay) that also serves the phone page. `npm run phone` builds the page, and `npx wrangler deploy` in `relay` puts both online. To use your own, change the address in `.env.production` and in `connect-src` in `src-tauri/tauri.conf.json`.
+1. Change `name` in `relay/wrangler.jsonc` if you like.
+2. Put your address in `.env.production`, and in `connect-src` in `src-tauri/tauri.conf.json`.
+3. Run `npm run phone`, then `npx wrangler deploy` in `relay`.
+
+### Release a version
+
+Change `version` in `package.json`, describe it in `CHANGELOG.md` and push to `main`. GitHub tests it, builds the installer and publishes it.
+
+## Contributing
+
+Pull requests are welcome. Run `npm test` before you send one, and add a test if you change how agents are run.
 
 ## License
 

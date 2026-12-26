@@ -1,6 +1,6 @@
 /** Sample threads for looking at the interface in a browser. Never part of the built app. */
 import type { Handlers, Native } from "./native";
-import type { Thread } from "./types";
+import type { Item, Thread } from "./types";
 
 const now = Date.now();
 const min = 60_000;
@@ -14,6 +14,16 @@ const threads: Thread[] = [
     { id: "4", kind: "text", agentId: "claude", text: "Search has no limit today. I added a sliding window of 60 requests a minute per API key. The counters need a new table, so I have to run the migration." },
     { id: "5", kind: "tool", label: "Edit", detail: "src/routes/search.ts", state: "done" },
     { id: "6", kind: "ask", tool: "Bash", label: "Run", detail: "npm run db:migrate", input: {}, state: "open" },
+  ] },
+  { ...base, id: "t8", title: "Translate the site into French", projectId: "p1", branch: "foresail/french", agentId: "claude", status: "working", startedAt: now - 1.4 * min, updatedAt: now - 0.5 * min, items: [
+    { id: "1", kind: "user", text: "/swarm translate the site into French" },
+    { id: "2", kind: "tool", label: "Search", detail: "src/pages/**/*.tsx", state: "done", output: "6 files" },
+    { id: "3", kind: "text", agentId: "claude", text: "Every page has its own text file, so each one can be translated on its own. I'll start with these six." },
+    ...([["Translate the home page", "Edit", "text/fr/home.json"], ["Translate the booking form", "Read", "src/pages/booking.tsx"], ["Translate the ferry times", "Edit", "text/fr/ferries.json"], ["Translate the prices", "Run", "npm test -- prices"], ["Translate the help pages", "Read", "text/en/help.json"], ["Translate the emails", "Write", "text/fr/emails.json"]] as const).map(([task, label, detail], i): Item => ({
+      id: `h${i}`, kind: "helper", task, type: "general-purpose", prompt: `${task} into French. Keep names and prices as they are.`, startedAt: now - (72 - i * 2) * 1000, taskId: `h${i}`,
+      ...(i === 3 ? { state: "done", seconds: 48, reply: "All prices are translated, and their tests pass." } : { state: "running" }),
+      steps: [{ id: "s", kind: "tool", label, detail, state: i === 3 ? "done" : "running" }],
+    })),
   ] },
   { ...base, id: "t2", title: "Sync offline edits on reconnect", projectId: "p1", branch: "foresail/offline-sync", agentId: "codex", status: "working", startedAt: now - 2 * min, updatedAt: now - 2 * min, items: [
     { id: "1", kind: "user", text: "Notes typed offline are lost on reload. Queue edits locally and sync them when we reconnect." },
