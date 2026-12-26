@@ -1,6 +1,6 @@
 import { ArrowClockwise, ArrowDown, CaretRight, PencilSimple, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions } from "../lib/adapters";
@@ -80,6 +80,12 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
   const items = useStore((s) => s.threads.find((t) => t.id === id)?.items);
   // Side questions have a chat of their own.
   const all = useMemo(() => (items ?? []).filter((i) => i.kind !== "aside"), [items]);
+  const agents = useStore((s) => s.agents);
+  // With a team, the wire takes on the colour of whoever is at work.
+  const wires = useMemo(() => {
+    let now = color;
+    return all.map((i) => (now = i.kind === "user" ? color : i.kind === "step" ? (agents.find((a) => a.id === i.agentId)?.color ?? now) : now));
+  }, [all, agents, color]);
   const scroller = useRef<HTMLDivElement>(null);
   const [from, setFrom] = useState(() => Math.max(0, all.length - FIRST));
   // Going back to an earlier message leaves fewer than there were.
@@ -125,10 +131,10 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
       }}
       className="-mx-6 min-h-0 flex-1 overflow-y-auto px-[calc(24px-var(--bar))] [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
     >
-      <div style={{ "--wire": color } as CSSProperties} className="mx-auto max-w-[760px] space-y-3 pt-10 pr-2 pb-20 pl-[52px]">
+      <div data-wire={wires[start]} className="mx-auto max-w-[760px] space-y-3 pt-10 pr-2 pb-20 pl-[52px]">
         {all.slice(start).map((item, i, shown) => {
           const last = i === shown.length - 1;
-          return <Entry key={item.id} item={item} threadId={id} last={last} failed={last && thread.status === "failed"} />;
+          return <WireColor key={item.id} value={wires[start + i] ?? color}><Entry item={item} threadId={id} last={last} failed={last && thread.status === "failed"} /></WireColor>;
         })}
         {thread.status === "working" && <Working since={thread.startedAt ?? Date.now()} />}
         {thread.queue.map((q, i) => (
@@ -157,9 +163,13 @@ function Working({ since }: { since: number }) {
   );
 }
 
-/** Where an entry clips onto the wire. */
-function Clip({ color = "var(--wire)", top, solid }: { color?: string; top: number; solid?: boolean }) {
-  return <span aria-hidden className="clip absolute z-20 size-[11px] rounded-full border-[3px]" style={{ left: -37.5, top, borderColor: color, background: solid ? color : "var(--ground)" }} />;
+const WireColor = createContext("var(--line)");
+
+/** Where an entry clips onto the wire. At a `turn` the wire may change colour. LeadWire looks for those. */
+function Clip({ color: own, top, solid, turn }: { color?: string; top: number; solid?: boolean; turn?: boolean }) {
+  const wire = useContext(WireColor);
+  const color = own ?? wire;
+  return <span aria-hidden data-turn={turn ? wire : undefined} className="clip absolute z-20 size-[11px] rounded-full border-[3px]" style={{ left: -37.5, top, borderColor: color, background: solid ? color : "var(--ground)" }} />;
 }
 
 interface Shown<K extends Item["kind"]> { item: Extract<Item, { kind: K }>; threadId: string }
@@ -274,7 +284,7 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
   if (editing)
     return (
       <div className="relative my-2 rounded-xl bg-raised p-4 shadow-lift ring-1 ring-line focus-within:ring-ink/40">
-        <Clip top={20} solid />
+        <Clip top={20} solid turn />
         <textarea
           ref={input}
           autoFocus
@@ -301,7 +311,7 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
   return (
     <div className="group flex items-end gap-1 pt-5 pb-1 first:pt-0">
       <div className="relative max-w-[85%] rounded-xl bg-raised px-4 py-2.5">
-        <Clip top={17} solid />
+        <Clip top={17} solid turn />
         {item.text && <p className="leading-relaxed break-words whitespace-pre-wrap select-text">{item.text}</p>}
         {files}
       </div>
@@ -336,12 +346,10 @@ const DOING = { plan: ["Planning", "Planned"], code: ["Coding", "Coded"], fix: [
 const VERDICT = { pass: "No problems found", problems: "Found problems", unclear: "Didn't say whether it's right" };
 
 function Step({ item }: { item: Extract<Item, { kind: "step" }> }) {
-  // In its own agent's colour, so it's plain who did what.
-  const own = useStore((s) => s.agents.find((a) => a.id === item.agentId)?.color);
   const [doing, did] = DOING[item.fixing ? "fix" : item.role];
   return (
     <div className="relative flex items-baseline gap-2 pt-5 text-sm">
-      <Clip color={own} top={25} solid />
+      <Clip top={25} solid turn />
       <h3 className="font-semibold">{item.answered ? "Answered" : item.state === "done" ? did : doing}</h3>
       <span className="text-soft">with {item.model}{item.state === "stopped" && ", not finished"}</span>
       {item.verdict && <span className={`ml-auto font-medium ${item.verdict === "pass" ? "" : "text-cut"}`}>{VERDICT[item.verdict]}</span>}
