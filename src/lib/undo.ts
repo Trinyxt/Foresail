@@ -44,22 +44,22 @@ export async function changedBetween(before: Save | undefined, after: { id: stri
   return files && { files, save };
 }
 
-/** The checker's own changes are left out, because the message's snapshots have them already. */
-export const savesOf = (items: Item[]) => items.flatMap((i) => ((i.kind === "user" || i.kind === "undo") && i.saves) || []);
+/** The checker's own changes are left out, because the message's snapshots have them already. So is anything done outside this chat's copy. */
+export const savesOf = (items: Item[]) => items.flatMap((i) => ((i.kind === "user" || (i.kind === "undo" && !i.apart)) && i.saves) || []);
 
 /** The snapshots an undo needs: from a message on, or just those of a check or an earlier undo. */
 export function savesFrom(items: Item[], itemId: string) {
   const at = items.findIndex((i) => i.id === itemId);
   if (at < 0) return [];
   const item = items[at];
-  if (item.kind === "step") return item.saves ?? [];
-  return savesOf(item.kind === "undo" ? [item] : items.slice(at));
+  if (item.kind === "step" || item.kind === "kept" || item.kind === "undo") return item.saves ?? [];
+  return savesOf(items.slice(at));
 }
 
 export function canUndo(thread: Thread | undefined, itemId: string) {
   if (!thread || thread.status === "working" || thread.status === "waiting") return false;
   const item = thread.items.find((i) => i.id === itemId);
-  if ((item?.kind !== "user" && item?.kind !== "step") || !item.saves?.length) return false;
+  if ((item?.kind !== "user" && item?.kind !== "step" && item?.kind !== "kept") || !item.saves?.length) return false;
   return savesFrom(thread.items, itemId).some((s) => s.before !== s.after);
 }
 
@@ -73,8 +73,8 @@ export async function applyUndo(threadId: string, itemId: string, files: Undo[])
   const item = thread.items.find((i) => i.id === itemId);
   const { turns, done, failed } = await inLine(thread.cwd, () => native.undoApply(savesFrom(thread.items, itemId), files.map(({ root, path, now }) => ({ root, path, now }))));
   if (!done.length) throw new Error("Nothing was changed. The files are open in another program, or were just edited again.");
-  if (item?.kind === "undo") patchItem(threadId, (i) => i.id === itemId, (i) => ({ ...i, reversed: true }) as Item);
-  addItem(threadId, { id: uid(), kind: "undo", redo: item?.kind === "undo" && !item.redo, files: done, ...(failed.length && { failed }), saves: turns });
+  if (item?.kind === "undo" || item?.kind === "kept") patchItem(threadId, (i) => i.id === itemId, (i) => ({ ...i, reversed: true }) as Item);
+  addItem(threadId, { id: uid(), kind: "undo", redo: item?.kind === "undo" && !item.redo, ...((item?.kind === "kept" || (item?.kind === "undo" && item.apart)) && { apart: true }), files: done, ...(failed.length && { failed }), saves: turns });
 }
 
 /** Tells the agent about files that moved under it, with its next message. */

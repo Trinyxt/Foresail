@@ -11,6 +11,7 @@ mod saved;
 mod terminal;
 mod undo;
 mod updates;
+mod versions;
 
 use tauri::{Manager, RunEvent, WindowEvent};
 
@@ -73,6 +74,8 @@ pub fn run() {
             updates::update_check,
             updates::update_download,
             updates::update_relaunch,
+            versions::keep_version,
+            versions::version_changes,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app")

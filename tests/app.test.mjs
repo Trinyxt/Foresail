@@ -192,6 +192,77 @@ test("checks for updates as soon as the app opens", async () => {
   assert.deepEqual(rust.calls.map(([name]) => name), ["update_check"]);
 });
 
+test("stops an agent that's gone quiet, but not one waiting for you or asleep", async () => {
+  const minute = 60_000;
+  fresh();
+  let say;
+  rust.agent = (o) => (say = o.say);
+  runner.send("c", "go");
+  await until(() => say);
+  let now = Date.now();
+  // Every half minute, as in the app.
+  const pass = (minutes) => { for (const end = now + minutes * minute; now < end; ) runner.stopQuiet((now += 30_000)); };
+  runner.stopQuiet(now);
+  pass(29);
+  assert.equal(chat("c").status, "working");
+  runner.stopQuiet((now += 300 * minute));
+  pass(29);
+  assert.equal(chat("c").status, "working", "the computer only slept");
+  say({ type: "control_request", request_id: "q", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } } });
+  await until(() => chat("c").status === "waiting");
+  pass(90);
+  assert.equal(chat("c").status, "waiting");
+  store.patchThread("c", () => ({ status: "working" }));
+  pass(31);
+  assert.equal(chat("c").status, "failed");
+  assert.match(kinds("error")[0].text, /30 minutes/);
+  await until(() => /^Failed: It was stopped/.test(rust.alerts.at(-1)));
+  assert.equal(rust.alive.size, 0);
+});
+
+test("finds words in messages", async () => {
+  const { searchMessages } = await server.ssrLoadModule("/src/lib/search.ts");
+  const said = (id, kind, text) => ({ id, kind, text });
+  const chats = [
+    { id: "a", items: [said("1", "user", "Fix the   Login page"), said("2", "text", "x".repeat(100) + " the login (page) works"), said("3", "tool", "login")] },
+    { id: "b", items: [1, 2, 3, 4, 5].map((n) => said(String(n), "text", `login ${n}`)) },
+  ];
+  const ids = (q) => searchMessages(chats, q).map((h) => h.threadId + h.itemId);
+  assert.deepEqual(ids("LOGIN"), ["a2", "a1", "b5", "b4", "b3"]);
+  assert.deepEqual(ids("page fix"), ["a1"]);
+  assert.deepEqual(ids("(page)"), ["a2"]);
+  assert.deepEqual([ids("l"), ids("  "), ids("nowhere")], [[], [], []]);
+  const [hit] = searchMessages(chats, "login");
+  assert.equal(hit.text[1], "login");
+  assert.match(hit.text[0], /^…x+ the $/);
+});
+
+test("keeps one version, apart from what undoing a message covers", async () => {
+  const { keepVersion, versionsOf } = await server.ssrLoadModule("/src/lib/versions.ts");
+  const { applyUndo, canUndo, savesFrom } = await server.ssrLoadModule("/src/lib/undo.ts");
+  const save = { root: "C:/copy", before: "0", after: "1" };
+  fresh({ cwd: "C:/copy", branch: "foresail/x", group: "g", items: [{ id: "u", kind: "user", text: "go", saves: [save] }] });
+  const [one] = store.useStore.getState().threads;
+  const projects = [{ id: "p", name: "harbor", path: "C:/p" }];
+  store.useStore.setState({ projects, threads: [one, { ...one, id: "d", cwd: "C:/copy2" }, { ...one, id: "e", cwd: "C:/p", branch: "main" }] });
+  assert.deepEqual(versionsOf("c", store.useStore.getState().threads, projects).map((t) => t.id), ["c", "d"]);
+
+  rust.kept = { files: [], already: false, conflicts: ["a.ts"] };
+  await assert.rejects(keepVersion("c", ["d"]), /Nothing was changed.*a\.ts/);
+  assert.equal(chat("d").settled, false);
+
+  rust.kept = { files: ["a.ts"], already: false, conflicts: [] };
+  await keepVersion("c", ["d"]);
+  const [kept] = kinds("kept");
+  assert.deepEqual([kept.files, kept.project, chat("d").settled], [["a.ts"], "harbor", true]);
+  assert.ok(canUndo(chat("c"), kept.id));
+  assert.equal(savesFrom(chat("c").items, kept.id)[0].root, "C:/p");
+  rust.undone = { turns: kept.saves, done: ["a.ts"], failed: [] };
+  await applyUndo("c", kept.id, []);
+  assert.equal(kinds("undo")[0].apart, true);
+  assert.deepEqual(savesFrom(chat("c").items, "u"), [save], "undoing the message would reach into the project");
+});
+
 test("the changelog covers this version", async () => {
   const { RELEASES } = await server.ssrLoadModule("/src/lib/changelog.ts");
   const { version } = JSON.parse(readFileSync("package.json", "utf8"));

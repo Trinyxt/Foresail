@@ -22,6 +22,8 @@ export interface Settings {
   terminalText: number;
   sendWith: "enter" | "ctrl";
   autoName: boolean;
+  /** Minutes without a sign of life before an agent is stopped. 0 means never. */
+  quietLimit: number;
   /** Use the signed-in Claude account, whatever server Claude Code itself is set to. */
   ownAccount: boolean;
   /** How Claude should act, in every chat. */
@@ -90,6 +92,10 @@ export interface State {
   deleting: string | null;
   /** The message, or earlier undo, whose changes are about to be undone. */
   undoing: { threadId: string; itemId: string } | null;
+  /** The chat whose version may be kept, next to the others. */
+  comparing: string | null;
+  /** A message to bring into view, and what was searched for. */
+  jump: { threadId: string; itemId: string; phrase: string } | null;
   /** Threads whose terminal is showing. */
   terminals: Record<string, boolean>;
   /** Threads whose shell is running, showing or not. */
@@ -114,7 +120,7 @@ export const useStore = create<State>(() => ({
   commands: {},
   limits: {},
   keys: {},
-  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, quietLimit: 30, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], skills: [] },
@@ -129,6 +135,8 @@ export const useStore = create<State>(() => ({
   renaming: null,
   deleting: null,
   undoing: null,
+  comparing: null,
+  jump: null,
   terminals: {},
   shells: {},
   terminalHeight: 300,
@@ -241,7 +249,7 @@ export async function addProject() {
 }
 
 /** Everything attached in a thread, sent or waiting. */
-export const filesOf = (t: Thread) => [...t.items, ...t.queue].flatMap((i) => ("files" in i && !("kind" in i && i.kind === "undo") && (i.files as Attachment[] | undefined)) || []);
+export const filesOf = (t: Thread) => [...t.items, ...t.queue].flatMap((i) => ("files" in i && !("kind" in i && (i.kind === "undo" || i.kind === "kept")) && (i.files as Attachment[] | undefined)) || []);
 
 /** Threads in sidebar order: pinned, then open ones newest first, then archived ones. */
 export function sortThreads<T extends Head>(threads: T[]) {

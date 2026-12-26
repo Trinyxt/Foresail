@@ -14,6 +14,8 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in one Windo
 ## What it does
 
 - **Several agents at once.** Give the same task to more than one and watch them in split view, or keep separate chats going in different projects.
+- **Keep the winner.** Compare what each agent changed and bring one version into your project. It can be undone.
+- **Search.** Ctrl+K finds chats, and words inside messages.
 - **Teams.** One model plans, another writes the code and a third checks it. You pick who does what, and they can be from different companies.
 - **You stay in charge.** Agents can ask before they change files or run commands, or plan first and wait for your go-ahead.
 - **Alerts.** Windows tells you when a chat finishes, fails or needs you. Click the alert to open that chat.

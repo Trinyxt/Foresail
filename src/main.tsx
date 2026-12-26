@@ -5,7 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./index.css";
 import { connectAlerts } from "./lib/alerts";
 import { connect } from "./lib/native";
-import { connectRunner } from "./lib/runner";
+import { connectRunner, watchQuiet } from "./lib/runner";
 import { findAgents } from "./lib/models";
 import { restore } from "./lib/store";
 import { connectTerminals } from "./lib/terminals";
@@ -16,7 +16,7 @@ connect()
   .then(connectTerminals)
   .then(restore)
   .then(connectAlerts)
-  .then(() => (keepUpdated(), findAgents()));
+  .then(() => (keepUpdated(), findAgents(), watchQuiet()));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

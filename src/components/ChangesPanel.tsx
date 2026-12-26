@@ -7,7 +7,7 @@ import type { Head } from "../lib/types";
 import Counter from "./bits/Counter";
 import { Button, IconButton } from "./ui";
 
-const count = (patch: string, sign: "+" | "-") => patch.split("\n").filter((l) => l[0] === sign && !l.startsWith(sign.repeat(3))).length;
+export const count = (patch: string, sign: "+" | "-") => patch.split("\n").filter((l) => l[0] === sign && !l.startsWith(sign.repeat(3))).length;
 
 export function ChangesPanel({ thread }: { thread: Head }) {
   const [changes, setChanges] = useState<Change[] | null>(null);
@@ -84,7 +84,7 @@ export function ChangesPanel({ thread }: { thread: Head }) {
   );
 }
 
-function File({ change, startOpen }: { change: Change; startOpen: boolean }) {
+export function File({ change, startOpen }: { change: Change; startOpen: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const slash = change.path.lastIndexOf("/") + 1;
   const at = change.patch.indexOf("@@");

@@ -4,6 +4,7 @@ import { modelsOf } from "../lib/catalog";
 import { usualModel } from "../lib/providers";
 import { focusPane, leaveSplit, panesOf, useStore, useHeads, usePick } from "../lib/store";
 import type { Head } from "../lib/types";
+import { hasCopy } from "../lib/versions";
 import { ChangesPanel } from "./ChangesPanel";
 import { SideChat } from "./SideChat";
 import { Status } from "./Sidebar";
@@ -40,7 +41,7 @@ export function Panes({ id }: { id: string }) {
 }
 
 function PaneBar({ thread, active }: { thread: Head; active: boolean }) {
-  const { agents, catalogs } = usePick("agents", "catalogs");
+  const { agents, catalogs, projects } = usePick("agents", "catalogs", "projects");
   const agent = agents.find((a) => a.id === thread.agentId);
   const id = thread.model || (agent?.server && usualModel(agent, catalogs));
   const model = id && (modelsOf(agent, catalogs).find((m) => m.id === id)?.name ?? id);
@@ -51,6 +52,7 @@ function PaneBar({ thread, active }: { thread: Head; active: boolean }) {
         <span className="min-w-0 flex-1 truncate text-soft">{model}</span>
         {thread.status !== "idle" && <span className="shrink-0 text-[13px] text-soft"><Status thread={thread} /></span>}
         <div className="shrink-0"><TokenCounter thread={thread} /></div>
+        {hasCopy(thread, projects) && <button type="button" title="Compare the versions and bring this one into the project" onClick={() => useStore.setState({ comparing: thread.id })} className="h-7 shrink-0 rounded-md px-2 text-[13px] font-medium hover:bg-ink/8">Keep</button>}
         <IconButton label="Take out of split view" className="-mr-2 size-7!" onClick={() => leaveSplit(thread.id)}><X size={15} /></IconButton>
       </div>
     </div>

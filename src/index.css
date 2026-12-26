@@ -56,6 +56,7 @@
   :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   textarea:focus-visible, input:focus-visible { outline: none; }
   ::placeholder { color: var(--soft); opacity: 1; }
+  ::highlight(found) { background: color-mix(in srgb, var(--ink) 24%, transparent); }
   ::selection { background: color-mix(in srgb, var(--ink) 20%, transparent); }
   * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 }

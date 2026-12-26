@@ -146,7 +146,9 @@ export type Item =
   | { id: string; kind: "question"; input: { questions: Question[] }; state: "open" | "answered" | "expired"; answers?: Record<string, string> }
   | { id: string; kind: "error"; text: string }
   /** Files put back to how they were, or a redo of that. */
-  | { id: string; kind: "undo"; redo: boolean; files: string[]; failed?: string[]; saves: Save[]; reversed?: boolean }
+  | { id: string; kind: "undo"; redo: boolean; files: string[]; failed?: string[]; saves: Save[]; reversed?: boolean; /** In the project, not in the copy this chat works in. */ apart?: boolean }
+  /** This chat's version was brought into the project. */
+  | { id: string; kind: "kept"; project: string; files: string[]; saves: Save[]; reversed?: boolean }
   /** Where one of the team takes over. */
   | { id: string; kind: "step"; role: TeamRole; agentId?: string; model: string; fixing?: boolean; answered?: boolean; state: "running" | "done" | "stopped"; verdict?: "pass" | "problems" | "unclear"; /** What the checker changed, though it was asked not to. */ changed?: string[]; saves?: Save[] }
   | { id: string; kind: "end"; seconds: number; stopped?: boolean; tokens?: Tokens };

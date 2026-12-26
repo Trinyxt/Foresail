@@ -28,7 +28,9 @@ const answers = {
   agent_stop: ({ run }) => void rust.alive.delete(run),
   snapshot: ({ cwd }) => ({ root: cwd, id: String(rust.snapshots.push({ ...rust.files }) - 1) }),
   files_changed: ({ turn }) => same(rust.snapshots[turn.before], rust.snapshots[turn.after]),
+  undo_apply: () => rust.undone,
   shell_command: ({ script }) => ["shell", [script]],
+  keep_version: () => (Object.assign(rust.files, rust.kept.files.length ? { kept: "x" } : {}), rust.kept),
   notify: ({ text }) => void rust.alerts.push(text),
 };
 globalThis.__TAURI_INTERNALS__ = {

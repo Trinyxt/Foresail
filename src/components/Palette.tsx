@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { searchMessages } from "../lib/search";
 import { openSettings } from "./Settings";
 import { addProject, go, sortThreads, toggleTerminal, useHeads, usePick, useStore } from "../lib/store";
 import { Dot } from "./ui";
@@ -8,6 +9,8 @@ export function Palette() {
   const open = useStore((s) => s.palette);
   return <AnimatePresence>{open && <Panel />}</AnimatePresence>;
 }
+
+interface Result { id: string; name: string; side: string; color?: string; run: () => void; /** What was found in a message. */ text?: [string, string, string] }
 
 function Panel() {
   const { projects, agents } = usePick("projects", "agents");
@@ -19,7 +22,18 @@ function Panel() {
   const before = useRef(document.activeElement as HTMLElement | null);
   const close = () => useStore.setState({ palette: false });
 
-  const results = useMemo(() => {
+  const words = useDeferredValue(query);
+  const said = useMemo(() => {
+    const sorted = sortThreads(useStore.getState().threads);
+    return searchMessages([...sorted.open, ...sorted.settled], words).map((h): Result => {
+      const thread = threads.find((t) => t.id === h.threadId);
+      return {
+        id: `${h.threadId}-${h.itemId}`, name: thread?.title ?? "", side: h.mine ? "You" : (agents.find((a) => a.id === thread?.agentId)?.name ?? ""), color: agents.find((a) => a.id === thread?.agentId)?.color, text: h.text,
+        run: () => (go({ page: "thread", id: h.threadId }), useStore.setState({ jump: { threadId: h.threadId, itemId: h.itemId, phrase: h.text[1] } })),
+      };
+    });
+  }, [threads, agents, words]);
+  const named = useMemo(() => {
     const sorted = sortThreads(threads);
     const all = [
       ...[...sorted.open, ...sorted.settled].map((t) => ({
@@ -38,13 +52,14 @@ function Panel() {
         if (view.page === "thread") toggleTerminal(view.id);
       } },
       ...(["light", "dark", "system"] as const).map((theme) => ({ id: theme, name: theme === "system" ? "Match the system theme" : `Use ${theme} theme`, side: "", run: () => useStore.setState({ theme }) })),
-    ] as { id: string; name: string; side: string; color?: string; run: () => void }[];
+    ] as Result[];
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return all.filter((r) => words.every((w) => `${r.name} ${r.side}`.toLowerCase().includes(w)));
   }, [threads, projects, agents, query]);
+  const results = [...named, ...said];
 
   useEffect(() => {
-    list.current?.children[at]?.scrollIntoView({ block: "nearest" });
+    list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
   }, [at]);
   useEffect(() => {
     const last = before.current;
@@ -68,8 +83,8 @@ function Panel() {
           aria-expanded
           aria-controls="results"
           aria-activedescendant={results[at] && `result-${results[at].id}`}
-          aria-label="Search chats and actions"
-          placeholder="Search chats and actions"
+          aria-label="Search chats, messages and actions"
+          placeholder="Search chats, messages and actions"
           value={query}
           onChange={(e) => (setQuery(e.target.value), setAt(0))}
           onKeyDown={(e) => {
@@ -84,10 +99,13 @@ function Panel() {
         />
         <ul ref={list} id="results" role="listbox" aria-label="Results" className="min-h-0 overflow-y-auto border-t border-line p-2">
           {results.map((r, i) => (
-            <li key={r.id} id={`result-${r.id}`} role="option" aria-selected={i === at} onPointerMove={() => i !== at && setAt(i)} onClick={() => choose(i)} className="relative flex h-10 items-center gap-3 px-4 text-sm">
+            <li key={r.id} id={`result-${r.id}`} role="option" aria-selected={i === at} onPointerMove={() => i !== at && setAt(i)} onClick={() => choose(i)} className={`relative flex items-center gap-3 px-4 text-sm ${r.text ? "h-14" : "h-10"} ${i === named.length && i ? "mt-2 before:absolute before:inset-x-4 before:-top-1 before:h-px before:bg-line" : ""}`}>
               {i === at && <motion.span layoutId="palette-at" className="absolute inset-0 rounded-lg bg-ink/8" transition={{ type: "spring", stiffness: 700, damping: 45 }} />}
               <span className="grid w-2 place-items-center">{r.color && <Dot color={r.color} />}</span>
-              <span className="relative min-w-0 flex-1 truncate font-medium">{r.name}</span>
+              <span className="relative min-w-0 flex-1">
+                <span className="block truncate font-medium">{r.name}</span>
+                {r.text && <span className="block truncate text-[13px] text-soft">{r.text[0]}<mark className="bg-transparent font-semibold text-ink">{r.text[1]}</mark>{r.text[2]}</span>}
+              </span>
               <span className="relative shrink-0 text-[13px] text-soft">{r.side}</span>
             </li>
           ))}

@@ -8,6 +8,7 @@ import { commandsFor, refreshCommands } from "../lib/commands";
 import { decidePlan, editMessage, runOf, send, sendQueued, stop, stopShell } from "../lib/runner";
 import { patchThread, threadById, useHead, useStore } from "../lib/store";
 import { ROLES, roleAgent } from "../lib/team";
+import { mark } from "../lib/search";
 import { canUndo } from "../lib/undo";
 import { count, totalOf } from "../lib/usage";
 import type { Head, Item } from "../lib/types";
@@ -110,6 +111,22 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
     hold.current = null;
     if (el.scrollHeight < el.clientHeight * 2) more();
   }, [start]);
+  // Goes to a message that was searched for.
+  const jump = useStore((s) => (s.jump?.threadId === id ? s.jump : null));
+  useLayoutEffect(() => {
+    if (!jump) return;
+    const at = all.findIndex((i) => i.id === jump.itemId);
+    if (at >= 0) {
+      setAway(true);
+      // The ones before it are there too, so it isn't stuck to the top.
+      if (at < start) return setFrom(Math.max(0, at - 4));
+      const el = scroller.current!;
+      const entry = el.firstElementChild!.children[at - start];
+      const place = (mark(entry, jump.phrase) ?? entry).getBoundingClientRect();
+      el.scrollTop += place.top - el.getBoundingClientRect().top - el.clientHeight / 3;
+    }
+    useStore.setState({ jump: null });
+  }, [jump, start]);
   // Lets go of the earlier ones again after a long stretch at the end.
   useEffect(() => {
     if (!away && all.length - start > FIRST * 4) setFrom(all.length - FIRST);
@@ -208,6 +225,8 @@ const Entry = memo(function Entry({ item, threadId, last, failed }: { item: Item
       );
     case "undo":
       return <Undone item={item} threadId={threadId} />;
+    case "kept":
+      return <Kept item={item} threadId={threadId} />;
     case "end":
       return (
         <div className="flex h-7 items-center gap-1 pb-4 text-[13px] text-soft box-content">
@@ -330,6 +349,23 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
 }
 
 const some = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+
+function Kept({ item, threadId }: Shown<"kept">) {
+  const [open, setOpen] = useState(false);
+  const undoable = useStore((s) => !item.reversed && canUndo(s.threads.find((t) => t.id === threadId), item.id));
+  return (
+    <div className="relative text-sm">
+      <Clip top={9} solid />
+      <div className="flex min-h-7 items-center gap-2">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1.5 rounded text-left hover:text-soft">
+          <span className="font-medium">Kept this version. {some(item.files.length)} brought into {item.project}</span> <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+        </button>
+        {undoable && <button type="button" onClick={() => useStore.setState({ undoing: { threadId, itemId: item.id } })} className="h-7 rounded-md px-2 font-medium hover:bg-ink/8">Undo</button>}
+      </div>
+      {open && <ul className="mt-2 rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed break-all select-text">{item.files.map((f) => <li key={f}>{f}</li>)}</ul>}
+    </div>
+  );
+}
 
 function Undone({ item, threadId }: Shown<"undo">) {
   const [open, setOpen] = useState(false);

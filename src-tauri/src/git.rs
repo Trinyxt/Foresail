@@ -37,33 +37,41 @@ pub fn git_repo(cwd: String) -> Option<Repo> {
 
 #[derive(Serialize)]
 pub struct Change {
-    path: String,
+    pub path: String,
     added: bool,
     patch: String,
+}
+
+/// A diff as one change for each file.
+pub fn split(diff: &str) -> Vec<Change> {
+    // Only at the start of a line, since a file can say the same.
+    format!("\n{diff}")
+        .split("\ndiff --git ")
+        .skip(1)
+        .map(|part| {
+            let path = part
+                .lines()
+                .find_map(|l| l.strip_prefix("+++ b/"))
+                .or_else(|| part.lines().find_map(|l| l.strip_prefix("--- a/")))
+                .or_else(|| part.lines().next().and_then(|l| l.split(" b/").last()))
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            Change { path, added: part.contains("\nnew file mode"), patch: part.to_string() }
+        })
+        .collect()
 }
 
 /// Every uncommitted change in the folder, new files included.
 #[tauri::command(async)]
 pub fn git_changes(cwd: String) -> Result<Vec<Change>, String> {
     let root = git(&cwd, &["rev-parse", "--show-toplevel"])?.trim().to_string();
-    let mut changes = Vec::new();
-
     let diff = if git(&root, &["rev-parse", "--verify", "HEAD"]).is_ok() {
         git(&root, &["diff", "HEAD", "--no-color", "--no-ext-diff"])?
     } else {
         git(&root, &["diff", "--cached", "--no-color", "--no-ext-diff"])?
     };
-    for part in diff.split("diff --git ").skip(1) {
-        let path = part
-            .lines()
-            .find_map(|l| l.strip_prefix("+++ b/"))
-            .or_else(|| part.lines().find_map(|l| l.strip_prefix("--- a/")))
-            .or_else(|| part.lines().next().and_then(|l| l.split(" b/").last()))
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        changes.push(Change { path, added: part.contains("\nnew file mode"), patch: part.to_string() });
-    }
+    let mut changes = split(&diff);
 
     let untracked = git(&root, &["ls-files", "--others", "--exclude-standard"])?;
     for path in untracked.lines().take(200) {

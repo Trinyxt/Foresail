@@ -1,5 +1,11 @@
 # What's new
 
+## 0.7.0 (2026-12-26)
+
+- Keep the winner: compare what each agent did in split view, and bring the version you like into your project
+- Ctrl+K also finds words inside messages, and takes you to them
+- An agent that hasn't done anything for 30 minutes is stopped, and you're told. Change how long in Settings
+
 ## 0.6.1 (2026-12-26)
 
 - Checks for updates as soon as the app opens

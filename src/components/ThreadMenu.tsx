@@ -1,9 +1,10 @@
-import { Archive, ArrowDown, ArrowUp, Check, Columns, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
+import { Archive, ArrowDown, ArrowUp, Check, Columns, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { deleteFolder, moveToFolder, newFolder, patchFolder, placeFolder, visibleFolders } from "../lib/folders";
 import { deleteThread } from "../lib/runner";
 import { leaveSplit, openBeside, panesOf, patchThread, useHead, useStore } from "../lib/store";
+import { hasCopy } from "../lib/versions";
 import type { Folder as FolderType, Head } from "../lib/types";
 import { Submenu } from "./Submenu";
 import { Button } from "./ui";
@@ -81,7 +82,7 @@ function Shell({ x, y, label, children }: { x: number; y: number; label: string;
 }
 
 function ThreadItems({ thread, place }: { thread: Head; place: "row" | "title" }) {
-  const { view, threads, folders } = useStore.getState();
+  const { view, threads, folders, projects } = useStore.getState();
   const open = view.page === "thread" ? view.id : "";
   const together = panesOf(thread.id, threads).length > 1;
   const inside = folders.some((f) => f.id === thread.folder);
@@ -99,6 +100,7 @@ function ThreadItems({ thread, place }: { thread: Head; place: "row" | "title" }
         </Submenu>
       )}
       {together ? <Item icon={<Columns size={16} />} run={() => leaveSplit(thread.id)}>Take out of split view</Item> : open && open !== thread.id && <Item icon={<Columns size={16} />} run={() => openBeside(thread.id)}>Open beside this one</Item>}
+      {hasCopy(thread, projects) && <Item icon={<DownloadSimple size={16} />} run={() => useStore.setState({ comparing: thread.id })}>Bring into project</Item>}
       <Item icon={<Archive size={16} />} run={() => patchThread(thread.id, (t) => ({ settled: !t.settled }))}>{thread.settled ? "Take out of archive" : "Archive"}</Item>
       <div className="mt-1 border-t border-line pt-1"><Item icon={<Trash size={16} />} run={() => useStore.setState({ deleting: thread.id })} danger>Delete</Item></div>
     </>

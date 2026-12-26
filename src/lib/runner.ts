@@ -18,6 +18,8 @@ interface Run {
   threadId: string;
   turn: Turn;
   errors: string[];
+  /** When it last printed something. */
+  heard?: number;
   onError?(line: string): void;
   finish(error?: string, stopped?: boolean): void;
   /** Called instead of `finish` when the process ends, while more steps may follow. */
@@ -71,6 +73,7 @@ const heard: Handlers = {
     line(run, stream, line) {
       const r = runs.get(run);
       if (!r) return;
+      r.heard = Date.now();
       if (stream === "out") r.turn.line(line);
       else if (r.onError) r.onError(line);
       else if (line.trim() && !NOISE.test(line)) r.errors.push(line);
@@ -82,6 +85,25 @@ const heard: Handlers = {
       (r.exit ?? r.finish)(code ? said || `It stopped with exit code ${code}.` : undefined);
     },
 };
+
+const TICK = 30_000;
+let ticked = 0;
+
+/** Stops agents that haven't printed anything for longer than the setting allows. */
+export function stopQuiet(now = Date.now()) {
+  // The computer was asleep, so the agents were too.
+  const slept = now - ticked > TICK * 4;
+  ticked = now;
+  const { settings, threads } = useStore.getState();
+  for (const r of [...runs.values()]) {
+    const status = r.threadId && threads.find((t) => t.id === r.threadId)?.status;
+    if (!status) continue;
+    // Waiting for you isn't being stuck.
+    if (slept || status !== "working" || !r.heard) r.heard = now;
+    else if (settings.quietLimit && now - r.heard >= settings.quietLimit * 60_000) r.finish(`It was stopped, because it hadn't done anything for ${settings.quietLimit >= 60 ? `${settings.quietLimit / 60} ${settings.quietLimit === 60 ? "hour" : "hours"}` : `${settings.quietLimit} minutes`}. You can change how long it gets in Settings.`);
+  }
+}
+export const watchQuiet = () => setInterval(stopQuiet, TICK);
 
 /** Starts an agent just to ask it something, and stops it once `read` recognises the answer. */
 export function probe<T>(start: Omit<StartOptions, "run">, read: (message: unknown, write: (line: string) => void) => T | undefined, limit = 30_000): Promise<T | undefined> {
@@ -144,7 +166,7 @@ async function nameThread(threadId: string, about: string) {
 /** Commands run with "!" and changes undone since the last message, so the agent knows about them. */
 function shellNotes(thread: Thread) {
   const since = thread.items.slice(thread.items.findLastIndex((i) => i.kind === "user") + 1);
-  return since.flatMap((i) => (i.kind === "undo" ? [undoNote(i)] : i.kind === "shell" && i.state !== "running" ? [`I ran this command myself${i.state === "failed" ? ", and it failed" : ""}:\n\n$ ${i.command}\n${i.output.slice(-8000)}\n\n`] : [])).join("");
+  return since.flatMap((i) => (i.kind === "undo" && !i.apart ? [undoNote(i)] : i.kind === "shell" && i.state !== "running" ? [`I ran this command myself${i.state === "failed" ? ", and it failed" : ""}:\n\n$ ${i.command}\n${i.output.slice(-8000)}\n\n`] : [])).join("");
 }
 
 /** Runs a command in the thread's folder, next to whatever the agent is doing. */
@@ -239,6 +261,7 @@ async function takeTurn(threadId: string, { text, files = [] }: Message, past: S
     const images = Object.fromEntries(await Promise.all(files.filter((f) => f.image).map(async (f) => [f.path, await native.readUpload(f.path)])));
     await watch?.ready;
     if (!runs.has(now)) return;
+    entry.heard = Date.now();
     const thread = threadById(threadId)!;
     const { settings, agents } = useStore.getState();
     const actor = role ? roleAgent(settings.team, role, agents)! : agent;
