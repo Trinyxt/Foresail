@@ -1,6 +1,6 @@
 import type { DesktopChat, ExportChat, ExportFrom, ImportEntry, ImportFrom } from "./importer";
 import type { State } from "./store";
-import type { Item, Server, Skill, Tokens } from "./types";
+import type { Item, Save, Server, Skill, Tokens } from "./types";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { appDataDir } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
@@ -26,6 +26,15 @@ export interface Change {
   path: string;
   added: boolean;
   patch: string;
+}
+/** What an undo would do to one file. */
+export interface Undo {
+  root: string;
+  path: string;
+  kind: "changed" | "added" | "deleted";
+  /** Someone else changed it too. */
+  touched: boolean;
+  now: string;
 }
 export interface Handlers {
   line: (run: string, stream: "out" | "err", line: string) => void;
@@ -62,6 +71,10 @@ const real = {
   pickExport: () => open({ filters: [{ name: "Chat export", extensions: ["zip", "json"] }] }),
   chatFolder: (name: string) => invoke<string>("chat_folder", { name }),
   tidyChatFolder: (path: string) => invoke<void>("chat_folder_tidy", { path }),
+  snapshot: (cwd: string) => invoke<{ root: string; id: string }>("snapshot", { cwd }),
+  tidySnapshots: (turns: Save[]) => invoke<void>("snapshots_tidy", { turns }),
+  undoPlan: (turns: Save[]) => invoke<Undo[]>("undo_plan", { turns }),
+  undoApply: (turns: Save[], picks: Pick<Undo, "root" | "path" | "now">[]) => invoke<{ turns: Save[]; done: string[]; failed: string[] }>("undo_apply", { turns, picks }),
   commit: (cwd: string, message: string) => invoke<void>("git_commit", { cwd, message }),
   openTerminal(id: string, cwd: string, cols: number, rows: number, onData: (data: ArrayBuffer) => void) {
     const output = new Channel<ArrayBuffer>();

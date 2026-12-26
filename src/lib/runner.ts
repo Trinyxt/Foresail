@@ -8,7 +8,8 @@ import { endTerminal } from "./terminals";
 import { changedFiles, checkPrompt, CODE_PROMPT, fixPrompt, handOver, planPrompt, readMark, roleAgent, teamNotes, textOf } from "./team";
 import { serverFor } from "./providers";
 import { addTokens, refreshUsage } from "./usage";
-import type { Attachment, Item, Message, TeamRole, Thread, Tokens } from "./types";
+import { savesFrom, undoNote, watchFiles } from "./undo";
+import type { Save, Attachment, Item, Message, TeamRole, Thread, Tokens } from "./types";
 
 /** Messages typed but not sent, so switching threads doesn't lose them. */
 export const unsent = new Map<string, Message>();
@@ -140,10 +141,10 @@ async function nameThread(threadId: string, about: string) {
   useStore.setState((s) => ({ threads: s.threads.map((t) => (t.titled === false && t.title === before ? { ...t, title: title.trim(), titled: true } : t)) }));
 }
 
-/** Commands run with "!" since the last message, so the agent knows about them. */
+/** Commands run with "!" and changes undone since the last message, so the agent knows about them. */
 function shellNotes(thread: Thread) {
   const since = thread.items.slice(thread.items.findLastIndex((i) => i.kind === "user") + 1);
-  return since.flatMap((i) => (i.kind === "shell" && i.state !== "running" ? [`I ran this command myself${i.state === "failed" ? ", and it failed" : ""}:\n\n$ ${i.command}\n${i.output.slice(-8000)}\n\n`] : [])).join("");
+  return since.flatMap((i) => (i.kind === "undo" ? [undoNote(i)] : i.kind === "shell" && i.state !== "running" ? [`I ran this command myself${i.state === "failed" ? ", and it failed" : ""}:\n\n$ ${i.command}\n${i.output.slice(-8000)}\n\n`] : [])).join("");
 }
 
 /** Runs a command in the thread's folder, next to whatever the agent is doing. */
@@ -183,7 +184,8 @@ export function stopShell(threadId: string, id: string) {
   patchItem(threadId, (i) => i.id === id && i.kind === "shell", (i) => ({ ...i, state: "stopped" }) as typeof i);
 }
 
-async function takeTurn(threadId: string, { text, files = [] }: Message) {
+/** `past` holds the snapshots of the messages this one replaces. */
+async function takeTurn(threadId: string, { text, files = [] }: Message, past: Save[] = []) {
   const { agents, settings } = useStore.getState();
   const agent = agents.find((a) => a.id === threadById(threadId)?.agentId);
   const inTeam = !!threadById(threadId)?.team && !!agent && agent.driver !== "text" && !text.startsWith("/");
@@ -191,13 +193,15 @@ async function takeTurn(threadId: string, { text, files = [] }: Message) {
   const prompt = notes + text;
   if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [text, ...files.map((f) => f.name)].join("\n"));
   const { sessions, at } = threadById(threadId)!;
-  addItem(threadId, { id: uid(), kind: "user", text, ...(files.length && { files }), before: { sessions, at } });
+  const asked = uid();
+  addItem(threadId, { id: asked, kind: "user", text, ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
   const startedAt = Date.now();
   patchThread(threadId, () => ({ status: "working", startedAt, updatedAt: startedAt, settled: false }));
 
   // A team starts a new process for each step, so this changes along the way.
   let run = uid();
   let tokens: Tokens | undefined;
+  let watch: ReturnType<typeof watchFiles> | undefined;
   const finish = (error?: string, stopped = false) => {
     if (!runs.delete(run)) return;
     if (error) {
@@ -213,6 +217,7 @@ async function takeTurn(threadId: string, { text, files = [] }: Message) {
       updatedAt: Date.now(),
       items: [...closeOpenItems(t.items, !failed && !stopped), { id: uid(), kind: "end", seconds: Math.round((Date.now() - startedAt) / 1000), stopped, tokens }],
     }));
+    watch?.done(stopped);
     refreshUsage();
     const next = threadById(threadId)?.queue[0];
     if (next && !failed && !stopped) {
@@ -228,9 +233,11 @@ async function takeTurn(threadId: string, { text, files = [] }: Message) {
   // Taken from here on, so a message sent while pictures load waits its turn.
   const entry: Run = { threadId, turn: { start: { args: [], input: null, keepOpen: false }, line() {} }, errors: [], finish };
   runs.set(run, entry);
+  watch = watchFiles(threadId, asked, threadById(threadId)!.cwd);
   const start = async (prompt: string, done: Run["finish"], role?: TeamRole) => {
     const now = run;
     const images = Object.fromEntries(await Promise.all(files.filter((f) => f.image).map(async (f) => [f.path, await native.readUpload(f.path)])));
+    await watch?.ready;
     if (!runs.has(now)) return;
     const thread = threadById(threadId)!;
     const { settings, agents } = useStore.getState();
@@ -327,11 +334,11 @@ export function decidePlan(threadId: string, go: boolean) {
 export const shellOf = (text: string) => (text.startsWith("!") ? text.slice(1).trim() : "");
 
 /** Sends now, or right after the current turn when the agent is busy. */
-export function send(threadId: string, text: string, files: Attachment[] = []) {
+export function send(threadId: string, text: string, files: Attachment[] = [], past?: Save[]) {
   const command = shellOf(text);
   if (command) runShell(threadId, command);
   else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, files }] }));
-  else takeTurn(threadId, { text, files });
+  else takeTurn(threadId, { text, files }, past);
 }
 
 /** Replaces an earlier message and carries on from there. Everything after it goes. */
@@ -342,11 +349,13 @@ export function editMessage(threadId: string, itemId: string, text: string) {
   const item = thread?.items[at];
   if (!thread || item?.kind !== "user") return;
   thread.items.slice(at).forEach((i) => i.kind === "shell" && i.state === "running" && stopShell(threadId, i.id));
+  // Its files stay as they are, so undoing the new message has to cover these too.
+  const past = savesFrom(thread.items, itemId);
   // Sessions that can't go back are dropped, and the agent is told the conversation so far instead.
   const back = item.before?.at ?? {};
   const sessions = Object.fromEntries(Object.entries(item.before?.sessions ?? {}).filter(([agent]) => back[agent]));
   patchThread(threadId, () => ({ items: [...thread.items.slice(0, at), ...thread.items.slice(at).filter((i) => i.kind === "aside")], queue: [], sessions, at: back, rewind: back }));
-  send(threadId, text, item.files);
+  send(threadId, text, item.files, past);
 }
 
 /** Asks Claude something on the side: it knows the conversation, but this never becomes part of it. */

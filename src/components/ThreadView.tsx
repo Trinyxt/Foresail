@@ -1,4 +1,4 @@
-import { ArrowClockwise, ArrowDown, CaretRight, PencilSimple, X } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowCounterClockwise, ArrowDown, CaretRight, PencilSimple, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
@@ -8,6 +8,7 @@ import { commandsFor, refreshCommands } from "../lib/commands";
 import { decidePlan, editMessage, runOf, send, stop, stopShell } from "../lib/runner";
 import { patchThread, threadById, useHead, useStore } from "../lib/store";
 import { ROLES, roleAgent } from "../lib/team";
+import { canUndo } from "../lib/undo";
 import { count, totalOf } from "../lib/usage";
 import type { Head, Item } from "../lib/types";
 import GradualBlur from "./bits/GradualBlur";
@@ -205,6 +206,8 @@ const Entry = memo(function Entry({ item, threadId, last, failed }: { item: Item
           <p className="text-sm leading-relaxed whitespace-pre-wrap text-cut select-text">{item.text}</p>
         </div>
       );
+    case "undo":
+      return <Undone item={item} threadId={threadId} />;
     case "end":
       return (
         <div className="flex h-7 items-center gap-1 pb-4 text-[13px] text-soft box-content">
@@ -264,6 +267,8 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const editing = draft !== null;
+  const undoable = useStore((s) => !!item.saves && canUndo(s.threads.find((t) => t.id === threadId), item.id));
+  const undo = () => useStore.setState({ undoing: { threadId, itemId: item.id } });
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
@@ -302,7 +307,7 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
         />
         {files}
         <div className="mt-3 flex items-center gap-2">
-          <p className="min-w-0 flex-1 text-[13px] leading-snug text-soft">{last ? "" : "Everything below this is replaced. Files already changed stay as they are."}</p>
+          <p className="min-w-0 flex-1 text-[13px] leading-snug text-soft">{last ? "" : "Everything below this is replaced. Files already changed stay as they are."}{undoable && <> <button type="button" onClick={undo} className="font-medium text-ink underline underline-offset-2 hover:no-underline">Undo changes first</button></>}</p>
           <Button onClick={() => setDraft(null)}>Cancel</Button>
           <Button solid disabled={!draft.trim() && !item.files} onClick={save}>Send</Button>
         </div>
@@ -317,8 +322,29 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
       </div>
       <div className="flex shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
         <IconButton label="Edit message" className="size-7!" onClick={() => setDraft(item.text)}><PencilSimple size={15} /></IconButton>
+        {undoable && <IconButton label="Undo changes from here" className="size-7!" onClick={undo}><ArrowCounterClockwise size={15} /></IconButton>}
         <CopyButton label="Copy message" text={() => item.text} />
       </div>
+    </div>
+  );
+}
+
+const some = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+
+function Undone({ item, threadId }: Shown<"undo">) {
+  const [open, setOpen] = useState(false);
+  const busy = useStore((s) => ["working", "waiting"].includes(s.threads.find((t) => t.id === threadId)?.status ?? ""));
+  return (
+    <div className="relative text-sm">
+      <Clip top={9} />
+      <div className="flex min-h-7 items-center gap-2">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1.5 rounded text-soft hover:text-ink">
+          <span className="font-medium">{item.redo ? "Redid" : "Undid"} changes to {some(item.files.length)}</span> <CaretRight size={12} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+        </button>
+        {!item.reversed && !busy && <button type="button" onClick={() => useStore.setState({ undoing: { threadId, itemId: item.id } })} className="h-7 rounded-md px-2 font-medium hover:bg-ink/8">{item.redo ? "Undo" : "Redo"}</button>}
+      </div>
+      {item.failed && <p className="mt-1 leading-relaxed text-cut">Left as they were, because they're in use or were just edited: <span className="font-mono text-[13px] break-all">{item.failed.join(", ")}</span></p>}
+      {open && <ul className="mt-2 rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed break-all select-text">{item.files.map((f) => <li key={f}>{f}</li>)}</ul>}
     </div>
   );
 }

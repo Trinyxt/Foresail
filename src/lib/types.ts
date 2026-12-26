@@ -126,8 +126,16 @@ export interface Memory {
   at?: Record<string, string>;
 }
 
+/** The files as they were before and after something changed them. */
+export interface Save {
+  root: string;
+  before: string;
+  /** Missing when the app closed first. */
+  after?: string | null;
+}
+
 export type Item =
-  | { id: string; kind: "user"; text: string; files?: Attachment[]; before?: Memory }
+  | { id: string; kind: "user"; text: string; files?: Attachment[]; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
   /** A side question and its answer. Not part of the conversation. */
   | { id: string; kind: "aside"; question: string; answer?: string; state: "running" | "done" | "failed" }
   | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped" }
@@ -137,6 +145,8 @@ export type Item =
   | { id: string; kind: "ask"; tool: string; label: string; detail: string; input: unknown; state: "open" | "allowed" | "denied" | "expired" }
   | { id: string; kind: "question"; input: { questions: Question[] }; state: "open" | "answered" | "expired"; answers?: Record<string, string> }
   | { id: string; kind: "error"; text: string }
+  /** Files put back to how they were, or a redo of that. */
+  | { id: string; kind: "undo"; redo: boolean; files: string[]; failed?: string[]; saves: Save[]; reversed?: boolean }
   /** Where one of the team takes over. */
   | { id: string; kind: "step"; role: TeamRole; agentId?: string; model: string; fixing?: boolean; answered?: boolean; state: "running" | "done" | "stopped"; verdict?: "pass" | "problems" | "unclear" }
   | { id: string; kind: "end"; seconds: number; stopped?: boolean; tokens?: Tokens };

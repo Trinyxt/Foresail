@@ -23,7 +23,7 @@ const threads: Thread[] = [
     { id: "5", kind: "tool", label: "Run", detail: "npm test -- notes", state: "running" },
   ] },
   { ...base, id: "t3", title: "Fix the flaky checkout test", projectId: "p1", branch: "main", agentId: "claude", status: "idle", unread: true, updatedAt: now - 24 * min, items: [
-    { id: "1", kind: "user", text: "The checkout test fails about one run in ten. Find out why and fix it." },
+    { id: "1", kind: "user", text: "The checkout test fails about one run in ten. Find out why and fix it.", saves: [{ root: "D:/code/harbor", before: "a", after: "b" }] },
     { id: "2", kind: "tool", label: "Run", detail: "npx vitest run checkout --repeat 40", state: "failed", output: "3 of 40 runs failed\nExpected 'paid', received 'pending'" },
     { id: "3", kind: "tool", label: "Edit", detail: "test/checkout.test.ts", state: "done" },
     { id: "4", kind: "text", agentId: "claude", text: "The test read the order before the payment webhook had been handled, so it passed only when the webhook won the race.\n\nIt now waits for the order to change state instead of sleeping for 200 ms.\n\n| Check | Result |\n| --- | --- |\n| Checkout test, 200 runs | All passed |\n| Full suite | 312 passed |\n\nThe fix is one helper in `test/checkout.test.ts`:\n\n```ts\nawait waitFor(() => orders.get(id).status === \"paid\");\n```" },
@@ -147,6 +147,15 @@ export const demo: Native = {
   chatFolder: async (name) => `D:/chats/${name}`,
   tidyChatFolder: async () => {},
   worktree: async (_c, name) => ({ path: `D:/copies/${name}`, branch: `foresail/${name}` }),
+  snapshot: async (root) => ({ root, id: "same" }),
+  tidySnapshots: async () => {},
+  undoPlan: async () => [
+    { root: "D:/code/harbor", path: "test/checkout.test.ts", kind: "changed", touched: false, now: "1" },
+    { root: "D:/code/harbor", path: "test/helpers/wait-for.ts", kind: "added", touched: false, now: "2" },
+    { root: "D:/code/harbor", path: "test/helpers/sleep.ts", kind: "deleted", touched: false, now: "" },
+    { root: "D:/code/harbor", path: "package.json", kind: "changed", touched: true, now: "3" },
+  ],
+  undoApply: async (_, picks) => ({ turns: [{ root: "D:/code/harbor", before: "b", after: "a" }], done: picks.map((p) => p.path), failed: [] }),
   commit: async () => {},
   openTerminal: async (id, cwd, _c, _r, onData) => {
     shells.set(id, (text) => onData(new TextEncoder().encode(text).buffer));

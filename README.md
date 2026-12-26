@@ -18,6 +18,7 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in one Windo
 - **You stay in charge.** Agents can ask before they change files or run commands, or plan first and wait for your go-ahead.
 - **Alerts.** Windows tells you when a chat finishes, fails or needs you. Click the alert to open that chat.
 - **Changes and branches.** See what changed in the project, commit it, or give a chat its own copy of the project so agents don't get in each other's way.
+- **Undo.** Put files back to how they were before any message, and redo it if you change your mind. Your own edits and git history are left alone. Needs [Git](https://git-scm.com).
 - **A terminal in every chat,** already in the right folder.
 - **Side questions.** Type `/btw` to ask something in a second chat without interrupting the first.
 - **Usage.** See how many tokens each chat used, and how close each account is to its limits.

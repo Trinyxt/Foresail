@@ -6,6 +6,7 @@ import { LeadWire } from "./components/LeadWire";
 import { Palette } from "./components/Palette";
 import { Settings } from "./components/Settings";
 import { Sidebar } from "./components/Sidebar";
+import { UndoDialog } from "./components/UndoDialog";
 import { DeleteDialog, ThreadMenu } from "./components/ThreadMenu";
 import { Panes } from "./components/Panes";
 import { TopBar } from "./components/TopBar";
@@ -55,7 +56,7 @@ export default function App() {
       const target = e.target as Element;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === ",") {
         e.preventDefault();
-        return useStore.setState((s) => (s.deleting ? {} : { settingsOpen: !s.settingsOpen, palette: false, menu: null }));
+        return useStore.setState((s) => (s.deleting || s.undoing ? {} : { settingsOpen: !s.settingsOpen, palette: false, menu: null }));
       }
       if (target.closest?.("dialog")) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey) {
@@ -116,6 +117,7 @@ export default function App() {
       <Palette />
       <ThreadMenu />
       <DeleteDialog />
+      <UndoDialog />
       <Settings />
     </MotionConfig>
   );

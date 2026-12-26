@@ -9,6 +9,7 @@ mod notify;
 mod providers;
 mod saved;
 mod terminal;
+mod undo;
 mod updates;
 
 use tauri::{Manager, RunEvent, WindowEvent};
@@ -24,6 +25,7 @@ pub fn run() {
         .manage(terminal::Terminals::default())
         .manage(updates::Updates::default())
         .manage(notify::Alerts::default())
+        .manage(undo::Snapshots::default())
         .setup(|app| {
             if let Err(e) = notify::register(app.handle()) {
                 eprintln!("Couldn't set up alerts: {e}");
@@ -63,6 +65,10 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_end,
+            undo::snapshot,
+            undo::snapshots_tidy,
+            undo::undo_apply,
+            undo::undo_plan,
             updates::update_check,
             updates::update_download,
             updates::update_relaunch,

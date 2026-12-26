@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { desktop, native } from "./native";
 import { DEFAULT_TEAM } from "./team";
 import type { Drag } from "./folders";
-import type { Agent, Catalog, Command, Folder, Head, Item, Limit, Mode, Project, Skill, Team, Thread, Tool } from "./types";
+import type { Attachment, Agent, Catalog, Command, Folder, Head, Item, Limit, Mode, Project, Skill, Team, Thread, Tool } from "./types";
 
 export type View = { page: "home" } | { page: "thread"; id: string } | { page: "agents" };
 export type Theme = "system" | "light" | "dark";
@@ -88,6 +88,8 @@ export interface State {
   renaming: { id: string; place: "row" | "title" } | null;
   /** The thread waiting for a yes before it's deleted. */
   deleting: string | null;
+  /** The message, or earlier undo, whose changes are about to be undone. */
+  undoing: { threadId: string; itemId: string } | null;
   /** Threads whose terminal is showing. */
   terminals: Record<string, boolean>;
   /** Threads whose shell is running, showing or not. */
@@ -126,6 +128,7 @@ export const useStore = create<State>(() => ({
   menu: null,
   renaming: null,
   deleting: null,
+  undoing: null,
   terminals: {},
   shells: {},
   terminalHeight: 300,
@@ -238,7 +241,7 @@ export async function addProject() {
 }
 
 /** Everything attached in a thread, sent or waiting. */
-export const filesOf = (t: Thread) => [...t.items, ...t.queue].flatMap((i) => ("files" in i && i.files) || []);
+export const filesOf = (t: Thread) => [...t.items, ...t.queue].flatMap((i) => ("files" in i && !("kind" in i && i.kind === "undo") && (i.files as Attachment[] | undefined)) || []);
 
 /** Threads in sidebar order: pinned, then open ones newest first, then archived ones. */
 export function sortThreads<T extends Head>(threads: T[]) {
@@ -328,6 +331,8 @@ export async function restore() {
       // Chats from before folders were made for each project.
       if (!("filed" in s)) fileOlder();
       native.pruneUploads(threads.flatMap(filesOf).map((f) => f.path)).catch((e) => console.error("Couldn't tidy up pictures", e));
+      // Not when a conversation couldn't be read, since its snapshots would look unused.
+      if (threads.every((t) => chats[t.id] || t.items.length)) native.tidySnapshots(threads.flatMap((t) => t.items).flatMap((i) => ("saves" in i && i.saves) || [])).catch((e) => console.error("Couldn't tidy up snapshots", e));
     }
   } catch (e) {
     console.error("Couldn't read saved threads", e);
