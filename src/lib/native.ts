@@ -129,6 +129,12 @@ const real = {
   async onOpenChat(open: (id: string) => void) {
     await listen<string>("open-chat", ({ payload }) => open(payload));
   },
+  /** Whether closing the window leaves the app in the tray. */
+  setTray: (on: boolean) => invoke<void>("tray_set", { on }),
+  quit: () => invoke<void>("quit"),
+  async onQuit(quit: () => void) {
+    await listen("quit", quit);
+  },
   dataDir: () => appDataDir(),
   shellCommand: (script: string) => invoke<[string, string[]]>("shell_command", { script }),
   saveUpload: (name: string, data: string) => invoke<string>("save_upload", { name, data }),

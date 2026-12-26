@@ -110,6 +110,11 @@ function General() {
           <Choice label="Terminal text" value={settings.terminalText} options={[[12, "Small"], [13, "Normal"], [15, "Large"]]} onPick={(terminalText) => setSettings({ terminalText })} />
         </Row>
       </Group>
+      <Group title="Window">
+        <Row name="Keep running when closed" hint="Foresail stays in the tray without using your graphics card, and agents carry on. Right-click its icon there to quit.">
+          <Switch label="Keep running when closed" on={settings.tray} onChange={(tray) => setSettings({ tray })} />
+        </Row>
+      </Group>
       <Group title="Messages">
         <Row name="Send with" hint={settings.sendWith === "enter" ? "Shift+Enter starts a new line" : "Enter starts a new line"}>
           <Choice label="Send with" value={settings.sendWith} options={[["enter", "Enter"], ["ctrl", "Ctrl+Enter"]]} onPick={(sendWith) => setSettings({ sendWith })} />
@@ -154,11 +159,11 @@ const DOWNLOAD = "https://github.com/raicug/Foresail/releases/latest/download/Fo
 
 function Updates() {
   const { step, version: newest, note } = useStore((s) => s.update);
-  const boat = useStore((s) => s.settings.updateBoat);
+  const { updateBoat: boat, tray } = useStore((s) => s.settings);
   const hint = {
     checking: "Checking",
     downloading: `Downloading ${newest}`,
-    ready: `Version ${newest} is ready. It installs when you close Foresail, or relaunch now.`,
+    ready: `Version ${newest} is ready. It installs when you ${tray ? "quit" : "close"} Foresail, or relaunch now.`,
     manual: `Version ${newest} is out. Download it, close Foresail and open the file. Your chats stay.`,
   };
   return (

@@ -11,6 +11,7 @@ mod providers;
 mod remote;
 mod saved;
 mod terminal;
+mod tray;
 mod undo;
 mod updates;
 mod versions;
@@ -21,7 +22,7 @@ use tauri::{Manager, RunEvent, WindowEvent};
 pub fn run() {
     tauri::Builder::default()
         // Two at once would save over each other's chats. Has to come before everything else.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| notify::show_window(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(agents::Agents::default())
@@ -29,6 +30,7 @@ pub fn run() {
         .manage(updates::Updates::default())
         .manage(notify::Alerts::default())
         .manage(undo::Snapshots::default())
+        .manage(tray::Stays::default())
         .setup(|app| {
             if let Err(e) = notify::register(app.handle()) {
                 eprintln!("Couldn't set up alerts: {e}");
@@ -72,6 +74,8 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_end,
+            tray::quit,
+            tray::tray_set,
             undo::files_changed,
             undo::lines_changed,
             checks::check_command,
@@ -89,6 +93,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the app")
         .run(|app, event| match event {
+            RunEvent::WindowEvent { event: WindowEvent::CloseRequested { api, .. }, .. } if tray::stays(app) => {
+                api.prevent_close();
+                tray::hide(app);
+            }
             RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } | RunEvent::ExitRequested { .. } => updates::leave_soon(),
             RunEvent::WindowEvent { event: WindowEvent::Focused(true), .. } => notify::clear(app),
             RunEvent::Exit => {

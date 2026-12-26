@@ -1,5 +1,10 @@
 # What's new
 
+## 0.11.1 (2026-12-26)
+
+- Foresail can keep running in the tray when you close it: turn on "Keep running when closed" in Settings. Agents carry on, and nothing is drawn, so it doesn't use your graphics card
+- Much less work for your graphics card while agents are busy, and the animations stop while you're in another window
+
 ## 0.11.0 (2026-12-26)
 
 - Free checks: set a project's test command in Settings, under Checks, and Foresail runs it whenever an agent has changed files. A pass costs no tokens, and a failure sends the agent only the errors to fix

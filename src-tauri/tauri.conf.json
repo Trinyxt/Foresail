@@ -20,7 +20,8 @@
         "decorations": false,
         "shadow": true,
         "center": true,
-        "backgroundColor": "#dce0e1"
+        "backgroundColor": "#dce0e1",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IntensiveWakeUpThrottling --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling"
       }
     ],
     "security": {

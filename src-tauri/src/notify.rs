@@ -41,14 +41,6 @@ fn escape(text: &str) -> String {
     out
 }
 
-pub fn show_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-}
-
 /// One at a time for each chat. A newer one takes the place of the last.
 #[tauri::command(async)]
 pub fn notify(app: AppHandle, alerts: State<'_, Alerts>, chat: String, title: String, text: String) -> Result<(), String> {
@@ -59,7 +51,7 @@ pub fn notify(app: AppHandle, alerts: State<'_, Alerts>, chat: String, title: St
         toast.SetTag(&HSTRING::from(&chat))?;
         let (at_click, id) = (app.clone(), chat.clone());
         toast.Activated(&TypedEventHandler::new(move |_, _| {
-            show_window(&at_click);
+            crate::tray::show(&at_click);
             let _ = at_click.emit("open-chat", &id);
             Ok(())
         }))?;

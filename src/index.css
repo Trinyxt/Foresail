@@ -71,9 +71,21 @@
 /* A glint that runs along a wire while its agent is working. */
 .pulse {
   fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; opacity: 0.9;
-  stroke-dasharray: 10 130; animation: travel 1.5s linear infinite;
+  stroke-dasharray: 10 130; animation: travel 1.5s steps(24) infinite;
 }
 @keyframes travel { from { stroke-dashoffset: 140; } to { stroke-dashoffset: 0; } }
+
+/* A shimmer over the word. It and the glints move in steps: they run for as long as an agent works, and drawing every frame keeps the graphics card busy. */
+.working {
+  --shine: #a9b3b6;
+  color: transparent; background: linear-gradient(100deg, var(--soft) 42%, var(--shine) 50%, var(--soft) 58%) 100% 0 / 300% 100%;
+  background-clip: text; animation: shimmer 1.8s steps(24) infinite;
+}
+[data-theme="dark"] .working { --shine: #fff; }
+@keyframes shimmer { to { background-position: 0 0; } }
+/* You're in another window, so nothing has to move. */
+[data-away] .pulse { display: none; }
+[data-away] .working { animation: none; }
 
 /* The wire bends away over the top 28px of a chat, so a ring lets go of it before it gets there. */
 .clip { animation: let-go linear both; animation-timeline: view(block 28px 0px); animation-range: exit 0% exit 100%; }

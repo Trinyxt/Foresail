@@ -1,7 +1,6 @@
 import { Check, Copy } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useStore } from "../lib/store";
-import ShinyText from "./bits/ShinyText";
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
 export function IconButton({ label, className = "", ...rest }: { label: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -42,11 +41,7 @@ export function Dot({ color, className = "" }: { color: string; className?: stri
   return <span aria-hidden className={`inline-block h-2.5 w-1.5 shrink-0 rounded-[2px] ${className}`} style={{ background: color }} />;
 }
 
-/** ShinyText needs real colours rather than variables, so it's given the current theme's. */
-export function WorkingText() {
-  const dark = useStore((s) => s.dark);
-  return <ShinyText key={String(dark)} text="Working" color={dark ? "#a3aeb2" : "#4c565a"} shineColor={dark ? "#ffffff" : "#a9b3b6"} speed={1.8} />;
-}
+export const WorkingText = () => <span className="working">Working</span>;
 
 /** A button that opens a small panel next to it. */
 export function Popover({ label, trigger, children, up = true, align = "left", width = 240, onOpen, wide }: {
