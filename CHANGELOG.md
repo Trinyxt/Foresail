@@ -1,5 +1,10 @@
 # What's new
 
+## 0.10.4 (2026-12-26)
+
+- After an update, a wave throws the boat to its place above the heading on the home screen, where it stays
+- Turn the animation after an update off in Settings, under Updates
+
 ## 0.10.3 (2026-12-26)
 
 - After an update, the boat sails in while Foresail loads, and then the sky and the water part to show it. Click or press any key to skip it

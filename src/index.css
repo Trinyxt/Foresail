@@ -15,6 +15,9 @@
   --add: #0b6b40;
   --cut: #b02a1a;
   --shadow: 0 1px 0 #ffffffb0 inset, 0 10px 30px -14px #1c2a3040;
+  --boat-sail: #036ff6;
+  --boat-hull: #012369;
+  --boat-wave: #4ba3f3;
   color-scheme: light;
 }
 [data-theme="dark"] {
@@ -27,6 +30,9 @@
   --add: #5cc795;
   --cut: #ff8d78;
   --shadow: 0 1px 0 #ffffff0d inset, 0 14px 34px -14px #000000a0;
+  --boat-sail: #ffffff;
+  --boat-hull: #2f7bfa;
+  --boat-wave: #8fccfb;
   color-scheme: dark;
 }
 
@@ -92,4 +98,9 @@
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   .pulse { display: none; }
+}
+
+/* The boat above the heading waits out of sight until the one on its way gets there. */
+body:has([data-voyage="boat"]) [data-mooring] {
+  visibility: hidden;
 }

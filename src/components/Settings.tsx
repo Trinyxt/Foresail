@@ -153,6 +153,7 @@ const DOWNLOAD = "https://github.com/raicug/Foresail/releases/latest/download/Fo
 
 function Updates() {
   const { step, version: newest, note } = useStore((s) => s.update);
+  const boat = useStore((s) => s.settings.updateBoat);
   const hint = {
     checking: "Checking",
     downloading: `Downloading ${newest}`,
@@ -166,6 +167,9 @@ function Updates() {
           {step === "ready" ? <Button solid onClick={relaunch}>Relaunch</Button> : step === "manual" ? <Button solid onClick={() => openLink(DOWNLOAD)}>Download {newest}</Button> : <Button disabled={!!step} onClick={() => checkForUpdates(true)}>Check for updates</Button>}
         </Row>
       </div>
+      <Row name="Animation after an update" hint="The boat sails in the first time a new version opens">
+        <Switch label="Animation after an update" on={boat} onChange={(updateBoat) => setSettings({ updateBoat })} />
+      </Row>
     </Group>
   );
 }

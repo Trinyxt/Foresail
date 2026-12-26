@@ -22,6 +22,8 @@ export interface Settings {
   terminalText: number;
   sendWith: "enter" | "ctrl";
   autoName: boolean;
+  /** Whether the boat sails in the first time a new version opens. */
+  updateBoat: boolean;
   /** Minutes without a sign of life before an agent is stopped. 0 means never. */
   quietLimit: number;
   /** How many rounds /goal goes on for. 0 means no limit. */
@@ -126,7 +128,7 @@ export const useStore = create<State>(() => ({
   commands: {},
   limits: {},
   keys: {},
-  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, quietLimit: 30, goalMaxRounds: 20, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, quietLimit: 30, goalMaxRounds: 20, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], skills: [] },

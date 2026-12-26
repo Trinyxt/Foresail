@@ -8,6 +8,7 @@ import { modelsOf, problemWith } from "../lib/catalog";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { addProject, go, setDraft, useStore, usePick } from "../lib/store";
 import type { Attachment } from "../lib/types";
+import { Mooring } from "./Boat";
 import BlurText from "./bits/BlurText";
 import { EffortPicker } from "./EffortPicker";
 import { ModelList } from "./ModelList";
@@ -87,6 +88,7 @@ export function Home() {
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto px-8">
       <div ref={column} className="m-auto w-full max-w-[720px] pt-4 pb-16">
+        <Mooring />
         <h1 aria-label={title} className="mb-9 text-center text-[clamp(2.4rem,5.4vw,3.75rem)] leading-none font-light tracking-[-0.045em]">
           <BlurText text={title} className="justify-center" delay={70} distance={14} blur={8} stepDuration={0.28} />
         </h1>
