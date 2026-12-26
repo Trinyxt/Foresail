@@ -1,5 +1,10 @@
 # What's new
 
+## 0.10.3 (2026-12-26)
+
+- After an update, the boat sails in while Foresail loads, and then the sky and the water part to show it. Click or press any key to skip it
+- Pictures from your PC now show in agents' replies. One that's been moved or deleted says so instead of looking broken
+
 ## 0.10.2 (2026-12-26)
 
 - `/swarm` now splits a big task between lots of subagents working at once, in the chat you're in, and opens the panel where you can watch them. Say how many if you want a certain number. Works with Claude and Codex

@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { motion, MotionConfig, useAnimationFrame, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { HULL, JIB, SAIL, water } from "../../src/lib/boat";
 import "../../src/index.css";
 
 interface Info { removing: boolean; version: string; installed: string | null; folder: string; desktop: boolean }
@@ -20,9 +21,6 @@ const dark = matchMedia("(prefers-color-scheme: dark)");
 const theme = () => void (document.documentElement.dataset.theme = dark.matches ? "dark" : "light");
 dark.addEventListener("change", theme);
 theme();
-
-/** How high the water is at `x`. Still, it's the wave in the logo. Rough, it's longer, taller and moving. */
-const water = (x: number, rough: number, drift: number) => 951 - (18 + 22 * rough) * Math.cos((2 * Math.PI * (x - 628)) / (300 + 240 * rough) - drift);
 
 /** The app's logo. The boat rides the waves while it's being installed, and its sails come down when it's removed. */
 function Logo({ riding, lowered }: { riding: boolean; lowered: boolean }) {
@@ -61,9 +59,9 @@ function Logo({ riding, lowered }: { riding: boolean; lowered: boolean }) {
       <g clipPath="url(#edge)">
         <rect x="121" y="124" width="1012" height="1012" fill="url(#sea)" />
         <g ref={boat}>
-          <motion.path {...sail} d="M642 246 C590 410 470 590 319 702 H642 Z" fill="#fff" />
-          <motion.path {...sail} d="M681 330 C790 415 880 550 919 702 H681 Q690 515 681 330 Z" fill="#ffc419" />
-          <path d="M295 746 H959 Q976 746 971 766 C940 840 880 901 810 901 H445 C375 901 315 840 283 766 Q278 746 295 746 Z" fill="#012369" />
+          <motion.path {...sail} d={SAIL} fill="#fff" />
+          <motion.path {...sail} d={JIB} fill="#ffc419" />
+          <path d={HULL} fill="#012369" />
         </g>
         <path ref={wave} d="M272 942 C290 936 308 933 328 933 C395 933 420 969 485 969 C550 969 565 935 628 935 C692 935 712 969 777 969 C842 969 862 933 928 933 C948 933 964 936 981 942" fill="none" stroke="#8fccfb" strokeWidth="34" strokeLinecap="round" strokeLinejoin="round" />
       </g>

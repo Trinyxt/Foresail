@@ -9,6 +9,7 @@ import { ChangesPanel } from "./ChangesPanel";
 import { SideChat } from "./SideChat";
 import { SubagentsPanel } from "./SubagentsPanel";
 import { Status } from "./Sidebar";
+import { Folder } from "./Prose";
 import { ThreadView } from "./ThreadView";
 import { TokenCounter } from "./Usage";
 import { IconButton } from "./ui";
@@ -29,14 +30,16 @@ export function Panes({ id }: { id: string }) {
         {(split ? shown.map((t) => t.id) : [id]).map((p, i) => (
           <section key={p} data-pane={p} aria-label={split ? `Chat ${i + 1} of ${shown.length}` : undefined} onPointerDownCapture={() => focusPane(p)} onFocusCapture={() => focusPane(p)} className={`flex min-h-0 flex-1 flex-col ${split ? "min-w-[300px]" : "min-w-0"} ${i ? "border-l border-line" : ""}`}>
             {split && <PaneBar thread={shown[i]} active={p === id} />}
-            <ThreadView id={p} active={p === id} split={split} />
+            <Folder.Provider value={shown[i]?.cwd ?? thread?.cwd ?? ""}><ThreadView id={p} active={p === id} split={split} /></Folder.Provider>
           </section>
         ))}
       </div>
       {thread && (
+        <Folder.Provider value={thread.cwd}>
         <AnimatePresence key={id} initial={false}>
           {aside === id ? <SideChat key="aside" thread={thread} /> : subagents === id ? <SubagentsPanel key="subagents" thread={thread} /> : panel && <ChangesPanel key="changes" thread={thread} />}
         </AnimatePresence>
+        </Folder.Provider>
       )}
     </div>
   );

@@ -618,6 +618,14 @@ test("an agent's own command wins over a stand-in, and none is listed twice", ()
   store.useStore.setState({ commands: {} });
 });
 
+test("finds pictures on this PC, and nowhere else", async () => {
+  const { pictureFile, readablePaths } = await server.ssrLoadModule("/src/lib/pictures.ts");
+  const at = (src) => pictureFile(src, "C:\\p");
+  assert.deepEqual(["E:/a/b.png", "file:///E:/a%20b/c.PNG", "./out/m.svg", "out/m.webp", "E:%5Ca%5Cb.jpg"].map(at), ["E:/a/b.png", "E:/a b/c.PNG", "C:/p/out/m.svg", "C:/p/out/m.webp", "E:/a/b.jpg"]);
+  assert.deepEqual(["https://x.com/a.png", "//server/a.png", "\\\\server\\a.png", "file://server/a.png", "file:////server/a.png", "%5C%5Cserver/a.png", "javascript:a.png", "E:/a/secret.txt", ""].map(at), Array(9).fill(null));
+  assert.equal(readablePaths("Look: ![Menu](E:\\my game\\.out\\_m.png) and ![x](a.png)"), "Look: ![Menu](<E:/my game/.out/_m.png>) and ![x](a.png)");
+});
+
 test("the changelog covers this version", async () => {
   const { RELEASES } = await server.ssrLoadModule("/src/lib/changelog.ts");
   const { version } = JSON.parse(readFileSync("package.json", "utf8"));

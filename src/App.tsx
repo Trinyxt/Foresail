@@ -11,6 +11,7 @@ import { UndoDialog } from "./components/UndoDialog";
 import { DeleteDialog, ThreadMenu } from "./components/ThreadMenu";
 import { Panes } from "./components/Panes";
 import { TopBar } from "./components/TopBar";
+import { Voyage } from "./components/Voyage";
 import { native } from "./lib/native";
 import { go, togglePanel, toggleTerminal, usePick, useStore } from "./lib/store";
 
@@ -25,6 +26,15 @@ function measureScrollbar() {
 }
 
 export default function App() {
+  return (
+    <>
+      <Main />
+      <Voyage />
+    </>
+  );
+}
+
+function Main() {
   const { ready, view, theme, sidebar } = usePick("ready", "view", "theme", "sidebar");
   const zoom = useStore((s) => s.settings.zoom);
 

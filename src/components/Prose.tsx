@@ -1,14 +1,21 @@
-import { memo, useRef, type ReactNode } from "react";
-import Markdown, { type Components } from "react-markdown";
+import { ImageBroken } from "@phosphor-icons/react";
+import { createContext, memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { openLink } from "../lib/native";
+import { loadPicture, pictureFile, readablePaths } from "../lib/pictures";
 import { CopyButton } from "./ui";
 
-const COMPONENTS: Components = { pre: CodeBlock, a: ({ href, children }) => <a href={href} onClick={(e) => (e.preventDefault(), href && openLink(href))}>{children}</a> };
+/** The folder of the chat a reply is in, which its pictures are found from. */
+export const Folder = createContext("");
+
+const COMPONENTS: Components = { pre: CodeBlock, a: ({ href, children }) => <a href={href} onClick={(e) => (e.preventDefault(), href && openLink(href))}>{children}</a>, img: ({ src, alt }) => <Picture src={String(src ?? "")} alt={alt ?? ""} /> };
+/** Paths on this PC look like an unknown kind of link, and would be taken out. */
+const address = (url: string, key: string) => (key === "src" && pictureFile(url, "") ? url : defaultUrlTransform(url));
 const PLUGINS = [remarkGfm];
 
 const Part = memo(function Part({ text }: { text: string }) {
-  return <Markdown remarkPlugins={PLUGINS} components={COMPONENTS}>{text}</Markdown>;
+  return <Markdown remarkPlugins={PLUGINS} components={COMPONENTS} urlTransform={address}>{readablePaths(text)}</Markdown>;
 });
 
 /** An agent's reply, formatted. While it's still being written, the paragraphs that are done aren't read again for every word. */
@@ -32,6 +39,26 @@ function settled(text: string) {
     from += line.length + 1;
   }
   return at;
+}
+
+/** A picture in a reply, from the web or from this PC. */
+function Picture({ src, alt }: { src: string; alt: string }) {
+  const cwd = useContext(Folder);
+  const file = pictureFile(src, cwd);
+  const [url, setUrl] = useState<string | null>(file ? "" : src || null);
+  useEffect(() => {
+    if (!file) return setUrl(src || null);
+    let here = true;
+    loadPicture(file).then((u) => here && setUrl(u), () => here && setUrl(null));
+    return () => void (here = false);
+  }, [file, src]);
+  if (url) return <img src={url} alt={alt} title={file ?? undefined} draggable={false} onError={() => setUrl(null)} className="my-1 max-h-[480px] max-w-full rounded-lg object-contain ring-1 ring-line" />;
+  if (url === "") return <span role="status" className="text-soft">Loading picture</span>;
+  return (
+    <span title={file ?? src} className="inline-flex max-w-full items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-soft ring-1 ring-line">
+      <ImageBroken size={17} className="shrink-0" /><span className="min-w-0 truncate">{alt ? `${alt}: this picture can't be found any more` : "This picture can't be found any more"}</span>
+    </span>
+  );
 }
 
 function CodeBlock({ children }: { children?: ReactNode }) {
