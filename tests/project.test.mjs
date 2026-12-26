@@ -5,6 +5,7 @@ import { chat, claudeSays, fresh, runner, rust, server, sleep, store, until } fr
 after(() => server.close());
 const mentions = await server.ssrLoadModule("/src/lib/mentions.ts");
 const notes = await server.ssrLoadModule("/src/lib/notes.ts");
+const comments = await server.ssrLoadModule("/src/lib/comments.ts");
 
 const idle = () => !["working", "waiting"].includes(chat("c").status);
 const kinds = (kind) => chat("c").items.filter((i) => i.kind === kind);
@@ -158,4 +159,87 @@ test("files are found by name and put in the message", () => {
   assert.deepEqual(matchFiles(files, "lib\\deep"), ["src/lib/deep/parse.ts"]);
   assert.deepEqual(putMention("Fix @par now", 4, 8, "src/parse.ts"), { text: "Fix @src/parse.ts now", caret: 18 });
   assert.equal(putMention("@a", 0, 2, "a b.ts").text, '@"a b.ts" ');
+});
+
+test("files anywhere on the PC can be reached, one folder at a time", () => {
+  const { mentionAt, matchFiles, putMention, folderIn } = mentions;
+  assert.equal(folderIn("C:\\Users\\je"), "C:\\Users\\");
+  assert.equal(folderIn("~/Down"), "~/");
+  for (const no of ["src/lib", "\\\\server\\share", "C:"]) assert.equal(folderIn(no), "");
+  const own = ["C:\\Users\\a\\Downloads\\new setup.exe", "C:\\Users\\a\\Downloads\\Setup(1).exe"];
+  assert.deepEqual(matchFiles(own, "", 50, true), own);
+  assert.deepEqual(matchFiles(own, "setup", 50, true), [own[1], own[0]]);
+  assert.deepEqual(matchFiles(own, "users", 50, true), []);
+  // A folder stays open, in quotes once there's a space in it.
+  let at = putMention("See @C:\\Pro", 4, 11, "C:\\Program Files\\");
+  assert.equal(at.text, 'See @"C:\\Program Files\\');
+  assert.deepEqual(mentionAt(at.text + "ap", at.caret + 2), { typed: "C:\\Program Files\\ap", from: 4 });
+  at = putMention(at.text + "ap", 4, at.caret + 2, "C:\\Program Files\\app.exe");
+  assert.equal(at.text, 'See @"C:\\Program Files\\app.exe" ');
+  assert.equal(mentionAt(at.text, at.caret), null);
+});
+
+test("comments keep to their line as it moves, and go out as one message", () => {
+  const { linesOf, placeOf, commentsMessage } = comments;
+  const lines = linesOf("a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n top\n-old\n+new\n end\n@@ -20 +20,2 @@ fn\n x\n+new\n\\ No newline at end of file\n");
+  assert.deepEqual(lines.map((l) => l && `${l.number}${l.sign}${l.text}`), [null, "1 top", "2-old", "2+new", "3 end", null, "20 x", "21+new"]);
+  assert.deepEqual([placeOf({ sign: "+", text: "new", number: 18 }, lines), placeOf({ sign: "+", text: "gone", number: 1 }, lines)], [7, -1]);
+  const said = commentsMessage([{ path: "a.ts", sign: "+", number: 2, text: "  new", words: "Use old " }, { path: "a.ts", sign: "-", number: 2, text: "", words: "Keep it" }]);
+  assert.equal(said, "Comments on the changes:\n\na.ts, line 2:\n> new\nUse old\n\na.ts, a line you removed:\n> (an empty line)\nKeep it");
+});
+
+const uses = (say, id, command, output, failed = true) => {
+  say({ type: "assistant", uuid: `u${id}`, message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+  say({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: output, is_error: failed }] } });
+};
+
+test("Claude is told once when it goes in circles, and then you are", async () => {
+  let say, exit;
+  setUp({}, {}, (o) => (({ say, exit } = o), working(say)));
+  runner.send("c", "Start");
+  await until(() => say);
+  await sleep(10);
+  const fail = (n, output) => (uses(say, n, "npm test", output), sleep(50));
+  // Fewer failing tests is progress, and so is something that works.
+  await fail("a", "3 failed in 1.2s");
+  await fail("b", "2 failed in 1.2s");
+  await fail("c", "2 failed in 3.4s");
+  uses(say, "ok", "npm test", "2 failed in 1.0s", false);
+  await fail("d", "2 failed in 1s");
+  await fail("e", "2 failed in 2s");
+  assert.equal(kinds("stuck").length, 0);
+  await fail("f", "2 failed in 3s");
+  assert.deepEqual(kinds("stuck").map((i) => [i.told, i.times, i.what]), [[true, 3, "Run npm test"]]);
+  assert.match(written()[0].message.content, /failed 3 times in the same way: Run npm test/);
+  assert.equal(rust.alerts.length, 0);
+  say({ type: "user", uuid: written()[0].uuid, isReplay: true, message: { role: "user", content: "x" } });
+  for (const n of ["g", "h", "i"]) await fail(n, "2 failed in 3s");
+  assert.deepEqual([kinds("stuck").map((i) => i.told), written().length, rust.alerts.length], [[true, false], 1, 1]);
+  claudeSays(say, "Done");
+  exit();
+  await until(idle);
+});
+
+test("Codex going in circles can be stopped and told, and the setting turns it all off", async () => {
+  const circles = ({ say }) => {
+    say({ type: "thread.started", thread_id: "t1" });
+    for (const n of [1, 2, 3]) say({ type: "item.completed", item: { id: `i${n}`, type: "command_execution", command: "npm test", aggregated_output: "no", exit_code: 1, status: "failed" } });
+  };
+  let go = 0;
+  setUp({ agentId: "codex" }, {}, (o) => (go++ ? (o.say({ type: "turn.completed" }), o.exit()) : circles(o)));
+  runner.send("c", "Start");
+  await until(() => kinds("stuck").length);
+  assert.equal(kinds("stuck")[0].told, false);
+  runner.nudgeNow("c", kinds("stuck")[0]);
+  await until(() => idle() && go === 2);
+  assert.match(words(starts()[1]), /failed 3 times in the same way/);
+  assert.equal(kinds("stuck")[0].told, true);
+  setUp({ agentId: "codex" }, {}, circles);
+  store.setSettings({ nudge: false });
+  runner.send("c", "Start");
+  await until(() => kinds("tool").length === 3);
+  await sleep(50);
+  assert.equal(kinds("stuck").length, 0);
+  runner.stop("c");
+  store.setSettings({ nudge: true });
 });

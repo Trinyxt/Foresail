@@ -1,5 +1,11 @@
 # What's new
 
+## 0.13.0 (2026-12-26)
+
+- `@` now finds files outside the project too: ones in Downloads, Desktop and Documents show up, and typing a path like `C:\` looks anywhere on your PC. It works in chats without a folder, and says so when nothing fits
+- Comment on changed lines: point at a line in Changes, say what's wrong, and send all your comments to the agent together
+- Agents going in circles get a nudge: when the same thing fails 3 times in the same way, Foresail tells Claude to try something else. For other agents it tells you, and you can stop them and do the same with one click. Turn it off in Settings, under General
+
 ## 0.12.0 (2026-12-26)
 
 - Project notes: agents write down what they find out about a project, and every new chat there starts with it, so they don't spend tokens working it out again. Read, change or turn them off in Settings, under Notes

@@ -5,7 +5,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { canSendNow, decidePlan, editMessage, runOf, send, sendNow, sendQueued, skipChecks, stop, stopShell } from "../lib/runner";
+import { canSendNow, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stop, stopShell } from "../lib/runner";
 import { doing, lastAsk, type Helper } from "../lib/helpers";
 import { removeNote } from "../lib/notes";
 import { patchThread, showSubagents, threadById, useHead, useStore } from "../lib/store";
@@ -248,6 +248,8 @@ export const Entry = memo(function Entry({ item, threadId, last, failed }: { ite
       return <Ask item={item} threadId={threadId} />;
     case "question":
       return <Questions item={item} threadId={threadId} />;
+    case "stuck":
+      return <Stuck item={item} threadId={threadId} />;
     case "error":
       return (
         <div role="alert" className="relative rounded-xl px-4 py-3 ring-1 ring-cut/50">
@@ -428,6 +430,22 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
         {undoable && <IconButton label="Undo changes from here" className="size-7!" onClick={undo}><ArrowCounterClockwise size={15} /></IconButton>}
         <CopyButton label="Copy message" text={() => item.text} />
       </div>
+    </div>
+  );
+}
+
+/** It keeps failing in the same way. */
+function Stuck({ item, threadId }: Shown<"stuck">) {
+  // Only while there's something to stop.
+  const able = useStore((s) => !item.told && s.threads.find((t) => t.id === threadId)?.status === "working") && canSendNow(threadId, { text: "" });
+  return (
+    <div className="relative flex items-start gap-3 text-sm">
+      <Clip color="var(--cut)" top={5} />
+      <p className="min-w-0 flex-1 leading-relaxed">
+        <span className="font-medium">{item.told ? `Failed ${item.times} times in the same way.` : "This may be stuck."}</span>{" "}
+        <span className="text-soft">{item.told ? "Foresail told the agent to try something else." : `The same thing has failed ${item.times} times.`}</span>
+      </p>
+      {able && <button type="button" title="Stops the agent and tells it to try something else" onClick={() => nudgeNow(threadId, item)} className="-my-0.5 h-7 shrink-0 rounded-md px-2 text-[13px] font-medium hover:bg-ink/8">Tell it to change course</button>}
     </div>
   );
 }

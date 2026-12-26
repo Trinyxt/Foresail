@@ -1,3 +1,4 @@
+import type { Comment } from "./comments";
 import type { UpdateState } from "./updates";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
@@ -28,6 +29,8 @@ export interface Settings {
   tray: boolean;
   /** Minutes without a sign of life before an agent is stopped. 0 means never. */
   quietLimit: number;
+  /** Tell an agent when it keeps failing in the same way. */
+  nudge: boolean;
   /** How many rounds /goal goes on for. 0 means no limit. */
   goalMaxRounds: number;
   /** How often an agent is asked to fix a project's checks before it's left to you. */
@@ -108,6 +111,8 @@ export interface State {
   selecting: string[] | null;
   /** The message, or earlier undo, whose changes are about to be undone. */
   undoing: { threadId: string; itemId: string } | null;
+  /** What's been said about changed lines but not sent, by chat. */
+  comments: Record<string, Comment[]>;
   /** The chat whose version may be kept, next to the others. */
   comparing: string | null;
   /** A message to bring into view, and what was searched for. */
@@ -136,7 +141,7 @@ export const useStore = create<State>(() => ({
   commands: {},
   limits: {},
   keys: {},
-  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, goalMaxRounds: 20, checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], skills: [] },
@@ -153,6 +158,7 @@ export const useStore = create<State>(() => ({
   deleting: null,
   selecting: null,
   undoing: null,
+  comments: {},
   comparing: null,
   jump: null,
   terminals: {},

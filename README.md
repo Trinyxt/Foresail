@@ -50,7 +50,9 @@ New versions download in the background and install when you close the app.
 - **Project notes.** Agents write down what they find out about a project, and every new chat there starts with it instead of working it out again. You can read and change them in Settings.
 - **Copies ready to run.** Choose a setup command and the files a separate copy of your project needs, like `.env`, and Foresail gets it ready before the agent starts.
 - **Send now.** Correct an agent while it works, instead of waiting until it's done.
-- **Point at files.** Type `@` and part of a name to show an agent which file you mean.
+- **Point at files.** Type `@` and part of a name to show an agent which file you mean, in the project or anywhere on your PC.
+- **Comment on changes.** Point at a changed line, say what's wrong, and send all your comments together.
+- **No going in circles.** When the same thing keeps failing in the same way, Foresail tells Claude to try something else, or warns you with other agents.
 - **Shorter chats.** Long chats use more tokens for every message. Foresail offers to shrink one to a summary the agent carries on from, and you can still read all of it.
 
 ### Work your way

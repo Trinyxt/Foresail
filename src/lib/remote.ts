@@ -1,4 +1,5 @@
 /** Lets a paired phone read and answer chats. The agents stay here; the phone only sees what's sent to it. */
+import { stuckText } from "./stuck";
 import { create } from "zustand";
 import { answerAsk, answerQuestion, stopHelper } from "./adapters";
 import { modelsOf, problemWith } from "./catalog";
@@ -292,6 +293,7 @@ function slim(i: Item, depth = 0): Slim | null {
     }
     case "ask": return { id, kind: i.kind, helper: i.helper, tool: i.tool, label: i.label, detail: cut(i.detail, 12_000), state: i.state };
     case "question": return { id, kind: i.kind, questions: i.input.questions ?? [], state: i.state, answers: i.answers };
+    case "stuck": return { id, kind: "text", text: stuckText(i), agentId: "" };
     case "error": return { id, kind: i.kind, text: cut(i.text, 4000) };
     case "step": return { id, kind: i.kind, role: i.role, model: i.model, fixing: i.fixing, answered: i.answered, state: i.state, verdict: i.verdict };
     case "shell": return { id, kind: i.kind, command: i.check ? `${CHECKED[i.state]}: ${cut(i.command, 500)}` : cut(i.command, 500), output: i.check && i.state === "done" ? "" : i.output.slice(-2000), state: i.state };

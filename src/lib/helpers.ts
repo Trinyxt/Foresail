@@ -4,10 +4,10 @@ import type { Item } from "./types";
 
 export type Helper = Extract<Item, { kind: "helper" }>;
 
-/** Every item, with the steps of subagents after the one that took them. */
 /** Where the current turn began. What was said while the agent worked belongs to it. */
 export const lastAsk = (items: Item[]) => items.findLastIndex((i) => i.kind === "user" && !i.steer);
 
+/** Every item, with the steps of subagents after the one that took them. */
 export const everyStep = (items: Item[]): Item[] => items.flatMap((i) => (i.kind === "helper" ? [i, ...everyStep(i.steps)] : [i]));
 
 export const findHelper = (threadId: string, match: (h: Helper) => boolean) =>

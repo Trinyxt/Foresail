@@ -14,6 +14,8 @@ export interface Turn {
   line(text: string): void;
   /** Tells the agent something while it works. It reads it before its next step. */
   say?(id: string, words: string, files: Attachment[], images: Record<string, string>): Promise<void>;
+  /** It's an agent, and not a command of the project's own. */
+  agent?: boolean;
   /** What it was told but hasn't read. */
   unread?(): string[];
 }

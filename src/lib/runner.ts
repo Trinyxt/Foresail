@@ -3,6 +3,7 @@ import { chatArgs, claudeArgs } from "./claude";
 import { brief, checksNote, checksOf, checksResult, failedNote, fixChecks, lastCheck, mistyped, type Check } from "./checks";
 import { forgetImages } from "./files";
 import { lastAsk } from "./helpers";
+import { nudge, stuckOn } from "./stuck";
 import { keepNotes, notesFor } from "./notes";
 import { native, type Handlers, type StartOptions } from "./native";
 import { modelsOf } from "./catalog";
@@ -34,6 +35,8 @@ interface Run {
   decide?(go: boolean): void;
   /** Ends the project's checks, while they run. */
   skip?(): void;
+  /** Something it did just ended. */
+  ended?(): void;
 }
 const runs = new Map<string, Run>();
 
@@ -82,7 +85,11 @@ const heard: Handlers = {
       const r = runs.get(run);
       if (!r) return;
       r.heard = Date.now();
-      if (stream === "out") r.turn.line(line);
+      if (stream === "out") {
+        r.turn.line(line);
+        // Only what the agent did itself, and not the text it writes.
+        if (r.ended && r.turn.agent && /"tool_result"|"item\.completed"/.test(line)) r.ended();
+      }
       else if (r.onError) r.onError(line);
       else if (line.trim() && !NOISE.test(line)) r.errors.push(line);
     },
@@ -330,6 +337,18 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
   // Taken from here on, so a message sent while pictures load waits its turn.
   const entry: Run = { threadId, goal, turn: { start: { args: [], input: null, keepOpen: false }, line() {} }, errors: [], finish };
   runs.set(run, entry);
+  entry.ended = () => {
+    if (!useStore.getState().settings.nudge) return;
+    const stuck = stuckOn(ofTurn());
+    if (!stuck) return;
+    const what = `${stuck.tool.label} ${stuck.tool.detail}`;
+    // Once is enough. After that, or when it can't listen, it's up to the person.
+    const say = ofTurn().some((i) => i.kind === "stuck") ? undefined : entry.turn.say;
+    const id = uid();
+    addItem(threadId, { id, kind: "stuck", what, times: stuck.times, told: !!say });
+    if (say) say(id, nudge(what, stuck.times), [], {}).catch(() => {});
+    else if (!document.hasFocus()) native.notify(threadId, threadById(threadId)!.title.slice(0, 160), `May be stuck. The same thing has failed ${stuck.times} times.`).catch(() => {});
+  };
   if (!agent) return finish("The agent this chat used has been removed. Pick another one below.");
 
   const ofTurn = () => threadById(threadId)!.items.slice(threadById(threadId)!.items.findIndex((i) => i.id === asked) + 1);
@@ -403,7 +422,7 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
       tokens = addTokens(tokens, t);
       patchThread(threadId, (now) => ({ used: { ...now.used, [actor.id]: addTokens(now.used?.[actor.id], t) } }));
     };
-    const turn = (entry.turn = ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !attach ? [] : !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, helperModel: swarm ? settings.swarmModels[actor.id] : undefined, spent, heard: () => void (entry.heard = Date.now()), done: (error) => void (runs.has(now) && done(error)) }));
+    const turn = (entry.turn = { agent: true, ...ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !attach ? [] : !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, helperModel: swarm ? settings.swarmModels[actor.id] : undefined, spent, heard: () => void (entry.heard = Date.now()), done: (error) => void (runs.has(now) && done(error)) }) });
     await native.start({ run, command: actor.command, cwd: thread.cwd, ...turn.start });
   };
   const planner = roleAgent(settings.team, "plan", agents);
@@ -606,6 +625,15 @@ export async function sendNow(threadId: string, message: Message) {
   stop(threadId);
   patchThread(threadId, (t) => ({ queue: [{ ...message, display: message.text, text: `${message.text}\n\n(I stopped you to say this. Take it into account and carry on with what's left.)` }, ...t.queue] }));
   sendQueued(threadId);
+}
+
+/** Tells an agent that can't listen while it works that it's going in circles. It's stopped for that. */
+export function nudgeNow(threadId: string, item: Extract<Item, { kind: "stuck" }>) {
+  const message: Message = { text: nudge(item.what, item.times) };
+  if (!canSendNow(threadId, message)) return;
+  patchItem(threadId, (i) => i.id === item.id, () => ({ ...item, told: true }));
+  patchThread(threadId, (t) => ({ queue: [message, ...t.queue] }));
+  sendNow(threadId, message);
 }
 
 /** Sends the first of the messages that were left waiting. The others follow it. */

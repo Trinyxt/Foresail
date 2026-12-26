@@ -2,7 +2,7 @@ import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, Shi
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppCommand } from "../lib/commands";
 import { attachFile, attachPath } from "../lib/files";
-import { matchFiles, mentionAt, putMention } from "../lib/mentions";
+import { folderIn, matchFiles, mentionAt, nameFrom, putMention } from "../lib/mentions";
 import { native } from "../lib/native";
 import { unsent } from "../lib/runner";
 import { go, useStore, usePick } from "../lib/store";
@@ -36,7 +36,7 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   const [closed, setClosed] = useState(false);
   const [at, setAt] = useState(0);
   const [caret, setCaret] = useState(0);
-  const [paths, setPaths] = useState<string[]>([]);
+  const [found, setFound] = useState<Found | null>(null);
   // In split view, dropped files go to the chat that's in use.
   const active = useRef(autoFocus);
   active.current = autoFocus;
@@ -48,9 +48,10 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   const typed = closed ? null : /^\/([\w:-]*)$/.exec(text)?.[1].toLowerCase();
   const matches = typed == null ? [] : commands().filter((c) => c.name.toLowerCase().includes(typed)).sort((x, y) => +y.name.toLowerCase().startsWith(typed) - +x.name.toLowerCase().startsWith(typed));
   const listed = typed != null;
-  const mention = closed || !folder ? null : mentionAt(text, caret);
+  const mention = closed ? null : mentionAt(text, caret);
   const pointing = !!mention;
-  const fitting = useMemo(() => (mention ? matchFiles(paths, mention.typed) : []), [paths, mention?.typed]);
+  const looking = mention ? folderIn(mention.typed) : "";
+  const fitting = useMemo(() => (mention && found ? fits(found, mention.typed) : []), [found, mention?.typed]);
   const options = listed ? matches.length : fitting.length;
   const chosen = Math.min(at, options - 1);
   const shell = text.startsWith("!");
@@ -63,9 +64,12 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   useEffect(() => {
     if (!pointing) return;
     let here = true;
-    native.listFiles(folder).then((all) => here && setPaths(all), () => {});
+    const none = () => [];
+    setFound(null);
+    if (looking) native.listFolder(looking).catch(none).then((inside) => here && setFound({ looking, inside }));
+    else Promise.all([folder ? native.listFiles(folder).catch(none) : [], native.listOwn().catch(none)]).then(([project, own]) => here && setFound({ looking, project, own }));
     return () => void (here = false);
-  }, [pointing, folder]);
+  }, [pointing, folder, looking]);
 
   useLayoutEffect(() => {
     const el = input.current!;
@@ -148,7 +152,11 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
     const el = input.current!;
     el.focus();
     // Once the new text is in.
-    requestAnimationFrame(() => el.setSelectionRange(next.caret, next.caret));
+    requestAnimationFrame(() => {
+      el.setSelectionRange(next.caret, next.caret);
+      // The key press reports where the cursor was before.
+      setCaret(next.caret);
+    });
   };
 
   const empty = !text.trim() && !files.length;
@@ -156,7 +164,7 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   return (
     <div data-composer className="relative rounded-2xl bg-raised shadow-lift ring-1 ring-line transition-shadow focus-within:ring-ink/40">
       {listed && <CommandList commands={matches} at={chosen} typed={typed} below={large} onPoint={setAt} onChoose={(c) => choose(c, true)} />}
-      {fitting.length > 0 && !listed && <FileList paths={fitting} at={chosen} below={large} onPoint={setAt} onChoose={point} />}
+      {mention && !listed && found && (fitting.length > 0 ? <FileList paths={fitting} at={chosen} below={large} onPoint={setAt} onChoose={point} /> : <p role="status" className={`${LIST} px-4 py-3 text-sm text-soft ${large ? "top-full mt-2" : "bottom-full mb-2"}`}>{looking ? `Nothing in ${looking} fits.` : `No file${mention.typed ? ` called "${mention.typed}"` : "s"} here. Type a path like C:\\ to look anywhere on this PC.`}</p>)}
       {(files.length > 0 || adding > 0) && (
         <ul aria-label="Attached files" className="flex flex-wrap gap-2 px-4 pt-4">
           {files.map((file) => <li key={file.path}><FileChip file={file} onRemove={() => detach(file)} /></li>)}
@@ -187,10 +195,10 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
           if (e.nativeEvent.isComposing) return;
           const enter = e.key === "Enter" && !e.shiftKey;
           if (options && (e.key === "ArrowDown" || e.key === "ArrowUp")) setAt((chosen + (e.key === "ArrowDown" ? 1 : -1) + options) % options);
-          else if (!listed && options && (enter || e.key === "Tab")) point(fitting[chosen]);
+          else if (!listed && options && fitting[chosen] !== mention!.typed && (enter || e.key === "Tab")) point(fitting[chosen]);
           else if (matches.length && (enter || e.key === "Tab")) choose(matches[chosen], enter);
           else if (sends(e)) submit();
-          else if ((listed || options) && e.key === "Escape") setClosed(true);
+          else if ((listed || pointing) && e.key === "Escape") setClosed(true);
           else if (e.key === "Escape" && onStop) onStop();
           else return;
           e.preventDefault();
@@ -217,6 +225,15 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   );
 }
 
+interface Found { looking: string; inside?: string[]; project?: string[]; own?: string[] }
+
+/** The project's own files come first, then others on this PC. */
+function fits({ looking, inside, project = [], own = [] }: Found, typed: string) {
+  if (inside) return matchFiles(inside, typed.slice(looking.length), 200, true);
+  const mine = matchFiles(project, typed);
+  return [...mine, ...matchFiles(own, typed, mine.length ? 8 : 50, true)];
+}
+
 const LIST = "absolute inset-x-0 z-30 max-h-[min(320px,38vh)] overflow-y-auto rounded-xl bg-raised p-1.5 shadow-lift ring-1 ring-line";
 
 function FileList({ paths, at, below, onPoint, onChoose }: { paths: string[]; at: number; below?: boolean; onPoint: (i: number) => void; onChoose: (path: string) => void }) {
@@ -227,11 +244,11 @@ function FileList({ paths, at, below, onPoint, onChoose }: { paths: string[]; at
   return (
     <ul ref={list} id="files" role="listbox" aria-label="Files" className={`${LIST} ${below ? "top-full mt-2" : "bottom-full mb-2"}`}>
       {paths.map((path, i) => {
-        const cut = path.lastIndexOf("/") + 1;
+        const cut = nameFrom(path);
         return (
           <li key={path} id={`file-${i}`} role="option" aria-selected={i === at} title={path} onPointerMove={() => i !== at && onPoint(i)} onPointerDown={(e) => (e.preventDefault(), onChoose(path))} className="flex h-9 items-center gap-3 rounded-lg px-3 text-sm aria-selected:bg-ink/8">
             <span className="max-w-[60%] shrink-0 truncate font-medium">{path.slice(cut)}</span>
-            <span className="min-w-0 truncate text-soft">{path.slice(0, cut).replace(/\/$/, "")}</span>
+            <span className="min-w-0 truncate text-soft">{path.slice(0, cut).replace(/[\\/]$/, "")}</span>
           </li>
         );
       })}

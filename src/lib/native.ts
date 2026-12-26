@@ -100,6 +100,10 @@ const real = {
   suggestChecks: (path: string) => invoke<string | null>("check_suggest", { path }),
   /** The files in a folder, as paths from there. */
   listFiles: (cwd: string) => invoke<string[]>("list_files", { cwd }),
+  /** The person's own files, in Downloads and such, newest first. */
+  listOwn: () => invoke<string[]>("list_own"),
+  /** What's in a folder anywhere on this PC. Folders end with a slash. */
+  listFolder: (path: string) => invoke<string[]>("list_folder", { path }),
   /** Small files git leaves out, which a separate copy of the project would be missing. */
   suggestCopies: (path: string) => invoke<string[]>("copy_suggest", { path }),
   /** Says which ones couldn't be brought along. */

@@ -1,11 +1,13 @@
-import { ArrowsClockwise, CaretRight, X } from "@phosphor-icons/react";
+import { ArrowsClockwise, CaretRight, ChatText, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { addComment, commentsMessage, commentsOf, linesOf, patchComment, placeOf, removeComments, useComments, type Comment } from "../lib/comments";
 import { native, type Change } from "../lib/native";
+import { send } from "../lib/runner";
 import { useStore } from "../lib/store";
 import type { Head } from "../lib/types";
 import Counter from "./bits/Counter";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, sends } from "./ui";
 
 export const count = (patch: string, sign: "+" | "-") => patch.split("\n").filter((l) => l[0] === sign && !l.startsWith(sign.repeat(3))).length;
 
@@ -24,6 +26,17 @@ export function ChangesPanel({ thread }: { thread: Head }) {
       setError(/not a git repository/i.test(String(e)) ? "This folder isn't a git repository, so there's nothing to compare against." : String(e));
     }
   }, [thread.cwd]);
+
+  const comments = useComments(thread.id);
+  const written = comments.filter((c) => c.words.trim());
+  const adrift = changes ? comments.filter((c) => !changes.some((f) => f.path === c.path)) : [];
+  const busy = thread.status === "working" || thread.status === "waiting";
+  const sendAll = () => {
+    const all = commentsOf(thread.id).filter((c) => c.words.trim());
+    if (!all.length) return;
+    send(thread.id, commentsMessage(all));
+    removeComments(thread.id, all.map((c) => c.id));
+  };
 
   const steps = useStore((s) => s.threads.find((t) => t.id === thread.id)?.items.length);
   // Agents change files as they go, so look again after every step.
@@ -69,8 +82,15 @@ export function ChangesPanel({ thread }: { thread: Head }) {
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto pb-3">
             {error ? <p className="px-5 text-sm text-soft">{error}</p> : changes?.length === 0 && <p className="px-5 text-sm text-soft">No uncommitted changes. Files the agent edits show up here.</p>}
-            {changes?.map((c, i) => <File key={c.path} change={c} startOpen={i < 4} />)}
+            {adrift.map((c) => <CommentBox key={c.id} threadId={thread.id} comment={c} lost={c.path} />)}
+            {changes?.map((c, i) => <File key={c.path} change={c} startOpen={i < 4} threadId={thread.id} />)}
           </div>
+          {written.length > 0 && (
+            <div className="flex items-center gap-3 border-t border-line py-3 pr-3 pl-5">
+              <p className="min-w-0 flex-1 text-sm">{written.length === 1 ? "1 comment" : `${written.length} comments`}{busy && <span className="text-soft">, sent when the agent is done</span>}</p>
+              <Button solid onClick={sendAll}>{written.length === 1 ? "Send comment" : "Send comments"}</Button>
+            </div>
+          )}
           {!!changes?.length && (
             <form className="flex gap-2 border-t border-line p-3" onSubmit={(e) => (e.preventDefault(), commit())}>
               <input value={message} onChange={(e) => (setMessage(e.target.value), setNote(""))} aria-label="Commit message" placeholder="Describe these changes" className="h-9 min-w-0 flex-1 rounded-lg bg-ground px-3 text-sm ring-1 ring-line ring-inset focus:ring-ink/50" />
@@ -84,11 +104,69 @@ export function ChangesPanel({ thread }: { thread: Head }) {
   );
 }
 
-export function File({ change, startOpen }: { change: Change; startOpen: boolean }) {
+/** What you have to say about one line. */
+function CommentBox({ threadId, comment: c, lost }: { threadId: string; comment: Comment; /** Where it was, when that line isn't there any more. */ lost?: string }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const before = useRef(c.words);
+  const patch = (to: Partial<Comment>) => patchComment(threadId, c.id, to);
+  const remove = () => removeComments(threadId, [c.id]);
+  const keep = () => (c.words.trim() ? patch({ editing: false }) : remove());
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "0";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [c.words, c.editing]);
+  return (
+    // Stays in view while long lines are scrolled sideways.
+    <div className="sticky left-0 w-[426px] px-5 py-2 font-sans whitespace-normal">
+      <div className="rounded-lg bg-raised p-3 text-sm ring-1 ring-line focus-within:ring-ink/40">
+        {lost && <p className="mb-1.5 text-[13px] leading-snug text-soft">This line in <span className="font-medium break-all">{lost}</span> has changed since: <span className="font-mono text-[12.5px] break-all">{c.text.trim().slice(0, 120)}</span></p>}
+        {c.editing ? (
+          <>
+            <textarea
+              ref={input}
+              autoFocus
+              rows={1}
+              value={c.words}
+              aria-label={`Comment on line ${c.number}`}
+              placeholder="What should change here?"
+              onFocus={() => (before.current = c.words)}
+              onChange={(e) => patch({ words: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (sends(e)) keep();
+                else if (e.key === "Escape") before.current.trim() ? patch({ words: before.current, editing: false }) : remove();
+                else return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              className="block w-full resize-none bg-transparent leading-relaxed select-text"
+            />
+            <div className="mt-2 flex justify-end gap-2">
+              <Button className="h-8!" onClick={remove}>{before.current ? "Remove" : "Cancel"}</Button>
+              <Button className="h-8!" solid disabled={!c.words.trim()} onClick={keep}>Add comment</Button>
+            </div>
+          </>
+        ) : (
+          <div className="flex items-start gap-1">
+            <button type="button" title="Edit comment" onClick={() => patch({ editing: true })} className="min-w-0 flex-1 rounded text-left leading-relaxed break-words whitespace-pre-wrap">{c.words}</button>
+            <IconButton label="Remove comment" className="-my-0.5 size-7!" onClick={remove}><X size={14} /></IconButton>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** With `threadId`, its lines can be commented on. */
+export function File({ change, startOpen, threadId = "" }: { change: Change; startOpen: boolean; threadId?: string }) {
   const [open, setOpen] = useState(startOpen);
   const slash = change.path.lastIndexOf("/") + 1;
-  const at = change.patch.indexOf("@@");
-  const lines = at < 0 ? [] : change.patch.slice(at).split("\n");
+  const lines = useMemo(() => linesOf(change.patch), [change.patch]);
+  const all = useComments(threadId);
+  const mine = all.filter((c) => c.path === change.path).map((c) => ({ c, at: placeOf(c, lines) }));
+  const shown = (at: number) => at >= 0 && at < 1500;
   return (
     <section>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-5 py-2 text-left text-sm hover:bg-ink/5">
@@ -97,6 +175,7 @@ export function File({ change, startOpen }: { change: Change; startOpen: boolean
           <span className="truncate text-soft">{change.path.slice(0, slash)}</span>
           <span className="shrink-0 font-medium">{change.path.slice(slash)}</span>
         </span>
+        {mine.length > 0 && <span className="flex shrink-0 items-center gap-1 text-[13px] text-soft" title={mine.length === 1 ? "1 comment" : `${mine.length} comments`}><ChatText size={14} /> {mine.length}</span>}
         {change.added && <span className="text-[13px] text-soft">New</span>}
         <span className="text-[13px] font-medium text-add tabular-nums">+{count(change.patch, "+")}</span>
         <span className="text-[13px] font-medium text-cut tabular-nums">−{count(change.patch, "-")}</span>
@@ -105,13 +184,24 @@ export function File({ change, startOpen }: { change: Change; startOpen: boolean
         <div className="overflow-x-auto py-1 font-mono text-[12.5px] leading-[1.65] select-text">
           <div className="w-max min-w-full">
             {!lines.length && <p className="px-5 font-sans text-sm text-soft">This file can't be shown as text.</p>}
+            {mine.filter((m) => !shown(m.at)).map(({ c }) => <CommentBox key={c.id} threadId={threadId} comment={c} lost={c.path} />)}
             {lines.slice(0, 1500).map((l, i) => {
-              if (l.startsWith("@@")) return i ? <div key={i} className="my-1 h-px bg-line" /> : null;
-              const tone = l[0] === "+" ? "bg-add/12" : l[0] === "-" ? "bg-cut/12" : "text-soft";
+              if (!l) return i ? <div key={i} className="my-1 h-px bg-line" /> : null;
+              const tone = l.sign === "+" ? "bg-add/12" : l.sign === "-" ? "bg-cut/12" : "text-soft";
               return (
-                <div key={i} className={`px-5 whitespace-pre ${tone}`}>
-                  <span className="mr-3 inline-block w-2 select-none">{l[0] === "-" ? "−" : l[0]}</span>
-                  {l.slice(1) || " "}
+                <div key={i}>
+                  <div className={`group/line px-5 whitespace-pre ${tone}`}>
+                    <span className="relative mr-3 inline-block w-2 select-none">
+                      {l.sign === "-" ? "−" : l.sign}
+                      {threadId && (
+                        <button type="button" aria-label={`Comment on line ${l.number}`} title="Comment on this line" onClick={() => addComment(threadId, change.path, l)} className="absolute top-1/2 -left-1.5 grid size-5 -translate-y-1/2 place-items-center rounded bg-ink text-ground opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100">
+                          <ChatText size={13} weight="fill" />
+                        </button>
+                      )}
+                    </span>
+                    {l.text || " "}
+                  </div>
+                  {mine.filter((m) => m.at === i).map(({ c }) => <CommentBox key={c.id} threadId={threadId} comment={c} />)}
                 </div>
               );
             })}

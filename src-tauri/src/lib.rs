@@ -78,6 +78,8 @@ pub fn run() {
             project::copy_files,
             project::copy_suggest,
             project::list_files,
+            project::list_folder,
+            project::list_own,
             project::setup_suggest,
             tray::quit,
             tray::tray_set,

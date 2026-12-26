@@ -4,8 +4,10 @@ use crate::agents::quiet;
 use std::{
     collections::VecDeque,
     fs,
-    path::{Component, Path, PathBuf},
+    path::{Component, Path, PathBuf, MAIN_SEPARATOR},
+    time::SystemTime,
 };
+use tauri::{AppHandle, Manager};
 
 /// More than this isn't searched.
 const MOST: usize = 30_000;
@@ -53,6 +55,77 @@ pub fn list_files(cwd: String) -> Vec<String> {
         }
     }
     found
+}
+
+/// Not worth offering: hidden ones, shortcuts and what Windows keeps for itself.
+fn shown(name: &str) -> bool {
+    let low = name.to_lowercase();
+    !name.starts_with(['.', '$', '~']) && !low.starts_with("ntuser.") && !matches!(low.as_str(), "desktop.ini" | "thumbs.db" | "node_modules")
+}
+
+/// Files in these folders and the ones just inside them, the newest first.
+fn newest(folders: Vec<PathBuf>, most: usize) -> Vec<String> {
+    let mut found: Vec<(SystemTime, String)> = vec![];
+    let mut left: VecDeque<(PathBuf, u8)> = folders.into_iter().map(|f| (f, 0)).collect();
+    let mut looked = 0;
+    while let Some((folder, depth)) = left.pop_front() {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            looked += 1;
+            if looked > MOST {
+                break;
+            }
+            let Ok(about) = entry.metadata() else { continue };
+            if !shown(&entry.file_name().to_string_lossy()) {
+                continue;
+            }
+            if about.is_file() {
+                found.push((about.modified().unwrap_or(SystemTime::UNIX_EPOCH), entry.path().display().to_string()));
+            } else if about.is_dir() && depth == 0 {
+                left.push_back((entry.path(), 1));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().take(most).map(|(_, p)| p).collect()
+}
+
+/// The person's own files, for pointing at one outside the project.
+#[tauri::command(async)]
+pub fn list_own(app: AppHandle) -> Vec<String> {
+    let at = app.path();
+    newest([at.download_dir(), at.desktop_dir(), at.document_dir()].into_iter().flatten().collect(), 5000)
+}
+
+/// What's in one folder, by its full path. Folders come first, and end with a slash.
+#[tauri::command(async)]
+pub fn list_folder(app: AppHandle, path: String) -> Vec<String> {
+    let from = match path.strip_prefix('~') {
+        Some(rest) => app.path().home_dir().unwrap_or_default().join(rest.trim_start_matches(['/', '\\'])),
+        None => PathBuf::from(&path),
+    };
+    inside(&from)
+}
+
+fn inside(folder: &Path) -> Vec<String> {
+    // Only drives on this PC. Another computer's address would send it the person's sign-in.
+    if !folder.is_absolute() || folder.display().to_string().replace('/', "\\").starts_with("\\\\") {
+        return vec![];
+    }
+    let mut all: Vec<(bool, String)> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| shown(&e.file_name().to_string_lossy()))
+        .take(MOST)
+        .map(|e| {
+            let dir = e.path().is_dir();
+            // With one kind of slash, even if both were typed.
+            let path: PathBuf = e.path().components().collect();
+            (!dir, format!("{}{}", path.display(), if dir { MAIN_SEPARATOR.to_string() } else { String::new() }))
+        })
+        .collect();
+    all.sort_by_key(|(file, path)| (*file, path.trim_end_matches(MAIN_SEPARATOR).to_lowercase()));
+    all.into_iter().map(|(_, p)| p).collect()
 }
 
 fn ignored(root: &Path) -> Vec<String> {
@@ -112,6 +185,29 @@ pub fn setup_suggest(path: String) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_files_outside_a_project() {
+        let base = std::env::temp_dir().join(format!("foresail-own-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        for f in ["old.zip", "a folder/in it.txt", "a folder/deeper/too deep.txt", ".hidden", "desktop.ini", "Setup (1).exe"] {
+            let f = base.join(f);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, "x").unwrap();
+        }
+        let long_ago = SystemTime::now() - std::time::Duration::from_secs(9999);
+        fs::File::options().write(true).open(base.join("old.zip")).unwrap().set_modified(long_ago).unwrap();
+        let at = |p: &str| base.join(p).display().to_string();
+        let found = newest(vec![base.clone()], 10);
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[2], at("old.zip"));
+        assert!(found.contains(&at("a folder/in it.txt").replace('/', "\\")));
+        assert_eq!(inside(&base), [format!("{}\\", at("a folder")), at("old.zip"), at("Setup (1).exe")]);
+        assert!(inside(Path::new("\\\\server\\share")).is_empty());
+        assert!(inside(Path::new("//server/share")).is_empty());
+        assert!(inside(Path::new("src")).is_empty());
+        fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn gets_a_copy_ready() {
