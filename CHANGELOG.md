@@ -1,5 +1,9 @@
 # What's new
 
+## 0.10.2 (2026-12-26)
+
+- `/swarm` now splits a big task between lots of subagents working at once, in the chat you're in, and opens the panel where you can watch them. Say how many if you want a certain number. Works with Claude and Codex
+
 ## 0.10.1 (2026-12-26)
 
 - `/goal` keeps the agent going until the task is done and checked. Choose how many rounds it may take in Settings, under Longest goal

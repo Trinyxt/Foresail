@@ -233,7 +233,8 @@ export function stopGoal(threadId: string) {
 async function takeTurn(threadId: string, { text, display = text, goal, files = [] }: Message, past: Save[] = []) {
   const { agents, settings } = useStore.getState();
   const agent = agents.find((a) => a.id === threadById(threadId)?.agentId);
-  const inTeam = !!threadById(threadId)?.team && !!agent && canTeam(agent) && !text.startsWith("/");
+  // A swarm splits the work its own way.
+  const inTeam = !!threadById(threadId)?.team && !!agent && canTeam(agent) && !text.startsWith("/") && !display.startsWith("/swarm ");
   const notes = text.startsWith("/") ? "" : teamNotes(threadById(threadId)!.items, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id) + shellNotes(threadById(threadId)!);
   const prompt = notes + text;
   if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [display, ...files.map((f) => f.name)].join("\n"));

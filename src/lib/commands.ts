@@ -4,7 +4,7 @@ import { askAside, send, startThreads } from "./runner";
 import { go, patchThread, setDraft, showSubagents, useStore } from "./store";
 import { runInTerminal } from "./terminals";
 import type { Agent, Attachment, Command, Thread } from "./types";
-import { exportThread, forkThread, orSay, runGoal, runLoop, runPlan, runSwarm, sendCommand } from "./workflows";
+import { exportThread, forkThread, runGoal, runLoop, runPlan, sendCommand } from "./workflows";
 
 export interface AppCommand extends Command {
   /** The app does this itself instead of sending it to the agent. */
@@ -16,7 +16,7 @@ export interface AppCommand extends Command {
 }
 
 const GOAL = { name: "goal", hint: "Keep going until it's done and checked", args: "<task>" };
-const SWARM = { name: "swarm", hint: "Three agents at once: one plans, one builds, one checks", args: "<task>" };
+const SWARM = { name: "swarm", hint: "Split a big task between lots of subagents at once", args: "<task>" };
 const REVIEW = { name: "review", hint: "Look for bugs in the changes", args: "[what to look at]", spare: true };
 const GRILL = { name: "grill-me", hint: "Have the agent ask you questions before it starts", args: "[topic]", spare: true };
 const RESUME = { name: "resume", hint: "Find another chat", run: () => useStore.setState({ palette: true }) };
@@ -30,6 +30,9 @@ const HIDDEN = new Set([
 const press = (id: string, label: string) => setTimeout(() => document.querySelector<HTMLElement>(`[data-pane="${id}"] [aria-label="${label}"]`)?.click());
 const quote = (s: string) => (/^[\w:\\/.=,-]+$/.test(s) ? s : `'${s.replaceAll("'", "''")}'`);
 
+/** Only these can start subagents that are shown here. */
+const swarms = (agent: Agent | undefined) => agent?.driver === "claude" || agent?.driver === "codex";
+
 /** What the app itself can do for a thread. */
 function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
   const { id } = thread;
@@ -41,7 +44,7 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
     { name: "changes", hint: "See what changed in the project", run: () => useStore.setState({ panel: true, aside: null, subagents: null }) },
     { name: "subagents", hint: "See what this chat's subagents are doing", run: () => showSubagents(id) },
     { ...GOAL, run: (rest) => runGoal(id, rest) },
-    { ...SWARM, run: (rest) => orSay(id, runSwarm(rest, thread)) },
+    ...(swarms(agent) ? [{ ...SWARM, run: (rest: string) => rest.trim() && (sendCommand(id, `/swarm ${rest}`), showSubagents(id)) }] : []),
     { name: "loop", hint: "Send the same message every so often", args: "<5m message, or stop>", run: (rest) => runLoop(id, rest) },
     { name: "plan", hint: "Agree on a plan before anything is changed", args: "[task]", run: (rest) => runPlan(id, rest) },
     { ...REVIEW, run: (rest) => sendCommand(id, `/review ${rest}`) },
@@ -67,14 +70,17 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
 }
 
 /** What works before there's a chat. `launch` starts one once a folder and an agent are chosen. */
-function atStart(launch: Launch): AppCommand[] {
-  const begin = (text: string) => (rest: string, files: Attachment[]) => {
+function atStart(launch: Launch, agent: Agent | undefined): AppCommand[] {
+  const begin = (text: string, then?: (threadId: string) => void) => (rest: string, files: Attachment[]) => {
     const message = expand(`${text} ${rest}`, useStore.getState().settings.goalMaxRounds);
-    return message && launch(() => startThreads(message.display!, files, undefined, () => message));
+    return message && launch(async () => {
+      const [id] = await startThreads(message.display!, files, undefined, () => message);
+      then?.(id);
+    });
   };
   return [
     { ...GOAL, sends: true, run: begin("/goal") },
-    { ...SWARM, run: (rest) => launch(() => runSwarm(rest)) },
+    ...(swarms(agent) ? [{ ...SWARM, sends: true, run: begin("/swarm", showSubagents) }] : []),
     { name: "plan", hint: "Agree on a plan before anything is changed", args: "[task]", sends: true, run: (rest, files) => (setDraft({ plan: true }), rest.trim() ? launch(() => startThreads(rest.trim(), files)) : undefined) },
     { ...REVIEW, sends: true, run: begin("/review") },
     { ...GRILL, sends: true, run: begin("/grill-me") },
@@ -90,7 +96,7 @@ export function commandsFor(agent: Agent | undefined, cwd: string, at: Thread | 
   const off = new Set(settings.skillsOff.flatMap((f) => [f, extras.skills.find((s) => s.folder === f)?.name ?? f]));
   const reported = (agent && (commands[`${agent.id} ${cwd}`] ?? catalogs[agent.id]?.commands)) ?? [];
   const theirs = reported.filter((c) => !HIDDEN.has(c.name) && !off.has(c.name) && !c.name.startsWith("_"));
-  const ours = (typeof at === "function" ? atStart(at) : own(at, agent)).filter((c) => !c.spare || !theirs.some((t) => t.name === c.name));
+  const ours = (typeof at === "function" ? atStart(at, agent) : own(at, agent)).filter((c) => !c.spare || !theirs.some((t) => t.name === c.name));
   return [...ours, ...theirs.filter((c) => !ours.some((o) => o.name === c.name))];
 }
 

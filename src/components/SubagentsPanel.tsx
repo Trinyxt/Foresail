@@ -18,8 +18,10 @@ export function SubagentsPanel({ thread }: { thread: Head }) {
     showSubagents(null);
     document.querySelector<HTMLElement>(`[data-pane="${thread.id}"] [data-composer] textarea`)?.focus();
   };
-  // So Escape works, and the keyboard is where the reader is.
-  useEffect(() => box.current?.focus({ preventScroll: true }), [one?.helper.id]);
+  // So Escape works, and the keyboard is where the reader is. Not while they're typing.
+  useEffect(() => {
+    if (!(document.activeElement instanceof HTMLTextAreaElement)) box.current?.focus({ preventScroll: true });
+  }, [one?.helper.id]);
 
   return (
     <motion.aside

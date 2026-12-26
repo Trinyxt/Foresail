@@ -557,19 +557,23 @@ test("editing a command sends what it stands for", async () => {
   assert.equal(kinds("user")[0].text, "/review the lexer");
 });
 
-test("each agent in a swarm is told its job", async () => {
-  fresh();
-  store.useStore.setState({ projects: [{ id: "p", name: "p", path: "C:/p" }] });
-  rust.repo = null;
-  await assert.rejects(workflows.runSwarm("add dark mode", chat("c")), /Git project/);
-  rust.repo = { has_commits: true, branch: "main" };
-  rust.agent = ({ exit }) => exit();
-  await workflows.runSwarm("add dark mode", chat("c"));
-  await until(() => starts().length === 3);
-  const made = store.useStore.getState().threads.filter((t) => t.id !== "c");
-  assert.deepEqual(made.map((t) => t.title), ["Architect: add dark mode", "Builder: add dark mode", "Verifier: add dark mode"]);
-  for (const [i, t] of made.entries()) assert.match(t.items[0].sent, new RegExp(`^You are the ${["Architect", "Builder", "Verifier"][i]} [\\s\\S]*add dark mode$`));
-  rust.repo = null;
+test("a swarm is one chat with lots of subagents, whoever is in its team", async () => {
+  fresh({ team: true });
+  rust.agent = async ({ say, exit }) => {
+    const s = subagents(say);
+    for (let i = 0; i < 25; i++) s.start(`h${i}`, `Part ${i}`);
+    for (let i = 0; i < 25; i++) s.end(`h${i}`);
+    claudeSays(say, "All parts are done.");
+    exit();
+  };
+  type("/swarm add dark mode with 25 subagents");
+  assert.equal(store.useStore.getState().subagents.threadId, "c");
+  await until(idle);
+  assert.equal(starts().length, 1, "the team doesn't take turns on it");
+  assert.match(asked(starts()[0]), /lots of subagents[\s\S]*The task: add dark mode with 25 subagents$/);
+  assert.deepEqual([kinds("user")[0].text, kinds("helper").length, new Set(kinds("helper").map((h) => h.state)).size], ["/swarm add dark mode with 25 subagents", 25, 1]);
+  const agy = { ...store.useStore.getState().agents[0], driver: "text" };
+  assert.ok(!commands.commandsFor(agy, "C:/p", chat("c")).some((c) => c.name === "swarm"));
 });
 
 test("a loop skips a turn while the agent is busy, and stops", async () => {

@@ -33,8 +33,6 @@ const answers = {
   shell_command: ({ script }) => ["shell", [script]],
   keep_version: () => (Object.assign(rust.files, rust.kept.files.length ? { kept: "x" } : {}), rust.kept),
   codex_helper: ({ id }) => rust.helpers?.[id] ?? null,
-  git_repo: () => rust.repo ?? null,
-  git_worktree: ({ name }) => ({ path: `C:/w/${name}`, branch: name }),
   notify: ({ text }) => void rust.alerts.push(text),
 };
 globalThis.__TAURI_INTERNALS__ = {

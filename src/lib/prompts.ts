@@ -20,6 +20,23 @@ export function expand(text: string, rounds = 20): Message | null {
             goal: { task: about, round: 1, most: rounds },
           }
         : null;
+    case "swarm":
+      return about
+        ? {
+            display,
+            text: `Run this as a swarm: lots of subagents working at the same time, with you leading them.
+
+1. Look around just enough to split the task into many small parts that don't need each other's results.
+2. Start one subagent for each part, as many at once as you can, in one go. Use 10 to 30 when there are that many parts, or however many the task below asks for. Don't make up work just to use more.
+3. Tell each one everything it needs, since it may not have seen this conversation: its part, the files that are its own, and what to report. Two subagents must never change the same file.
+4. If only so many can run at once, start the next as soon as one finishes. Parts that build on others come in a later round.
+5. When the parts are in, have more subagents check the work, and fix what they find.
+
+Leave the parts to the subagents instead of doing them yourself. End with a short summary of what was done and anything that's left.
+
+The task: ${about}`,
+          }
+        : null;
     case "review":
       return { display, text: `Do a concise, rigorous code review. ${about ? `Focus on: ${about}` : "Review the current git diff and any uncommitted changes."}\n\nReport real bugs, edge cases, security issues and regressions only, not style. For each one, give file:line, the problem and a concrete fix. Do not change any files.` };
     case "grill-me":
