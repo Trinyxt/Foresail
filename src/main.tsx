@@ -8,12 +8,13 @@ import { connectRunner } from "./lib/runner";
 import { findAgents } from "./lib/models";
 import { restore } from "./lib/store";
 import { connectTerminals } from "./lib/terminals";
+import { keepUpdated } from "./lib/updates";
 
 connect()
   .then(connectRunner)
   .then(connectTerminals)
   .then(restore)
-  .then(() => findAgents());
+  .then(() => (keepUpdated(), findAgents()));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

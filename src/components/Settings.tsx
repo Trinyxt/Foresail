@@ -4,9 +4,10 @@ import { version } from "../../package.json";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { allTools, checkTools, loadExtras, toolOn } from "../lib/claude";
 import { findAgents } from "../lib/models";
-import { native, openLink } from "../lib/native";
+import { openLink } from "../lib/native";
 import { go, setInstructions, setSettings, useStore, type Theme, usePick } from "../lib/store";
 import type { Tool } from "../lib/types";
+import { checkForUpdates, relaunch } from "../lib/updates";
 import { ImportPage } from "./ImportPage";
 import { Select } from "./Select";
 import { TeamRoles } from "./TeamPicker";
@@ -125,24 +126,19 @@ function General() {
 
 const DOWNLOAD = "https://github.com/raicug/Foresail/releases/latest/download/Foresail-Setup.exe";
 
-const newer = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true }) > 0;
-
 function Updates() {
-  const [state, setState] = useState<{ checking?: boolean; newest?: string; hint?: string }>({});
-  const check = async () => {
-    setState({ checking: true });
-    try {
-      const newest = await native.newestVersion();
-      setState(newest && newer(newest, version) ? { newest, hint: `Version ${newest} is out. Download it, close Foresail and open the file. Your chats stay.` } : { hint: "You have the newest version" });
-    } catch (e) {
-      setState({ hint: e instanceof Error ? e.message : String(e) });
-    }
+  const { step, version: newest, note } = useStore((s) => s.update);
+  const hint = {
+    checking: "Checking",
+    downloading: `Downloading ${newest}`,
+    ready: `Version ${newest} is ready. It installs when you close Foresail, or relaunch now.`,
+    manual: `Version ${newest} is out. Download it, close Foresail and open the file. Your chats stay.`,
   };
   return (
     <Group title="Updates">
       <div role="status">
-        <Row name={`Foresail ${version}`} hint={state.checking ? "Checking" : state.hint}>
-          {state.newest ? <Button solid onClick={() => openLink(DOWNLOAD)}>Download {state.newest}</Button> : <Button disabled={state.checking} onClick={check}>Check for updates</Button>}
+        <Row name={`Foresail ${version}`} hint={step ? hint[step] : (note ?? "New versions download by themselves")}>
+          {step === "ready" ? <Button solid onClick={relaunch}>Relaunch</Button> : step === "manual" ? <Button solid onClick={() => openLink(DOWNLOAD)}>Download {newest}</Button> : <Button disabled={!!step} onClick={() => checkForUpdates(true)}>Check for updates</Button>}
         </Row>
       </div>
     </Group>

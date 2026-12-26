@@ -1,49 +1,77 @@
-<img src="src/assets/logo.svg" width="88" alt="">
+<img src="src/assets/logo.svg" width="80" alt="">
 
 # Foresail
 
-A desktop app that runs the coding agents already installed on your computer: Claude Code, Codex, and anything else you can start from a terminal.
+Run Claude Code, Codex, Gemini and other coding agents side by side in one Windows app. It uses the agents already on your computer and the accounts you're signed in to.
 
 **[Download for Windows](https://github.com/raicug/Foresail/releases/latest/download/Foresail-Setup.exe)**
 
-The installer isn't signed, so Windows may warn you. Choose "More info", then "Run anyway".
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
+  <img src="docs/light.png" alt="A chat with Claude in Foresail. Claude is asking whether it may run a command, while Codex works on something else in the sidebar.">
+</picture>
 
-## Working on it
+## What it does
+
+- **Several agents at once.** Give the same task to more than one and watch them in split view, or keep separate chats going in different projects.
+- **Teams.** One model plans, another writes the code and a third checks it. You pick who does what, and they can be from different companies.
+- **You stay in charge.** Agents can ask before they change files or run commands, or plan first and wait for your go-ahead.
+- **Changes and branches.** See what changed in the project, commit it, or give a chat its own copy of the project so agents don't get in each other's way.
+- **A terminal in every chat,** already in the right folder.
+- **Side questions.** Type `/btw` to ask something in a second chat without interrupting the first.
+- **Usage.** See how many tokens each chat used, and how close each account is to its limits.
+- **Your own API keys.** Add any service that works with Claude Code or Codex. Keys are kept in Windows Credential Manager.
+- **Import.** Bring in chats from Claude, ChatGPT, Codex and Gemini.
+
+## Getting started
+
+1. Install at least one agent and sign in to it:
+
+   | Agent | Command it needs |
+   | --- | --- |
+   | [Claude Code](https://code.claude.com/docs/en/setup) | `claude` |
+   | [Codex](https://developers.openai.com/codex/cli) | `codex` |
+   | Gemini, through Google's Antigravity CLI | `agy` |
+   | [OpenCode](https://opencode.ai) | `opencode` |
+
+   Anything else you can start from a terminal can be added under Agents.
+2. [Download Foresail](https://github.com/raicug/Foresail/releases/latest/download/Foresail-Setup.exe) and open it. It isn't signed, so Windows may warn you. Choose "More info", then "Run anyway".
+3. Pick a project folder, or none, and say what you want done.
+
+Foresail downloads new versions in the background and installs them when you close it.
+
+### Shortcuts
+
+| Keys | |
+| --- | --- |
+| Ctrl+N | New chat |
+| Ctrl+K | Search |
+| Ctrl+B | Show or hide the sidebar |
+| Ctrl+J | Terminal |
+| Ctrl+D | What changed in the project |
+| Ctrl+, | Settings |
+
+## Where your things are kept
+
+Chats and settings stay on your computer, in `%APPDATA%\com.swagharness.app`. What you send goes to the agent you picked, under that company's terms. Foresail itself only contacts GitHub, to look for updates.
+
+Copies of projects go in `~/.foresail/worktrees`, and chats without a project work in `~/.foresail/chats`.
+
+## Building it yourself
+
+You need [Node.js](https://nodejs.org) 24 and [what Tauri needs on Windows](https://tauri.app/start/prerequisites/#windows), which includes Rust.
 
 ```
 npm install
 npm run tauri dev      # the app
-npm run dev            # just the interface, in a browser, with sample threads
-npm run installer      # one file to share, in release/
+npm run dev            # only the interface, in a browser, with sample chats
+npm run installer      # the installer, in release/
 ```
 
-## Releasing a new version
+It's built with [Tauri](https://tauri.app), React and TypeScript. The interface is in `src`, the part that starts agents and handles files is in `src-tauri`, and the installer is in `installer`. To support a new kind of agent, start with `src/lib/adapters.ts`.
 
-Change `version` in `package.json` and push to `main`. GitHub builds the installer, tries it out and publishes it as a release. Pushes that don't change the version don't release anything.
+To release a new version, change `version` in `package.json` and push to `main`. GitHub builds the installer, tests it and publishes it.
 
-## Where things are
+## License
 
-| | |
-| --- | --- |
-| `src-tauri/src/agents.rs` | Starts and stops agents, streams their output |
-| `src-tauri/src/git.rs` | Branch, changes, separate copies, commits |
-| `src-tauri/src/terminal.rs`, `src/lib/terminals.ts` | A shell for each thread |
-| `src/lib/agy.ts` | The models and limits Gemini reports, through Google's `agy` |
-| `src/lib/adapters.ts` | Turns each agent's output into thread entries. A new kind of agent goes here |
-| `src/lib/runner.ts` | Turns, queueing, starting one task with several agents |
-| `src/lib/commands.ts` | What `/` offers in the message box |
-| `src/lib/claude.ts`, `src-tauri/src/extras.rs` | Your instructions, tools and skills for Claude |
-| `src/lib/team.ts` | What the planner, coder and checker are told. `runner.ts` hands over between them |
-| `src/lib/usage.ts`, `src/components/Usage.tsx` | Tokens per thread, and how much of each account's limits is used |
-| `src/lib/providers.ts`, `src-tauri/src/providers.rs` | Services used with your own API key, through Claude Code or Codex. Keys are in Windows Credential Manager |
-| `src/components/Panes.tsx`, `SideChat.tsx` | Split view, and the `/btw` chat |
-| `src-tauri/src/saved.rs` | What's kept on disk: `state.json`, and a file for each conversation in `chats` |
-| `src/lib/importer.ts`, `src-tauri/src/import.rs` | Copying chats in from Claude Desktop, or a claude.ai export |
-| `src/lib/files.ts`, `src-tauri/src/files.rs` | Attached pictures and files |
-| `src/components/Sidebar.tsx`, `LeadWire.tsx` | The wires |
-| `installer/` | The app that installs, updates and removes Foresail. `build.mjs` packs the main app into it |
-| `src/lib/folders.ts` | Sidebar folders, where each row goes, and dragging |
-
-Chats are saved in the app's data folder as `state.json`, with attached pictures beside it in `uploads`. Separate copies go in `~/.foresail/worktrees`, and chats without a folder each work in one under `~/.foresail/chats`.
-
-The app used to be called Swag Harness, then Patchbay, so older chats may still work in `~/.patchbay`. Its identifier is still `com.swagharness.app`, because that decides where threads are saved.
+[MIT](LICENSE)

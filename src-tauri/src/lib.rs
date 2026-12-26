@@ -10,15 +10,24 @@ mod saved;
 mod terminal;
 mod updates;
 
-use tauri::{Manager, RunEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Two at once would save over each other's chats. Has to come before everything else.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(agents::Agents::default())
         .manage(terminal::Terminals::default())
+        .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
             saved::load_state,
             saved::save_state,
@@ -51,14 +60,19 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_end,
-            updates::newest_version,
+            updates::update_check,
+            updates::update_download,
+            updates::update_relaunch,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
+        .run(|app, event| match event {
+            RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } | RunEvent::ExitRequested { .. } => updates::leave_soon(),
+            RunEvent::Exit => {
                 app.state::<agents::Agents>().stop_all();
                 app.state::<terminal::Terminals>().end_all();
+                app.state::<updates::Updates>().install();
             }
+            _ => {}
         });
 }

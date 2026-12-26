@@ -1,4 +1,4 @@
-import { Archive, CaretRight, DotsThree, Folder, FolderOpen, FolderPlus, GearSix, MagnifyingGlass, Moon, NotePencil, Plugs, SidebarSimple, Sun } from "@phosphor-icons/react";
+import { Archive, ArrowClockwise, CaretRight, DotsThree, Folder, FolderOpen, FolderPlus, GearSix, MagnifyingGlass, Moon, NotePencil, Plugs, SidebarSimple, Sun } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { createPortal } from "react-dom";
@@ -6,6 +6,7 @@ import logo from "../assets/logo.svg";
 import { layoutSidebar, newFolder, patchFolder, ROW, startDrag, type Entry } from "../lib/folders";
 import { go, panesOf, useStore, usePick, useHeads } from "../lib/store";
 import type { Head } from "../lib/types";
+import { relaunch } from "../lib/updates";
 import { SLIDE } from "./LeadWire";
 import { openSettings } from "./Settings";
 import { FolderNameInput, RenameInput } from "./ThreadMenu";
@@ -16,6 +17,8 @@ import { ago, IconButton, WorkingText } from "./ui";
 const PLUG = 38;
 const STEP = 16;
 const TURN = 10;
+/** Folders start at the far left, so they stand out from chats. The wires pass behind them. */
+const FOLDER = 8;
 const edge = (inset?: boolean) => PLUG + (inset ? STEP : 0) + 4;
 
 export function Status({ thread }: { thread: Head }) {
@@ -85,23 +88,24 @@ function Dots({ label, open, onOpen }: { label: string; open: boolean; onOpen: (
  * The branch off an agent's cable that plugs in here. It's part of the row, so it goes wherever the row goes.
  * Only the chats on screen and the ones at work are lit. That's what makes one easy to follow.
  */
-const Wire = memo(function Wire({ lane, gap, color, lit, busy, inset }: { lane: number; gap: number; color: string; lit: boolean; busy: boolean; inset?: boolean }) {
+const Wire = memo(function Wire({ lane, gap, color, lit, busy, inset, under }: { lane: number; gap: number; color: string; lit: boolean; busy: boolean; inset?: boolean; under?: boolean }) {
   // The half keeps the edges sharp where branches share a cable.
   const x = 10.5 + lane * gap;
   const end = edge(inset) - 4;
   const r = Math.min(TURN, end - x - 2);
   const at = 17;
-  const d = `M${x} 4000 V${at + r} Q${x} ${at} ${x + r} ${at} H${end}`;
+  // A folder is plugged in from below.
+  const d = under ? `M${x} 4000 V${at}` : `M${x} 4000 V${at + r} Q${x} ${at} ${x + r} ${at} H${end}`;
   return (
     <svg aria-hidden className="pointer-events-none absolute top-0 left-0 overflow-visible" width={1} height={1}>
       <motion.path initial={false} animate={{ d }} transition={SLIDE} className="wire" stroke={lit ? color : `color-mix(in srgb, ${color} 38%, var(--ground))`} />
       {busy && <motion.path initial={false} animate={{ d }} transition={SLIDE} className="pulse" />}
-      <rect x={end - 4} y={at - 5} width={8} height={10} rx={2.5} fill={lit ? "var(--ink)" : "var(--line)"} />
+      {!under && <rect x={end - 4} y={at - 5} width={8} height={10} rx={2.5} fill={lit ? "var(--ink)" : "var(--line)"} />}
     </svg>
   );
 });
 
-function FolderRow({ entry }: { entry: Extract<Entry, { kind: "folder" }> }) {
+function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>; below: boolean }) {
   const { folder, threads } = entry;
   const renaming = useStore((s) => s.renamingFolder === folder.id);
   const menu = useStore((s) => s.menu?.id === folder.id);
@@ -109,7 +113,10 @@ function FolderRow({ entry }: { entry: Extract<Entry, { kind: "folder" }> }) {
   const closed = !!folder.closed;
   const news = closed && (threads.find((t) => t.status === "waiting") ?? threads.find((t) => t.status === "failed") ?? threads.find((t) => t.status === "working") ?? threads.find((t) => t.unread));
   return (
-    <div style={{ height: ROW, paddingLeft: edge() }} className="pr-2">
+    <div style={{ height: ROW, paddingLeft: FOLDER }} className="relative bg-ground pr-2">
+      {/* The wires fade out on their way behind it, and back in. Right below another folder there are none to fade. */}
+      {!below && <div aria-hidden className="pointer-events-none absolute bottom-full left-0 h-3.5 bg-linear-to-t from-ground to-transparent" style={{ width: PLUG - 4 }} />}
+      <div aria-hidden className="pointer-events-none absolute top-full left-0 h-3.5 bg-linear-to-b from-ground to-transparent" style={{ width: PLUG - 4 }} />
       <div data-folder={folder.id} data-menu={menu || undefined} onContextMenu={(e) => (e.preventDefault(), openMenu(e.clientX, e.clientY))} onPointerDown={(e) => !renaming && startDrag(e, "folder", folder.id, folder.name)} className="group relative h-[34px]">
         {renaming ? (
           <FolderNameInput folder={folder} className="h-[34px] w-full text-sm font-semibold" />
@@ -144,12 +151,12 @@ function DragMark({ entries }: { entries: Entry[] }) {
   if (drag.kind === "folder") {
     if (!target || target.key === drag.id) return null;
     const down = heads.findIndex((e) => e.key === drag.id) < heads.indexOf(target);
-    return <div data-mark="line" className="pointer-events-none absolute right-2 h-0.5 rounded-full bg-ink" style={{ left: edge(), top: (down ? target.y + target.height : target.y) - 3 }} />;
+    return <div data-mark="line" className="pointer-events-none absolute right-2 h-0.5 rounded-full bg-ink" style={{ left: FOLDER, top: (down ? target.y + target.height : target.y) - 3 }} />;
   }
   const rest = entries.find((e) => e.key === "rest");
   const top = target?.y ?? rest?.y;
   if (top === undefined) return null;
-  return <div data-mark="box" className="pointer-events-none absolute right-2 rounded-lg bg-ink/6 ring-2 ring-ink ring-inset" style={{ left: edge(), top, height: (target ? target.height : 40) - 2 }} />;
+  return <div data-mark="box" className="pointer-events-none absolute right-2 rounded-lg bg-ink/6 ring-2 ring-ink ring-inset" style={{ left: target ? FOLDER : edge(), top, height: (target ? target.height : 40) - 2 }} />;
 }
 
 function DragLabel() {
@@ -212,12 +219,17 @@ export function Sidebar() {
         <div className="relative min-h-full overflow-hidden pb-2">
           <ul className="relative" style={{ height }}>
             <DragMark entries={entries} />
-            {entries.map((e) => (
-              <motion.li style={{ zIndex: lit(e) ? 1 : 0 }} key={e.key} data-y={e.y} data-drop={e.kind === "folder" ? e.key : e.kind === "label" ? (e.key === "rest" ? "" : undefined) : e.kind !== "thread" ? e.folder : e.thread.pinned ? undefined : (e.folder ?? "")} initial={false} animate={{ y: e.y }} transition={SLIDE} className={`absolute inset-x-0 top-0 ${dragged === e.key ? "opacity-50" : ""}`}>
+            {/* Apart from their folders, which have to cover every wire, these included. */}
+            {entries.map((e) => e.kind === "folder" && e.lane !== undefined && (
+              <motion.li aria-hidden key={`wire ${e.key}`} style={{ zIndex: lit(e) ? 1 : 0 }} initial={false} animate={{ y: e.y }} transition={SLIDE} className="absolute inset-x-0 top-0">
+                <Wire lane={e.lane} gap={gap} color={colorOf(e.threads[0])} lit={lit(e)} busy={e.threads.some((t) => t.status === "working")} under />
+              </motion.li>
+            ))}
+            {entries.map((e, i) => (
+              <motion.li style={{ zIndex: e.kind === "folder" ? 2 : lit(e) ? 1 : 0 }} key={e.key} data-y={e.y} data-drop={e.kind === "folder" ? e.key : e.kind === "label" ? (e.key === "rest" ? "" : undefined) : e.kind !== "thread" ? e.folder : e.thread.pinned ? undefined : (e.folder ?? "")} initial={false} animate={{ y: e.y }} transition={SLIDE} className={`absolute inset-x-0 top-0 ${dragged === e.key ? "opacity-50" : ""}`}>
                 {e.kind === "thread" && <Wire lane={e.lane} gap={gap} color={colorOf(e.thread)} lit={lit(e)} busy={e.thread.status === "working"} inset={!!e.folder} />}
-                {e.kind === "folder" && e.lane !== undefined && <Wire lane={e.lane} gap={gap} color={colorOf(e.threads[0])} lit={lit(e)} busy={e.threads.some((t) => t.status === "working")} />}
                 {e.kind === "thread" && row(e.thread, !!e.folder)}
-                {e.kind === "folder" && <FolderRow entry={e} />}
+                {e.kind === "folder" && <FolderRow entry={e} below={entries[i - 1]?.kind === "folder"} />}
                 {e.kind === "empty" && <p className="flex h-[34px] items-center text-sm text-soft" style={{ paddingLeft: edge(true) + 10 }}>Drag chats here</p>}
                 {/* With nothing under it, it only matters while there's something to drop. */}
                 {e.kind === "label" && (e.key === "pinned" || e.y + 40 < height || dragged) && <h2 style={{ paddingLeft: edge() + 10 }} className="flex h-10 items-end pb-1.5 text-[13px] text-soft">{e.key === "pinned" ? "Pinned" : "Chats"}</h2>}
@@ -226,7 +238,7 @@ export function Sidebar() {
             ))}
           </ul>
           <DragLabel />
-          {!entries.length && <div className="px-[18px] pt-2 text-sm text-soft"><p>Chats you start show up here.</p><button type="button" onClick={() => openSettings("Import")} className="mt-2 font-medium text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-ink">Import from Claude Desktop</button></div>}
+          {!entries.length && <div className="px-[18px] pt-2 text-sm text-soft"><p>Chats you start show up here.</p><button type="button" onClick={() => openSettings("Import")} className="mt-2 font-medium text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-ink">Import from another app</button></div>}
           {settled.length > 0 && (
             <div className="mt-3" style={{ paddingLeft: lanes ? edge() - 8 : 0 }}>
               <div className="px-2">
@@ -243,8 +255,25 @@ export function Sidebar() {
       </div>
 
       <Footer lanes={lanes} gap={gap} />
+      <UpdateReady />
       <UsageMeters />
     </nav>
+  );
+}
+
+/** Only once it's downloaded, so there's never anything to wait for. */
+function UpdateReady() {
+  const update = useStore((s) => s.update);
+  const busy = useHeads().filter((t) => t.status === "working").length;
+  if (update.step !== "ready") return null;
+  return (
+    <button type="button" onClick={relaunch} className="mx-3 mb-2 flex shrink-0 items-center gap-3 rounded-lg bg-raised px-3 py-2 text-left ring-1 ring-line transition-colors ring-inset hover:bg-ink/6">
+      <ArrowClockwise size={18} className="shrink-0" />
+      <span className="min-w-0">
+        <span className="block text-sm font-medium">Relaunch to update</span>
+        <span className="block text-[13px] text-soft">{busy ? `Stops ${busy === 1 ? "the chat" : `${busy} chats`} still working` : `Version ${update.version} is ready`}</span>
+      </span>
+    </button>
   );
 }
 

@@ -3,6 +3,7 @@
 //!
 //! `Foresail-Setup.exe`                 the window
 //! `Foresail-Setup.exe /S`              installs or updates without one
+//! `... /S /wait /open`                 for the app's own updates: waits until it has closed, then opens it again
 //! `... --uninstall`, `... --uninstall /S`   the same for removing it
 #![windows_subsystem = "windows"]
 
@@ -65,7 +66,19 @@ fn open() -> Result<(), String> {
 fn main() {
     let removing = has("--uninstall");
     if has("/S") {
-        let done = if removing { setup::uninstall(false) } else { setup::install(&setup::folder(), setup::installed().is_none() || setup::on_desktop()) };
+        let install = || setup::install(&setup::folder(), setup::installed().is_none() || setup::on_desktop());
+        let mut done = if removing { setup::uninstall(false) } else { install() };
+        for _ in 0..if has("/wait") { 60 } else { 0 } {
+            if done.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            done = install();
+        }
+        // If it didn't work, this is the version from before, which will try again.
+        if has("/open") {
+            let _ = open();
+        }
         std::process::exit(done.is_err() as i32);
     }
     // A program can't delete its own file while it runs, so removing happens from a copy.

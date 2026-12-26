@@ -1,3 +1,4 @@
+import type { UpdateState } from "./updates";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { desktop, native } from "./native";
@@ -68,6 +69,7 @@ export interface State {
   /** Whether each provider has a key that works. Missing until checked. */
   keys: Record<string, "none" | "refused" | "ready">;
   settings: Settings;
+  update: UpdateState;
   settingsOpen: boolean;
   /** Tools Claude reported, and how they were last time it checked. */
   tools: Tool[];
@@ -114,6 +116,7 @@ export const useStore = create<State>(() => ({
   tools: [],
   checkingTools: false,
   extras: { tools: [], skills: [] },
+  update: {},
   settingsOpen: false,
   panel: false,
   aside: null,
