@@ -185,6 +185,13 @@ test("a team still works without snapshots", async () => {
   assert.match(heard[2], /You are the checker/);
 });
 
+test("checks for updates as soon as the app opens", async () => {
+  fresh();
+  const { keepUpdated } = await server.ssrLoadModule("/src/lib/updates.ts");
+  keepUpdated();
+  assert.deepEqual(rust.calls.map(([name]) => name), ["update_check"]);
+});
+
 test("the changelog covers this version", async () => {
   const { RELEASES } = await server.ssrLoadModule("/src/lib/changelog.ts");
   const { version } = JSON.parse(readFileSync("package.json", "utf8"));

@@ -1,5 +1,10 @@
 # What's new
 
+## 0.6.1 (2026-12-26)
+
+- Checks for updates as soon as the app opens
+- The heading on the home screen is different every time you open the app
+
 ## 0.6.0 (2026-12-26)
 
 - See what changed in each version under What's new in Settings

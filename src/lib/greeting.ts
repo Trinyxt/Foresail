@@ -26,13 +26,14 @@ const LINES = [
 
 const KEY = "greeting";
 
-/** What the new chat page says. Picked at random each day, and never the same two days running. */
+let line = "";
+
+/** What the new chat page says. Picked at random each time the app opens, and never the same twice running. */
 export function greeting() {
-  const day = new Date().toDateString();
-  const last = JSON.parse(localStorage.getItem(KEY) ?? "{}") as { day?: string; line?: string };
-  if (last.day === day && last.line) return last.line;
-  const others = LINES.filter((l) => l !== last.line);
-  const line = others[Math.floor(Math.random() * others.length)];
-  localStorage.setItem(KEY, JSON.stringify({ day, line }));
+  if (line) return line;
+  const last = (JSON.parse(localStorage.getItem(KEY) ?? "{}") as { line?: string }).line;
+  const others = LINES.filter((l) => l !== last);
+  line = others[Math.floor(Math.random() * others.length)];
+  localStorage.setItem(KEY, JSON.stringify({ line }));
   return line;
 }

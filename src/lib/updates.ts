@@ -38,8 +38,8 @@ export async function relaunch() {
   await native.updateRelaunch().catch((e) => show({ note: why(e) }));
 }
 
-/** Once the app has settled, then a few times a day. */
+/** As soon as the app opens, then a few times a day. */
 export function keepUpdated() {
-  setTimeout(checkForUpdates, 8000);
+  checkForUpdates();
   setInterval(checkForUpdates, 4 * 3600_000);
 }
