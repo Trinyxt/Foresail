@@ -1,5 +1,9 @@
 # What's new
 
+## 0.9.0 (2026-12-26)
+
+- Remote control: read and answer your chats, allow commands and start new chats from your phone, while they run on your PC. Switch it on in Settings, under Remote, and scan the code
+
 ## 0.8.0 (2026-12-26)
 
 - Delete or archive lots of chats at once: press Select chats at the top of the sidebar, or Ctrl+click and Shift+click them

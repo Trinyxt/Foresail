@@ -3,7 +3,7 @@ import { chatArgs, claudeArgs } from "./claude";
 import { forgetImages } from "./files";
 import { native, type Handlers, type StartOptions } from "./native";
 import { modelsOf } from "./catalog";
-import { addItem, closeOpenItems, filesOf, go, patchItem, folderFor, panesOf, patchThread, threadById, uid, useStore } from "./store";
+import { addItem, closeOpenItems, filesOf, go, patchItem, folderFor, panesOf, patchThread, threadById, uid, useStore, type Draft } from "./store";
 import { endTerminal } from "./terminals";
 import { canTeam, changedFiles, checkPrompt, CODE_PROMPT, fixPrompt, handOver, planPrompt, readMark, roleAgent, teamNotes, textOf } from "./team";
 import { serverFor } from "./providers";
@@ -467,9 +467,10 @@ export function deleteThreads(ids: string[]) {
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "thread";
 
-/** Starts the task as one thread per chosen agent. Two or more agents each get their own copy of the project. */
-export async function startThreads(prompt: string, files: Attachment[] = []) {
-  const { draft, projects, agents, settings } = useStore.getState();
+/** Starts the task as one thread per chosen agent. Two or more agents each get their own copy of the project. `instead` is for tasks from somewhere else, which leave the window as it is. */
+export async function startThreads(prompt: string, files: Attachment[] = [], instead?: Partial<Draft>) {
+  const { projects, agents, settings, draft: usual } = useStore.getState();
+  const draft = { ...usual, ...instead };
   const project = projects.find((p) => p.id === draft.projectId);
   if (!project && draft.projectId !== "") throw new Error("Choose a folder first.");
   const command = shellOf(prompt);
@@ -495,6 +496,7 @@ export async function startThreads(prompt: string, files: Attachment[] = []) {
     });
   }
   useStore.setState((s) => ({ threads: [...created, ...s.threads] }));
-  go({ page: "thread", id: created[0].id });
+  if (!instead) go({ page: "thread", id: created[0].id });
   created.forEach((t) => send(t.id, prompt, files));
+  return created.map((t) => t.id);
 }

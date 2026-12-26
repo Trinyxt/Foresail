@@ -10,6 +10,7 @@ import { go, setInstructions, setSettings, useStore, type Theme, usePick } from 
 import type { Tool } from "../lib/types";
 import { checkForUpdates, relaunch } from "../lib/updates";
 import { ImportPage } from "./ImportPage";
+import { RemotePage } from "./RemotePage";
 import { Select } from "./Select";
 import { TeamRoles } from "./TeamPicker";
 import { Button, IconButton, Switch } from "./ui";
@@ -37,7 +38,7 @@ export function Settings() {
   return open ? <Panel /> : null;
 }
 
-const PAGES = ["General", "Instructions", "Team", "Tools", "Skills", "Import", "Shortcuts", "What's new"] as const;
+const PAGES = ["General", "Instructions", "Team", "Tools", "Skills", "Remote", "Import", "Shortcuts", "What's new"] as const;
 /** Opens settings on one page. */
 export const openSettings = (page: (typeof PAGES)[number]) => ((lastPage = page), useStore.setState({ settingsOpen: true, palette: false }));
 
@@ -81,6 +82,7 @@ function Panel() {
             {page === "Team" && <TeamPage />}
             {page === "Tools" && <Tools />}
             {page === "Skills" && <Skills />}
+            {page === "Remote" && <RemotePage />}
             {page === "Import" && <ImportPage />}
             {page === "Shortcuts" && <Shortcuts />}
             {page === "What's new" && <WhatsNew />}

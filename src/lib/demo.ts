@@ -157,6 +157,8 @@ export const demo: Native = {
     { root: "D:/code/harbor", path: "package.json", kind: "changed", touched: true, now: "3" },
   ],
   undoApply: async (_, picks) => ({ turns: [{ root: "D:/code/harbor", before: "b", after: "a" }], done: picks.map((p) => p.path), failed: [] }),
+  loadRemote: async () => null,
+  saveRemote: async () => {},
   versionChanges: async (copy) => (await demo.changes(copy)).slice(copy.length % 2),
   keepVersion: async (copy) => ({ files: (await demo.versionChanges(copy, "")).map((c) => c.path), already: false, conflicts: [] }),
   commit: async () => {},

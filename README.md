@@ -19,6 +19,7 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in one Windo
 - **Teams.** One model plans, another writes the code and a third checks it. You pick who does what, and they can be from different companies.
 - **You stay in charge.** Agents can ask before they change files or run commands, or plan first and wait for your go-ahead.
 - **Alerts.** Windows tells you when a chat finishes, fails or needs you. Click the alert to open that chat.
+- **Remote control.** Read and answer your chats from your phone while they run on your PC. Off until you switch it on in Settings, and encrypted so the server in between can't read them.
 - **Changes and branches.** See what changed in the project, commit it, or give a chat its own copy of the project so agents don't get in each other's way.
 - **Undo.** Put files back to how they were before any message, and redo it if you change your mind. Your own edits and git history are left alone. Needs [Git](https://git-scm.com).
 - **A terminal in every chat,** already in the right folder.
@@ -59,7 +60,7 @@ Foresail downloads new versions in the background and installs them when you clo
 
 ## Where your things are kept
 
-Chats and settings stay on your computer, in `%APPDATA%\com.swagharness.app`. What you send goes to the agent you picked, under that company's terms. Foresail itself only contacts GitHub, to look for updates.
+Chats and settings stay on your computer, in `%APPDATA%\com.swagharness.app`. What you send goes to the agent you picked, under that company's terms. Foresail itself only contacts GitHub, to look for updates, and the relay if you switch on remote control. The relay passes on encrypted messages and doesn't keep them.
 
 Copies of projects go in `~/.foresail/worktrees`, and chats without a project work in `~/.foresail/chats`.
 
@@ -77,6 +78,10 @@ npm run installer      # the installer, in release/
 It's built with [Tauri](https://tauri.app), React and TypeScript. The interface is in `src`, the part that starts agents and handles files is in `src-tauri`, and the installer is in `installer`. To support a new kind of agent, start with `src/lib/adapters.ts`.
 
 To release a new version, change `version` in `package.json` and push to `main`. GitHub builds the installer, tests it and publishes it.
+
+### The relay
+
+Remote control goes through a small relay, a Cloudflare Worker in [relay](relay) that also serves the phone page. `npm run phone` builds the page, and `npx wrangler deploy` in `relay` puts both online. To use your own, change the address in `.env.production` and in `connect-src` in `src-tauri/tauri.conf.json`.
 
 ## License
 

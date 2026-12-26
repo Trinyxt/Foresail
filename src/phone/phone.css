@@ -1,0 +1,11 @@
+@import "../index.css";
+@source ".";
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  /* Below 16px, iPhones zoom in on whatever is being typed in. */
+  body { @apply text-[16px]; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+  #root { height: 100dvh; }
+}
+.prose-agent { overflow-wrap: anywhere; }
+.prose-agent table { display: block; overflow-x: auto; }

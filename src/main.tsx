@@ -7,6 +7,7 @@ import { connectAlerts } from "./lib/alerts";
 import { connect } from "./lib/native";
 import { connectRunner, watchQuiet } from "./lib/runner";
 import { findAgents } from "./lib/models";
+import { connectRemote } from "./lib/remote";
 import { restore } from "./lib/store";
 import { connectTerminals } from "./lib/terminals";
 import { keepUpdated } from "./lib/updates";
@@ -16,7 +17,7 @@ connect()
   .then(connectTerminals)
   .then(restore)
   .then(connectAlerts)
-  .then(() => (keepUpdated(), findAgents(), watchQuiet()));
+  .then(() => (keepUpdated(), findAgents(), watchQuiet(), connectRemote()));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

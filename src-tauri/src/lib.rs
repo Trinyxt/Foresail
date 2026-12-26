@@ -7,6 +7,7 @@ mod import_agy;
 mod import_codex;
 mod notify;
 mod providers;
+mod remote;
 mod saved;
 mod terminal;
 mod undo;
@@ -61,6 +62,8 @@ pub fn run() {
             providers::provider_models,
             providers::provider_save,
             providers::provider_remove,
+            remote::remote_load,
+            remote::remote_save,
             terminal::shell_command,
             terminal::terminal_open,
             terminal::terminal_write,
