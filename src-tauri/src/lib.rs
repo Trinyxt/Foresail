@@ -7,6 +7,7 @@ mod import;
 mod import_agy;
 mod import_codex;
 mod notify;
+mod project;
 mod providers;
 mod remote;
 mod saved;
@@ -74,6 +75,10 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_end,
+            project::copy_files,
+            project::copy_suggest,
+            project::list_files,
+            project::setup_suggest,
             tray::quit,
             tray::tray_set,
             undo::files_changed,

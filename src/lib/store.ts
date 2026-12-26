@@ -32,6 +32,8 @@ export interface Settings {
   goalMaxRounds: number;
   /** How often an agent is asked to fix a project's checks before it's left to you. */
   checkFixes: number;
+  /** Agents keep notes about each project for later chats. */
+  notes: boolean;
   /** The model for a swarm's subagents, by the agent leading it. Missing means the same as the chat's. */
   swarmModels: Record<string, string>;
   /** Use the signed-in Claude account, whatever server Claude Code itself is set to. */
@@ -134,7 +136,7 @@ export const useStore = create<State>(() => ({
   commands: {},
   limits: {},
   keys: {},
-  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, goalMaxRounds: 20, checkFixes: 2, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, goalMaxRounds: 20, checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], skills: [] },
@@ -248,7 +250,7 @@ export const setDraft = (d: Partial<Draft>) => set((s) => ({ draft: { ...s.draft
 
 export const setSettings = (d: Partial<Settings>) => set((s) => ({ settings: { ...s.settings, ...d } }));
 
-export const setChecks = (projectId: string, checks: string) => set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, checks } : p)) }));
+export const patchProject = (id: string, patch: Partial<Project>) => set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
 
 export const setInstructions = (projectId: string | null, instructions: string) =>
   projectId ? set((s) => ({ projects: s.projects.map((p) => (p.id === projectId ? { ...p, instructions } : p)) })) : setSettings({ instructions });

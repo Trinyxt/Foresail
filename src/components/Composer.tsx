@@ -1,7 +1,8 @@
 import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, ShieldCheck, Stop } from "@phosphor-icons/react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppCommand } from "../lib/commands";
 import { attachFile, attachPath } from "../lib/files";
+import { matchFiles, mentionAt, putMention } from "../lib/mentions";
 import { native } from "../lib/native";
 import { unsent } from "../lib/runner";
 import { go, useStore, usePick } from "../lib/store";
@@ -11,7 +12,7 @@ import { FileChip } from "./FileChip";
 import { ModelList } from "./ModelList";
 import { Dot, IconButton, Option, Popover, sends } from "./ui";
 
-export function Composer({ id, placeholder, controls, onSend, onStop, large, autoFocus = true, commands, onCommands }: {
+export function Composer({ id, placeholder, controls, onSend, onStop, large, autoFocus = true, folder, commands, onCommands }: {
   /** Whose unsent message this is. */
   id: string;
   placeholder: string;
@@ -20,6 +21,8 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   onStop?: () => void;
   large?: boolean;
   autoFocus?: boolean;
+  /** Whose files "@" offers. */
+  folder: string;
   /** What "/" offers. */
   commands: () => AppCommand[];
   /** The list is about to be shown, so it can be brought up to date. */
@@ -32,6 +35,8 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   const [error, setError] = useState("");
   const [closed, setClosed] = useState(false);
   const [at, setAt] = useState(0);
+  const [caret, setCaret] = useState(0);
+  const [paths, setPaths] = useState<string[]>([]);
   // In split view, dropped files go to the chat that's in use.
   const active = useRef(autoFocus);
   active.current = autoFocus;
@@ -43,12 +48,24 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   const typed = closed ? null : /^\/([\w:-]*)$/.exec(text)?.[1].toLowerCase();
   const matches = typed == null ? [] : commands().filter((c) => c.name.toLowerCase().includes(typed)).sort((x, y) => +y.name.toLowerCase().startsWith(typed) - +x.name.toLowerCase().startsWith(typed));
   const listed = typed != null;
-  const chosen = Math.min(at, matches.length - 1);
+  const mention = closed || !folder ? null : mentionAt(text, caret);
+  const pointing = !!mention;
+  const fitting = useMemo(() => (mention ? matchFiles(paths, mention.typed) : []), [paths, mention?.typed]);
+  const options = listed ? matches.length : fitting.length;
+  const chosen = Math.min(at, options - 1);
   const shell = text.startsWith("!");
 
   useEffect(() => {
     if (listed) onCommands();
   }, [listed]);
+
+  // Looked up again each time, since agents add files.
+  useEffect(() => {
+    if (!pointing) return;
+    let here = true;
+    native.listFiles(folder).then((all) => here && setPaths(all), () => {});
+    return () => void (here = false);
+  }, [pointing, folder]);
 
   useLayoutEffect(() => {
     const el = input.current!;
@@ -123,11 +140,23 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
     input.current?.focus();
   };
 
+  const point = (path: string) => {
+    const next = putMention(text, mention!.from, caret, path);
+    change({ text: next.text });
+    setCaret(next.caret);
+    setAt(0);
+    const el = input.current!;
+    el.focus();
+    // Once the new text is in.
+    requestAnimationFrame(() => el.setSelectionRange(next.caret, next.caret));
+  };
+
   const empty = !text.trim() && !files.length;
   const showStop = onStop && empty;
   return (
     <div data-composer className="relative rounded-2xl bg-raised shadow-lift ring-1 ring-line transition-shadow focus-within:ring-ink/40">
       {listed && <CommandList commands={matches} at={chosen} typed={typed} below={large} onPoint={setAt} onChoose={(c) => choose(c, true)} />}
+      {fitting.length > 0 && !listed && <FileList paths={fitting} at={chosen} below={large} onPoint={setAt} onChoose={point} />}
       {(files.length > 0 || adding > 0) && (
         <ul aria-label="Attached files" className="flex flex-wrap gap-2 px-4 pt-4">
           {files.map((file) => <li key={file.path}><FileChip file={file} onRemove={() => detach(file)} /></li>)}
@@ -141,11 +170,12 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
         value={text}
         aria-label={placeholder}
         placeholder={placeholder}
-        aria-expanded={listed}
-        aria-controls={listed ? "commands" : undefined}
-        aria-activedescendant={listed && matches[chosen] ? `command-${matches[chosen].name}` : undefined}
+        aria-expanded={listed || fitting.length > 0}
+        aria-controls={listed ? "commands" : fitting.length ? "files" : undefined}
+        aria-activedescendant={listed && matches[chosen] ? `command-${matches[chosen].name}` : !listed && fitting[chosen] ? `file-${chosen}` : undefined}
         spellCheck={!shell}
-        onChange={(e) => (change({ text: e.target.value }), setAt(0), setClosed(false))}
+        onChange={(e) => (change({ text: e.target.value }), setCaret(e.target.selectionStart), setAt(0), setClosed(false))}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => {
           // Office copies text along with a picture of it; the text is what's wanted then.
           const pasted = [...e.clipboardData.files];
@@ -156,10 +186,11 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
           const enter = e.key === "Enter" && !e.shiftKey;
-          if (matches.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) setAt((chosen + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
+          if (options && (e.key === "ArrowDown" || e.key === "ArrowUp")) setAt((chosen + (e.key === "ArrowDown" ? 1 : -1) + options) % options);
+          else if (!listed && options && (enter || e.key === "Tab")) point(fitting[chosen]);
           else if (matches.length && (enter || e.key === "Tab")) choose(matches[chosen], enter);
           else if (sends(e)) submit();
-          else if (listed && e.key === "Escape") setClosed(true);
+          else if ((listed || options) && e.key === "Escape") setClosed(true);
           else if (e.key === "Escape" && onStop) onStop();
           else return;
           e.preventDefault();
@@ -186,13 +217,35 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   );
 }
 
+const LIST = "absolute inset-x-0 z-30 max-h-[min(320px,38vh)] overflow-y-auto rounded-xl bg-raised p-1.5 shadow-lift ring-1 ring-line";
+
+function FileList({ paths, at, below, onPoint, onChoose }: { paths: string[]; at: number; below?: boolean; onPoint: (i: number) => void; onChoose: (path: string) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    list.current?.children[at]?.scrollIntoView({ block: "nearest" });
+  }, [at, paths]);
+  return (
+    <ul ref={list} id="files" role="listbox" aria-label="Files" className={`${LIST} ${below ? "top-full mt-2" : "bottom-full mb-2"}`}>
+      {paths.map((path, i) => {
+        const cut = path.lastIndexOf("/") + 1;
+        return (
+          <li key={path} id={`file-${i}`} role="option" aria-selected={i === at} title={path} onPointerMove={() => i !== at && onPoint(i)} onPointerDown={(e) => (e.preventDefault(), onChoose(path))} className="flex h-9 items-center gap-3 rounded-lg px-3 text-sm aria-selected:bg-ink/8">
+            <span className="max-w-[60%] shrink-0 truncate font-medium">{path.slice(cut)}</span>
+            <span className="min-w-0 truncate text-soft">{path.slice(0, cut).replace(/\/$/, "")}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function CommandList({ commands, at, typed, below, onPoint, onChoose }: { commands: AppCommand[]; at: number; typed: string; below?: boolean; onPoint: (i: number) => void; onChoose: (c: AppCommand) => void }) {
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     list.current?.children[at]?.scrollIntoView({ block: "nearest" });
   }, [at, typed]);
   return (
-    <ul ref={list} id="commands" role="listbox" aria-label="Commands" className={`absolute inset-x-0 z-30 max-h-[min(320px,38vh)] overflow-y-auto rounded-xl bg-raised p-1.5 shadow-lift ring-1 ring-line ${below ? "top-full mt-2" : "bottom-full mb-2"}`}>
+    <ul ref={list} id="commands" role="listbox" aria-label="Commands" className={`${LIST} ${below ? "top-full mt-2" : "bottom-full mb-2"}`}>
       {commands.map((c, i) => (
         <li
           key={c.name}

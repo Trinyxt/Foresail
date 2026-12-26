@@ -4,7 +4,7 @@ import { native, type StartOptions } from "./native";
 import { serverArgs, serverFor, usualModel } from "./providers";
 import { allowedEffort } from "./catalog";
 import { addItem, closeOpenItems, patchItem, patchThread, threadById, uid, useStore } from "./store";
-import { addStep, findHelper, patchDeep, patchHelper, took, wrote, type Helper } from "./helpers";
+import { addStep, findHelper, lastAsk, patchDeep, patchHelper, took, wrote, type Helper } from "./helpers";
 import { BLOCKED } from "./team";
 import type { Agent, Attachment, Filled, Item, Question, TeamRole, Thread, Tokens } from "./types";
 
@@ -12,6 +12,10 @@ import type { Agent, Attachment, Filled, Item, Question, TeamRole, Thread, Token
 export interface Turn {
   start: Omit<StartOptions, "run" | "cwd" | "command">;
   line(text: string): void;
+  /** Tells the agent something while it works. It reads it before its next step. */
+  say?(id: string, words: string, files: Attachment[], images: Record<string, string>): Promise<void>;
+  /** What it was told but hasn't read. */
+  unread?(): string[];
 }
 export interface TurnContext {
   run: string;
@@ -106,7 +110,7 @@ const resultText = (content: Json): string =>
 
 /** A short transcript, for an agent joining a thread it hasn't seen. */
 function catchUp(thread: Thread, prompt: string, most = 24_000) {
-  const before = thread.items.slice(0, thread.items.findLastIndex((i) => i.kind === "user"));
+  const before = thread.items.slice(0, lastAsk(thread.items));
   const at = before.findLastIndex((i) => i.kind === "text" && i.summary);
   const summed = before[at];
   // What was summed up is left out, or shrinking a chat would be for nothing.
@@ -153,6 +157,8 @@ const effortFor = (thread: Thread, agent: Agent) => allowedEffort(thread.effort,
 const NEXT = 2000;
 /** The same, when the last one has only just ended and Claude has yet to read what it reported. */
 const WAKE = 60_000;
+/** How long it gets to start on something it was told at the very end. */
+const READS = 8000;
 
 function claude({ run, thread, agent, prompt, files, images, role, helperModel, spent, done }: TurnContext): Turn {
   /** Replies the CLI writes itself: a command's result, or what went wrong. Which one shows at the end. */
@@ -165,7 +171,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   const session = fresh ? undefined : thread.sessions[agent.id];
   const mode = (role ? role === "plan" : thread.plan) ? "plan" : { ask: "manual", edits: "acceptEdits", auto: "auto", full: "bypassPermissions" }[thread.mode];
 
-  const args = [...chatArgs(agent, thread), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", mode];
+  const args = [...chatArgs(agent, thread), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--permission-mode", mode];
   if (thread.model) args.push("--model", thread.model);
   const effort = effortFor(thread, agent);
   if (effort) args.push("--effort", effort);
@@ -187,8 +193,11 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   const full = withFiles(prompt, pathsToMention(files));
   // A command has to come first in the message to count as one.
   const words = session || fresh || full.startsWith("/") ? full : catchUp(thread, full);
-  const pictures = files.flatMap((f) => (f.image && images[f.path] ? [{ type: "image", source: { type: "base64", media_type: f.image, data: images[f.path] } }] : []));
-  const message = { type: "user", message: { role: "user", content: pictures.length ? [...pictures, ...(words ? [{ type: "text", text: words }] : [])] : words } };
+  const withPictures = (words: string, files: Attachment[], images: Record<string, string>) => {
+    const pictures = files.flatMap((f) => (f.image && images[f.path] ? [{ type: "image", source: { type: "base64", media_type: f.image, data: images[f.path] } }] : []));
+    return { role: "user", content: pictures.length ? [...pictures, ...(words ? [{ type: "text", text: words }] : [])] : words };
+  };
+  const message = { type: "user", message: withPictures(words, files, images) };
 
   const server = serverFor(agent, thread.model);
   if (helperModel) server.env = { ...server.env, CLAUDE_CODE_SUBAGENT_MODEL: helperModel };
@@ -207,6 +216,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   let timer = 0;
   /** A subagent that's sent more work reports through that message instead. */
   const known = new Map<string, string>();
+  const unread = new Set<string>();
 
   const end = (error?: string) => {
     clearTimeout(timer);
@@ -277,9 +287,19 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   return {
     // Without this they only send which tools they use, not what they write. Older versions ignore it.
     start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, ...server, env: { ...server.env, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" } },
+    say(id, words, files, images) {
+      unread.add(id);
+      return native.write(run, JSON.stringify({ type: "user", uuid: id, priority: "next", message: withPictures(withFiles(words, pathsToMention(files)), files, images) }));
+    },
+    unread: () => [...unread],
     line(raw) {
       const m = parse(raw);
       if (!m) return;
+      // It repeats what it was sent once it gets to it.
+      if (m.type === "user" && m.isReplay) {
+        if (unread.delete(m.uuid) && replied) endSoon(WAKE);
+        return;
+      }
       if (m.parent_tool_use_id && m.type !== "control_request") return helperSays(m);
       if (m.type === "system" && /task/.test(m.subtype)) return taskSays(m);
       if (replied && (m.type === "assistant" || m.type === "stream_event" || m.subtype === "init")) {
@@ -344,6 +364,11 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
           news = false;
           if (!background.size) endSoon(NEXT);
           return;
+        }
+        // Told just as it finished, so it goes on with that by itself.
+        if (!failed && unread.size) {
+          replied = true;
+          return endSoon(READS);
         }
         const last = threadById(id)?.items.at(-1);
         end(failed && last?.kind !== "error" ? resultText(m.result) || m.errors?.join("\n") || `${agent.name} stopped before finishing.` : undefined);

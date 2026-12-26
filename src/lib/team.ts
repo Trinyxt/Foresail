@@ -1,5 +1,5 @@
 /** The hand-offs when a task goes through three models: one plans, one codes, one checks. */
-import { everyStep } from "./helpers";
+import { everyStep, lastAsk } from "./helpers";
 import { isAgy } from "./agy";
 import type { Agent, Item, Team, TeamRole } from "./types";
 
@@ -77,7 +77,7 @@ export const changedFiles = (items: Item[]) => [...new Set(everyStep(items).flat
 
 /** What the rest of the team said last time, for the agent the next message goes to: they work outside its conversation. */
 export function teamNotes(items: Item[], agentId: string | undefined) {
-  const since = items.slice(items.findLastIndex((i) => i.kind === "user") + 1);
+  const since = items.slice(lastAsk(items) + 1);
   const said = (role: TeamRole) => {
     const at = since.findLastIndex((i) => i.kind === "step" && i.role === role);
     const step = since[at];

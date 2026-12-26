@@ -5,8 +5,9 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { decidePlan, editMessage, runOf, send, sendQueued, skipChecks, stop, stopShell } from "../lib/runner";
-import { doing, type Helper } from "../lib/helpers";
+import { canSendNow, decidePlan, editMessage, runOf, send, sendNow, sendQueued, skipChecks, stop, stopShell } from "../lib/runner";
+import { doing, lastAsk, type Helper } from "../lib/helpers";
+import { removeNote } from "../lib/notes";
 import { patchThread, showSubagents, threadById, useHead, useStore } from "../lib/store";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { mark } from "../lib/search";
@@ -55,6 +56,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             id={id}
             autoFocus={active}
             placeholder={busy ? (split ? "Send next" : "Add a message to send next") : `Reply to ${agent?.name ?? "the agent"}${split ? "" : ", or type / for commands"}`}
+            folder={thread.cwd}
             commands={() => commandsFor(agent, thread.cwd, threadById(id)!)}
             onCommands={() => refreshCommands(agent, thread.cwd)}
             onSend={(text, files) => (setAway(false), send(id, text, files))}
@@ -99,10 +101,11 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
   // Side questions have a chat of their own.
   const all = useMemo(() => (items ?? []).filter((i) => i.kind !== "aside"), [items]);
   const agents = useStore((s) => s.agents);
+  const agent = agents.find((a) => a.id === thread.agentId);
   // With a team, the wire takes on the colour of whoever is at work.
   const wires = useMemo(() => {
     let now = color;
-    return all.map((i) => (now = i.kind === "user" ? color : i.kind === "step" ? (agents.find((a) => a.id === i.agentId)?.color ?? now) : now));
+    return all.map((i) => (now = i.kind === "user" && !i.steer ? color : i.kind === "step" ? (agents.find((a) => a.id === i.agentId)?.color ?? now) : now));
   }, [all, agents, color]);
   const scroller = useRef<HTMLDivElement>(null);
   const [from, setFrom] = useState(() => Math.max(0, all.length - FIRST));
@@ -174,7 +177,7 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
         {thread.queue.map((q, i) => (
           <div key={i} className="flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line">
             <p className="min-w-0 flex-1 whitespace-pre-wrap">{q.display || q.text || q.files?.map((f) => f.name).join(", ")}</p>
-            {thread.status === "working" || thread.status === "waiting" ? <span className="text-[13px] leading-6">Sends next</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Send now</button>}
+            {thread.status === "working" || thread.status === "waiting" ? <span className="flex items-center gap-2 text-[13px] leading-6">{canSendNow(id, q) && <button type="button" title={agent?.driver === "claude" ? `${agent.name} reads it before its next step` : `Stops ${agent?.name ?? "the agent"} and has it carry on with this in mind`} onClick={() => sendNow(id, q)} className="h-6 rounded-md px-2 font-medium text-ink hover:bg-ink/8">Send now</button>}Sends next</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Send now</button>}
             <button type="button" aria-label="Remove from queue" className="grid size-6 place-items-center rounded hover:bg-ink/8 hover:text-ink" onClick={() => patchThread(id, (t) => ({ queue: t.queue.filter((_, k) => k !== i) }))}><X size={14} /></button>
           </div>
         ))}
@@ -219,12 +222,18 @@ export const Entry = memo(function Entry({ item, threadId, last, failed }: { ite
     case "aside":
       return null;
     case "shell":
-      return item.check ? <Checks item={item} threadId={threadId} /> : <Shell item={item} threadId={threadId} />;
+      return item.check || item.setup ? <Checks item={item} threadId={threadId} /> : <Shell item={item} threadId={threadId} />;
     case "text":
       return (
         <div className="prose-agent py-1">
           <Prose text={item.text} live={item.live} />
           {item.summary && <p className="mt-3 text-[13px] text-soft">The agent carries on from this summary. You can still read everything above, but it no longer does.</p>}
+          {item.noted?.map((n) => (
+            <p key={n} className="mt-3 flex items-start gap-3 text-[13px] text-soft">
+              <span className="min-w-0 flex-1 select-text"><span className="font-medium text-ink">Noted for later chats:</span> {n}</span>
+              <button type="button" onClick={() => removeNote(threadId, item.id, n)} className="-my-0.5 h-6 shrink-0 rounded-md px-2 font-medium text-ink hover:bg-ink/8">Remove</button>
+            </p>
+          ))}
         </div>
       );
     case "thinking":
@@ -266,12 +275,12 @@ export const Entry = memo(function Entry({ item, threadId, last, failed }: { ite
 function replyBefore(threadId: string, endId: string) {
   const all = threadById(threadId)?.items ?? [];
   const items = all.slice(0, all.findIndex((i) => i.id === endId));
-  const asked = items.findLastIndex((i) => i.kind === "user");
+  const asked = lastAsk(items);
   return items.slice(asked + 1).flatMap((i) => (i.kind === "text" ? [i.text] : [])).join("\n\n");
 }
 
 function retry(threadId: string) {
-  const last = threadById(threadId)?.items.findLast((i) => i.kind === "user");
+  const last = threadById(threadId)?.items.findLast((i) => i.kind === "user" && !i.steer);
   if (last?.kind === "user") send(threadId, last.sent ?? last.text, last.files, undefined, { display: last.text, goal: last.goal });
 }
 
@@ -415,7 +424,7 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
         {files}
       </div>
       <div className="flex shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-        <IconButton label="Edit message" className="size-7!" onClick={() => setDraft(item.text)}><PencilSimple size={15} /></IconButton>
+        {!item.steer && <IconButton label="Edit message" className="size-7!" onClick={() => setDraft(item.text)}><PencilSimple size={15} /></IconButton>}
         {undoable && <IconButton label="Undo changes from here" className="size-7!" onClick={undo}><ArrowCounterClockwise size={15} /></IconButton>}
         <CopyButton label="Copy message" text={() => item.text} />
       </div>
@@ -480,8 +489,9 @@ function Shell({ item, threadId }: Shown<"shell">) {
 }
 
 const CHECKS = { running: "Running the checks", done: "Checks passed", failed: "Checks failed", stopped: "Checks didn't finish" };
+const SETUP = { running: "Getting this copy ready", done: "This copy is ready", failed: "Couldn't get this copy ready", stopped: "Setup didn't finish" };
 
-/** The project's checks, which the app ran itself. */
+/** The project's checks, or what gets a separate copy ready. The app runs both itself. */
 function Checks({ item, threadId }: Shown<"shell">) {
   const [open, setOpen] = useState(false);
   const failed = item.state === "failed";
@@ -491,7 +501,7 @@ function Checks({ item, threadId }: Shown<"shell">) {
       <Clip color={failed ? "var(--cut)" : undefined} top={5} solid={item.state === "done"} />
       <div className="flex items-center gap-2 text-soft">
         <button type="button" aria-expanded={open} disabled={!item.output.trim()} onClick={() => setOpen(!open)} className="flex min-w-0 items-center gap-2 rounded text-left enabled:hover:text-ink">
-          <span className={`shrink-0 font-medium ${failed ? "text-cut" : "text-ink"}`}>{CHECKS[item.state]}</span>
+          <span className={`shrink-0 font-medium ${failed ? "text-cut" : "text-ink"}`}>{(item.setup ? SETUP : CHECKS)[item.state]}</span>
           <span className="min-w-0 truncate font-mono text-[13px]">{item.command.replaceAll("\n", " && ")}</span>
           {item.output.trim() && <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
         </button>

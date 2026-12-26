@@ -1,7 +1,9 @@
 import { ADAPTERS, type Turn } from "./adapters";
 import { chatArgs, claudeArgs } from "./claude";
-import { checksNote, checksOf, checksResult, failedNote, fixChecks, lastCheck, mistyped, type Check } from "./checks";
+import { brief, checksNote, checksOf, checksResult, failedNote, fixChecks, lastCheck, mistyped, type Check } from "./checks";
 import { forgetImages } from "./files";
+import { lastAsk } from "./helpers";
+import { keepNotes, notesFor } from "./notes";
 import { native, type Handlers, type StartOptions } from "./native";
 import { modelsOf } from "./catalog";
 import { expand, nextRound, reached, withoutMark } from "./prompts";
@@ -171,13 +173,13 @@ async function nameThread(threadId: string, about: string) {
 
 /** Commands run with "!" and changes undone since the last message, so the agent knows about them. */
 function shellNotes(thread: Thread) {
-  const since = thread.items.slice(thread.items.findLastIndex((i) => i.kind === "user") + 1);
+  const since = thread.items.slice(lastAsk(thread.items) + 1);
   const last = lastCheck(thread.items);
-  return since.flatMap((i) => (i.kind === "shell" && i.check ? (i === last && i.state === "failed" ? [failedNote(i)] : []) : i.kind === "undo" && !i.apart ? [undoNote(i)] : i.kind === "shell" && i.state !== "running" ? [`I ran this command myself${i.state === "failed" ? ", and it failed" : ""}:\n\n$ ${i.command}\n${i.output.slice(-8000)}\n\n`] : [])).join("");
+  return since.flatMap((i) => (i.kind === "shell" && i.check ? (i === last && i.state === "failed" ? [failedNote(i)] : []) : i.kind === "shell" && i.setup ? [] : i.kind === "undo" && !i.apart ? [undoNote(i)] : i.kind === "shell" && i.state !== "running" ? [`I ran this command myself${i.state === "failed" ? ", and it failed" : ""}:\n\n$ ${i.command}\n${i.output.slice(-8000)}\n\n`] : [])).join("");
 }
 
 /** Adds a command to the chat, and shows what it prints as it comes in. */
-function showShell(threadId: string, item: Pick<Check, "command" | "check">) {
+function showShell(threadId: string, item: Pick<Check, "command" | "check" | "setup">) {
   const id = uid();
   addItem(threadId, { id, kind: "shell", output: "", state: "running", ...item });
   let output = "";
@@ -258,6 +260,8 @@ function shrunk(threadId: string, asked: string, agentId: string) {
   patchThread(threadId, (t) => ({ sessions: drop(t.sessions), at: drop(t.at), rewind: drop(t.rewind), filled: drop(t.filled), longIsFine: undefined, items: t.items.map((i) => (i.id === last.id && i.kind === "text" ? { ...i, summary: true } : i)) }));
 }
 
+const readImages = async (files: Attachment[]): Promise<Record<string, string>> => Object.fromEntries(await Promise.all(files.filter((f) => f.image).map(async (f) => [f.path, await native.readUpload(f.path)])));
+
 /** `past` holds the snapshots of the messages this one replaces. */
 async function takeTurn(threadId: string, { text, display = text, goal, files = [] }: Message, past: Save[] = []) {
   const { agents, settings } = useStore.getState();
@@ -268,7 +272,9 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
   const shrinking = display === "/compact" && text !== display;
   const inTeam = !!threadById(threadId)?.team && !!agent && canTeam(agent) && !text.startsWith("/") && !swarm && !shrinking;
   const notes = text.startsWith("/") ? "" : teamNotes(threadById(threadId)!.items, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id) + shellNotes(threadById(threadId)!);
-  const prompt = notes + text;
+  const known = shrinking || text.startsWith("/") ? { before: "", after: "" } : notesFor(threadById(threadId)!, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id);
+  // A team's replies end in marks of their own.
+  let prompt = known.before + notes + text + (inTeam ? "" : known.after);
   if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [display, ...files.map((f) => f.name)].join("\n"));
   const { sessions, at } = threadById(threadId)!;
   const asked = uid();
@@ -285,6 +291,7 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
   const finish = (error?: string, stopped = false) => {
     if (!runs.delete(run)) return;
     entry.skip?.();
+    giveBack();
     if (error) {
       native.stop(run);
       addItem(threadId, { id: uid(), kind: "error", text: error });
@@ -298,6 +305,7 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
       updatedAt: Date.now(),
       items: [...closeOpenItems(t.items, !failed && !stopped), { id: uid(), kind: "end", seconds: Math.round((Date.now() - startedAt) / 1000), stopped, tokens }],
     }));
+    if (!failed) keepNotes(threadId, ofTurn());
     if (shrinking && !failed && !stopped && agent) shrunk(threadId, asked, agent.id);
     watch?.done(stopped);
     refreshUsage();
@@ -309,14 +317,82 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
     }
   };
 
+  /** What it was told but never got to goes back in line, instead of getting lost. */
+  const giveBack = () => {
+    const ids = entry.turn.unread?.() ?? [];
+    if (!ids.length) return;
+    patchThread(threadId, (t) => {
+      const back = t.items.flatMap((i): Message[] => (i.kind === "user" && ids.includes(i.id) ? [{ text: i.text, files: i.files }] : []));
+      return { items: t.items.filter((i) => !ids.includes(i.id)), queue: [...back, ...t.queue] };
+    });
+  };
+
   // Taken from here on, so a message sent while pictures load waits its turn.
   const entry: Run = { threadId, goal, turn: { start: { args: [], input: null, keepOpen: false }, line() {} }, errors: [], finish };
   runs.set(run, entry);
   if (!agent) return finish("The agent this chat used has been removed. Pick another one below.");
+
+  const ofTurn = () => threadById(threadId)!.items.slice(threadById(threadId)!.items.findIndex((i) => i.id === asked) + 1);
+  /** Lets go of a process that's done, so the next one of this turn can start. False once the turn is over. */
+  const release = () => {
+    if (!runs.delete(run)) return false;
+    giveBack();
+    entry.exit = entry.skip = entry.onError = undefined;
+    entry.errors = [];
+    entry.turn = { start: entry.turn.start, line() {} };
+    run = uid();
+    runs.set(run, entry);
+    return true;
+  };
+  /** Runs one of the project's own commands to the end. Nothing when the turn was stopped meanwhile. */
+  const runOwn = async (command: string, kind: Pick<Check, "check" | "setup">): Promise<Check | undefined> => {
+    const { cwd } = threadById(threadId)!;
+    const began = Date.now();
+    const { id, add, show, said } = showShell(threadId, { command, ...kind });
+    await new Promise<void>((resolve) => {
+      const mine = run;
+      const over = (state: Check["state"]) => {
+        if (!entry.skip) return;
+        entry.skip = undefined;
+        clearTimeout(limit);
+        show({ state, seconds: Math.round((Date.now() - began) / 1000) });
+        resolve();
+      };
+      const cut = () => (native.stop(mine), over("stopped"));
+      const limit = window.setTimeout(() => (add("Stopped, because it took longer than 10 minutes."), cut()), CHECK_LIMIT);
+      entry.skip = cut;
+      entry.heard = Date.now();
+      entry.turn = { start: { args: [], input: null, keepOpen: false }, line: add };
+      entry.onError = add;
+      entry.exit = (error) => over(!error ? "done" : mistyped(command, said()) ? "stopped" : "failed");
+      native.checkCommand(command)
+        .then(([program, args, env]) => (runs.has(mine) ? native.start({ run: mine, command: program, args, env, cwd, input: null, keepOpen: false }) : undefined))
+        .catch((e) => (add(String(e)), over("stopped")));
+    });
+    return release() ? ofTurn().find((i): i is Check => i.id === id && i.kind === "shell") : undefined;
+  };
+
+  // Before the files are looked at, so none of this counts as the agent's work.
+  if (threadById(threadId)!.unready) {
+    const project = useStore.getState().projects.find((p) => p.id === threadById(threadId)!.projectId);
+    const { cwd } = threadById(threadId)!;
+    if (project?.copies?.length) {
+      const missed = await native.copyFiles(project.path, cwd, project.copies).catch(() => project.copies!);
+      if (missed.length) prompt += `\n\n(This is a separate copy of the project. These files couldn't be brought into it: ${missed.join(", ")})`;
+    }
+    if (!runs.has(run)) return;
+    if (project?.setup?.trim()) {
+      const setup = await runOwn(project.setup.trim(), { setup: true });
+      if (!runs.has(run)) return;
+      if (setup?.state === "failed") prompt += `\n\n(This is a separate copy of the project, and the command that gets it ready failed:\n\n$ ${setup.command}\n${brief(setup.output, 2000)})`;
+    }
+    // One that's stopped halfway starts over with the next message.
+    patchThread(threadId, () => ({ unready: undefined }));
+  }
   watch = watchFiles(threadId, asked, threadById(threadId)!.cwd);
   const start = async (prompt: string, done: Run["finish"], role?: TeamRole, attach = true) => {
     const now = run;
-    const images = Object.fromEntries(await Promise.all(files.filter((f) => f.image).map(async (f) => [f.path, await native.readUpload(f.path)])));
+    const images = await readImages(files);
     await watch?.ready;
     if (!runs.has(now)) return;
     entry.heard = Date.now();
@@ -335,18 +411,8 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
   /** The coder was there for the planning, so it only needs telling to begin. */
   const together = planner?.id === coder?.id && coder?.driver !== "text";
 
-  /** Lets go of a process that's done, so the next one of this turn can start. False once the turn is over. */
-  const release = () => {
-    if (!runs.delete(run)) return false;
-    entry.exit = entry.skip = entry.onError = undefined;
-    entry.errors = [];
-    run = uid();
-    runs.set(run, entry);
-    return true;
-  };
   const checks = shrinking ? "" : checksOf(threadById(threadId));
   const note = checks && !text.startsWith("/") ? checksNote(checks) : "";
-  const ofTurn = () => threadById(threadId)!.items.slice(threadById(threadId)!.items.findIndex((i) => i.id === asked) + 1);
   /** What this turn has changed in the files so far. */
   const changedSoFar = async (now: Awaited<ReturnType<typeof look>>) => changedBetween(threadById(threadId)?.items.flatMap((i) => (i.id === asked && i.kind === "user" && i.saves) || []).at(-1), now);
 
@@ -361,30 +427,8 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
     // A round of a goal may have fixed it without changing a file, such as by installing something.
     const before = items.slice(0, items.findIndex((i) => i.id === asked)).findLast((i) => i.kind === "shell" && i.check);
     if (!touched && !(entry.goal && entry.goal.round > 1 && before?.kind === "shell" && before.state === "failed")) return;
-    const began = Date.now();
-    const { id, add, show, said } = showShell(threadId, { command: checks, check: true });
-    await new Promise<void>((resolve) => {
-      const mine = run;
-      const over = (state: Check["state"]) => {
-        if (!entry.skip) return;
-        entry.skip = undefined;
-        clearTimeout(limit);
-        show({ state, seconds: Math.round((Date.now() - began) / 1000) });
-        resolve();
-      };
-      const cut = () => (native.stop(mine), over("stopped"));
-      const limit = window.setTimeout(() => (add("Stopped, because it took longer than 10 minutes."), cut()), CHECK_LIMIT);
-      entry.skip = cut;
-      entry.heard = Date.now();
-      entry.turn = { start: { args: [], input: null, keepOpen: false }, line: add };
-      entry.onError = add;
-      entry.exit = (error) => over(!error ? "done" : mistyped(checks, said()) ? "stopped" : "failed");
-      native.checkCommand(checks)
-        .then(([command, args, env]) => (runs.has(mine) ? native.start({ run: mine, command, args, env, cwd, input: null, keepOpen: false }) : undefined))
-        .catch((e) => (add(String(e)), over("stopped")));
-    });
-    if (!release()) return;
-    const result = ofTurn().find((i): i is Check => i.id === id && i.kind === "shell");
+    const result = await runOwn(checks, { check: true });
+    if (!runs.has(run)) return;
     failing = touched && result?.state === "failed";
     return result;
   };
@@ -533,6 +577,37 @@ export function send(threadId: string, text: string, files: Attachment[] = [], p
   else takeTurn(threadId, { text, display, goal, files }, past);
 }
 
+/** Whether a waiting message can go to the agent right now, instead of after it's done. */
+export function canSendNow(threadId: string, message: Message) {
+  const run = runs.get(runOf(threadId) ?? "");
+  // Commands and goals are turns of their own.
+  if (!run || message.goal || message.display || message.text.startsWith("/")) return false;
+  const thread = threadById(threadId);
+  const driver = useStore.getState().agents.find((a) => a.id === thread?.agentId)?.driver;
+  // The others can't listen while they work, so they're stopped first. That would end a team or a goal.
+  return !!run.turn.say || (driver !== "claude" && !thread?.team && !run.goal && !run.skip);
+}
+
+/** Tells the agent now. Claude reads it before its next step. The others are stopped, and carry on with it in mind. */
+export async function sendNow(threadId: string, message: Message) {
+  if (!canSendNow(threadId, message)) return;
+  const { files = [] } = message;
+  const { turn } = runs.get(runOf(threadId)!)!;
+  const images = turn.say ? await readImages(files).catch(() => ({})) : {};
+  // It may have finished, or been sent already, while the pictures loaded.
+  if (runs.get(runOf(threadId) ?? "")?.turn !== turn || !threadById(threadId)?.queue.includes(message)) return;
+  patchThread(threadId, (t) => ({ queue: t.queue.filter((q) => q !== message) }));
+  if (turn.say) {
+    const item = uid();
+    addItem(threadId, { id: item, kind: "user", text: message.text, steer: true, ...(files.length && { files }) });
+    // If this fails the process is ending, and the message goes back in line.
+    return turn.say(item, message.text, files, images).catch(() => {});
+  }
+  stop(threadId);
+  patchThread(threadId, (t) => ({ queue: [{ ...message, display: message.text, text: `${message.text}\n\n(I stopped you to say this. Take it into account and carry on with what's left.)` }, ...t.queue] }));
+  sendQueued(threadId);
+}
+
 /** Sends the first of the messages that were left waiting. The others follow it. */
 export function sendQueued(threadId: string) {
   const next = threadById(threadId)?.queue[0];
@@ -648,6 +723,7 @@ export async function startThreads(prompt: string, files: Attachment[] = [], ins
     const name = `${slug(title)}-${id.slice(0, 4)}`;
     const place = !project ? { path: await native.chatFolder(name) } : separate ? await native.worktree(project.path, name) : { path: project.path, branch: repo?.branch };
     created.push({
+      ...(separate && (project!.setup?.trim() || project!.copies?.length) && { unready: true }),
       id, group, title, titled: false, folder, projectId: project?.id ?? "", cwd: place.path, branch: "branch" in place ? place.branch : undefined,
       agentId, model: draft.models[agentId] ?? "", effort: draft.efforts[agentId] ?? "", mode: draft.mode, plan: draft.plan, team: !!lead,
       sessions: {}, items: [], status: "idle", unread: false, settled: false, queue: [], updatedAt: Date.now(),

@@ -31,6 +31,7 @@ const answers = {
   files_changed: ({ turn }) => same(rust.snapshots[turn.before], rust.snapshots[turn.after]),
   lines_changed: () => rust.lines ?? null,
   check_command: ({ script }) => ["checks", [script], { CI: "1" }],
+  copy_files: () => rust.missed ?? [],
   undo_apply: () => rust.undone,
   shell_command: ({ script }) => ["shell", [script]],
   keep_version: () => (Object.assign(rust.files, rust.kept.files.length ? { kept: "x" } : {}), rust.kept),
@@ -68,7 +69,7 @@ export function fresh(thread = {}, agents) {
   store.useStore.setState({
     view: { page: "home" },
     agents: agents ?? usual,
-    settings: { ...settings, autoName: false, team: { ...team.DEFAULT_TEAM, fixes: 1 } },
+    settings: { ...settings, autoName: false, notes: false, team: { ...team.DEFAULT_TEAM, fixes: 1 } },
     threads: [{ id: "c", title: "Chat", titled: true, projectId: "p", cwd: "C:/p", agentId: "claude", model: "", mode: "full", plan: false, sessions: {}, items: [], status: "idle", unread: false, settled: false, queue: [], updatedAt: 0, ...thread }],
   });
 }

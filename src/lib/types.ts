@@ -122,6 +122,11 @@ export interface Project {
   instructions?: string;
   /** The command that checks the project, run after an agent changed files. */
   checks?: string;
+  /** What agents found out about it, one to a line. */
+  notes?: string;
+  /** The command that gets a separate copy ready, and the files git leaves out that it needs. */
+  setup?: string;
+  copies?: string[];
 }
 
 export interface Question {
@@ -147,11 +152,11 @@ export interface Save {
 }
 
 export type Item =
-  | { id: string; kind: "user"; text: string; /** What the agent was sent, when that isn't what's shown. */ sent?: string; goal?: Message["goal"]; files?: Attachment[]; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
+  | { id: string; kind: "user"; text: string; /** What the agent was sent, when that isn't what's shown. */ sent?: string; goal?: Message["goal"]; files?: Attachment[]; /** Sent while the agent was working, as part of the same turn. */ steer?: boolean; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
   /** A side question and its answer. Not part of the conversation. */
   | { id: string; kind: "aside"; question: string; answer?: string; state: "running" | "done" | "failed" }
-  | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped"; /** The project's checks, run by the app after an agent changed files. */ check?: boolean; seconds?: number; /** Who was asked to fix what failed. */ sentTo?: string }
-  | { id: string; kind: "text"; text: string; agentId: string; live?: boolean; /** Agents without a session of their own carry on from this, instead of from what came before it. */ summary?: boolean }
+  | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped"; /** The project's checks, run by the app after an agent changed files. */ check?: boolean; /** Gets a separate copy of the project ready. */ setup?: boolean; seconds?: number; /** Who was asked to fix what failed. */ sentTo?: string }
+  | { id: string; kind: "text"; text: string; agentId: string; live?: boolean; /** Agents without a session of their own carry on from this, instead of from what came before it. */ summary?: boolean; /** Kept as notes about the project. */ noted?: string[] }
   | { id: string; kind: "thinking"; text: string; live?: boolean }
   | { id: string; kind: "tool"; label: string; detail: string; output?: string; state: "running" | "done" | "failed" }
   /** A subagent, with what it did. `task` is the short name of its work and `type` the kind of agent it is. */
@@ -220,6 +225,8 @@ export interface Thread {
   /** Kept at the top of the open threads. */
   pinned?: boolean;
   queue: Message[];
+  /** Works in a separate copy that still has to be made ready. */
+  unready?: boolean;
   updatedAt: number;
   startedAt?: number;
 }

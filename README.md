@@ -47,6 +47,10 @@ New versions download in the background and install when you close the app.
 - **Usage.** See how many tokens each chat used and how close your accounts are to their limits.
 - **Runs in the tray.** Turn on "Keep running when closed" in Settings, and agents carry on after you close the window, without using your graphics card.
 - **Free checks.** Give a project its test command in Settings, and Foresail runs it whenever an agent has changed files. A pass costs no tokens, and a failure sends the agent only the errors to fix. `/goal` keeps going until they pass.
+- **Project notes.** Agents write down what they find out about a project, and every new chat there starts with it instead of working it out again. You can read and change them in Settings.
+- **Copies ready to run.** Choose a setup command and the files a separate copy of your project needs, like `.env`, and Foresail gets it ready before the agent starts.
+- **Send now.** Correct an agent while it works, instead of waiting until it's done.
+- **Point at files.** Type `@` and part of a name to show an agent which file you mean.
 - **Shorter chats.** Long chats use more tokens for every message. Foresail offers to shrink one to a summary the agent carries on from, and you can still read all of it.
 
 ### Work your way

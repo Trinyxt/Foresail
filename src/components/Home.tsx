@@ -95,6 +95,7 @@ export function Home() {
         <Composer id="new"
           large
           placeholder={project ? `Describe a task for ${project.name}` : "Describe a task"}
+          folder={project?.path ?? ""}
           commands={() => commandsFor(speaker, project?.path ?? "", launch)}
           onCommands={() => refreshCommands(speaker, project?.path ?? "")}
           onSend={(text: string, files: Attachment[]) => launch(() => startThreads(text, files))}

@@ -1,5 +1,12 @@
 # What's new
 
+## 0.12.0 (2026-12-26)
+
+- Project notes: agents write down what they find out about a project, and every new chat there starts with it, so they don't spend tokens working it out again. Read, change or turn them off in Settings, under Notes
+- Separate copies that are ready to run: in Settings, under Copies, choose a command to run first, like `npm ci`, and the files git leaves out that a copy needs, like `.env`
+- Send now: a message that's waiting can go to the agent while it works. Claude reads it before its next step, and Codex and others are stopped and carry on with it in mind
+- Type `@` to point an agent at a file, so it doesn't have to look for it
+
 ## 0.11.1 (2026-12-26)
 
 - Foresail can keep running in the tray when you close it: turn on "Keep running when closed" in Settings. Agents carry on, and nothing is drawn, so it doesn't use your graphics card

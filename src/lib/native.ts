@@ -98,6 +98,13 @@ const real = {
   checkCommand: (script: string) => invoke<[string, string[], Record<string, string>]>("check_command", { script }),
   /** The checks a project most likely has. */
   suggestChecks: (path: string) => invoke<string | null>("check_suggest", { path }),
+  /** The files in a folder, as paths from there. */
+  listFiles: (cwd: string) => invoke<string[]>("list_files", { cwd }),
+  /** Small files git leaves out, which a separate copy of the project would be missing. */
+  suggestCopies: (path: string) => invoke<string[]>("copy_suggest", { path }),
+  /** Says which ones couldn't be brought along. */
+  copyFiles: (project: string, copy: string, files: string[]) => invoke<string[]>("copy_files", { project, copy, files }),
+  suggestSetup: (path: string) => invoke<string | null>("setup_suggest", { path }),
   tidySnapshots: (turns: Save[]) => invoke<void>("snapshots_tidy", { turns }),
   undoPlan: (turns: Save[]) => invoke<Undo[]>("undo_plan", { turns }),
   undoApply: (turns: Save[], picks: Pick<Undo, "root" | "path" | "now">[]) => invoke<{ turns: Save[]; done: string[]; failed: string[] }>("undo_apply", { turns, picks }),

@@ -4,10 +4,11 @@ import { version } from "../../package.json";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RELEASES } from "../lib/changelog";
 import { allTools, checkTools, loadExtras, toolOn } from "../lib/claude";
+import { NOTES_ROOM } from "../lib/notes";
 import { findAgents } from "../lib/models";
 import { native, openLink } from "../lib/native";
-import { go, setChecks, setInstructions, setSettings, useStore, type Theme, usePick } from "../lib/store";
-import type { Tool } from "../lib/types";
+import { go, patchProject, setInstructions, setSettings, useStore, type Theme, usePick } from "../lib/store";
+import type { Project, Tool } from "../lib/types";
 import { checkForUpdates, relaunch } from "../lib/updates";
 import { ImportPage } from "./ImportPage";
 import { RemotePage } from "./RemotePage";
@@ -26,6 +27,7 @@ const SHORTCUTS: [string, string[]][] = [
   ["Show or hide the terminal", ["Ctrl", "J"]],
   ["Stop the agent, from the message box", ["Esc"]],
   ["Commands", ["/"]],
+  ["Point at a file", ["@"]],
   ["Run a terminal command", ["!"]],
   ["Rename the focused chat", ["F2"]],
   ["Delete the focused chat", ["Delete"]],
@@ -38,7 +40,7 @@ export function Settings() {
   return open ? <Panel /> : null;
 }
 
-const PAGES = ["General", "Instructions", "Team", "Checks", "Tools", "Skills", "Remote", "Import", "Shortcuts", "What's new"] as const;
+const PAGES = ["General", "Instructions", "Team", "Checks", "Notes", "Copies", "Tools", "Skills", "Remote", "Import", "Shortcuts", "What's new"] as const;
 /** Opens settings on one page. */
 export const openSettings = (page: (typeof PAGES)[number]) => ((lastPage = page), useStore.setState({ settingsOpen: true, palette: false }));
 
@@ -81,6 +83,8 @@ function Panel() {
             {page === "Instructions" && <Instructions />}
             {page === "Team" && <TeamPage />}
             {page === "Checks" && <ChecksPage />}
+            {page === "Notes" && <NotesPage />}
+            {page === "Copies" && <CopiesPage />}
             {page === "Tools" && <Tools />}
             {page === "Skills" && <Skills />}
             {page === "Remote" && <RemotePage />}
@@ -223,13 +227,114 @@ function TeamPage() {
   );
 }
 
-/** The command that checks each project, which the app runs itself when an agent has changed files. */
-function ChecksPage() {
-  const { settings, projects, draft } = usePick("settings", "projects", "draft");
+/** Which project a page is about. The one in use comes first, since that's the likely one. */
+function useProject(about: (p: Project) => string) {
+  const { projects, draft } = usePick("projects", "draft");
   const sorted = [...projects].sort((a, b) => Number(b.id === draft.projectId) - Number(a.id === draft.projectId));
   const [picked, setPicked] = useState(sorted[0]?.id ?? "");
-  const [likely, setLikely] = useState("");
   const project = projects.find((p) => p.id === picked);
+  return [
+    project,
+    <div className="mb-3 flex items-center gap-3 text-sm">
+      <span>Project</span>
+      <Select className="w-60" label="Project" value={picked} choices={sorted.map((p) => ({ value: p.id, name: p.name + about(p) }))} onPick={setPicked} />
+    </div>,
+  ] as const;
+}
+
+/** What agents found out about each project. */
+function NotesPage() {
+  const on = useStore((s) => s.settings.notes);
+  const [project, picker] = useProject((p) => (p.notes?.trim() ? " (has notes)" : ""));
+  return (
+    <>
+      <p className="mb-4 text-sm text-soft">Agents write down what they find out about a project, and every new chat there starts with it. So they don't spend tokens working it out again.</p>
+      {project ? (
+        <>
+          {picker}
+          <textarea
+            key={project.id}
+            aria-label={`Notes about ${project.name}`}
+            aria-describedby="notes-hint"
+            maxLength={NOTES_ROOM}
+            placeholder={"The tests need the database running first.\nPrices are worked out in src/lib/price.ts."}
+            value={project.notes ?? ""}
+            onChange={(e) => patchProject(project.id, { notes: e.target.value })}
+            className="min-h-40 w-full flex-1 resize-none rounded-lg bg-ground p-3 text-sm leading-relaxed ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink/50"
+          />
+          <p id="notes-hint" className="mt-2 mb-4 text-[13px] leading-snug text-soft">{(project.notes?.length ?? 0) > NOTES_ROOM - 200 ? "This is nearly full, so agents may not be able to add more. Remove what's no longer true." : "One note to a line. Change or remove any of them, and add your own."}</p>
+        </>
+      ) : <p className="mb-4 text-sm">Start a chat in a folder first, then its notes show up here.</p>}
+      <div className="border-t border-line pt-2">
+        <Row name="Use notes" hint="In every project. When this is off, agents don't read or add any.">
+          <Switch label="Use notes" on={on} onChange={(notes) => setSettings({ notes })} />
+        </Row>
+      </div>
+    </>
+  );
+}
+
+/** What a separate copy of each project needs before an agent can work in it. */
+function CopiesPage() {
+  const [project, picker] = useProject((p) => (p.setup?.trim() || p.copies?.length ? " (set up)" : ""));
+  const [likely, setLikely] = useState("");
+  const [files, setFiles] = useState<string[]>([]);
+  useEffect(() => {
+    let here = true;
+    setLikely("");
+    setFiles([]);
+    if (project) {
+      native.suggestSetup(project.path).then((command) => here && setLikely(command ?? "")).catch(() => {});
+      native.suggestCopies(project.path).then((all) => here && setFiles(all)).catch(() => {});
+    }
+    return () => void (here = false);
+  }, [project?.path]);
+  const about = <p className="mb-4 text-sm text-soft">When agents work in a separate copy of a project, that copy starts without the things git leaves out, like installed packages and .env files. Choose what it needs, and Foresail gets it ready before the agent starts.</p>;
+  if (!project) return <>{about}<p className="text-sm">Start a chat in a folder first, then set up its copies here.</p></>;
+  const { setup = "", copies = [] } = project;
+  const all = [...new Set([...copies, ...files])];
+  return (
+    <>
+      {about}
+      {picker}
+      <h4 className="mt-2 mb-2 text-sm font-semibold">Command to run first</h4>
+      <textarea
+        key={project.id}
+        aria-label={`Command that gets a copy of ${project.name} ready`}
+        aria-describedby="setup-hint"
+        maxLength={2000}
+        rows={2}
+        spellCheck={false}
+        placeholder={likely || "npm ci"}
+        value={setup}
+        onChange={(e) => patchProject(project.id, { setup: e.target.value })}
+        className="w-full shrink-0 resize-none rounded-lg bg-ground p-3 font-mono text-[13px] leading-relaxed ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink/50"
+      />
+      <div className="mt-2 mb-4 flex min-h-9 items-center gap-3">
+        <p id="setup-hint" className="flex-1 text-[13px] leading-snug text-soft">{setup.trim() ? "Runs once in each new copy, on this computer, without asking." : "Nothing runs until you add a command."}</p>
+        {likely && !setup.trim() && <Button onClick={() => patchProject(project.id, { setup: likely })}>Use {likely}</Button>}
+      </div>
+      <h4 className="mb-1 text-sm font-semibold">Files to bring along</h4>
+      <p className="mb-2 text-[13px] leading-snug text-soft">{all.length ? "Agents working in a copy can read these, including any keys in them." : "This project has no small files that git leaves out."}</p>
+      <ul>
+        {all.map((f) => (
+          <li key={f}>
+            <label className="flex min-h-9 items-center gap-3 rounded-lg px-2 text-sm hover:bg-ink/5">
+              <input type="checkbox" checked={copies.includes(f)} onChange={(e) => patchProject(project.id, { copies: e.target.checked ? [...copies, f] : copies.filter((c) => c !== f) })} className="size-4 shrink-0 accent-ink" />
+              <span className="min-w-0 truncate font-mono text-[13px]" title={f}>{f}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** The command that checks each project, which the app runs itself when an agent has changed files. */
+function ChecksPage() {
+  const settings = useStore((s) => s.settings);
+  const [project, picker] = useProject((p) => (p.checks?.trim() ? " (has checks)" : ""));
+  const [likely, setLikely] = useState("");
   useEffect(() => {
     let here = true;
     setLikely("");
@@ -242,10 +347,7 @@ function ChecksPage() {
   return (
     <>
       {about}
-      <div className="mb-3 flex items-center gap-3 text-sm">
-        <span>Project</span>
-        <Select className="w-60" label="Project" value={project.id} choices={sorted.map((p) => ({ value: p.id, name: `${p.name}${p.checks?.trim() ? " (has checks)" : ""}` }))} onPick={setPicked} />
-      </div>
+      {picker}
       <textarea
         key={project.id}
         aria-label={`Command that checks ${project.name}`}
@@ -255,12 +357,12 @@ function ChecksPage() {
         spellCheck={false}
         placeholder={likely || "npm test"}
         value={command}
-        onChange={(e) => setChecks(project.id, e.target.value)}
+        onChange={(e) => patchProject(project.id, { checks: e.target.value })}
         className="w-full shrink-0 resize-none rounded-lg bg-ground p-3 font-mono text-[13px] leading-relaxed ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink/50"
       />
       <div className="mt-2 mb-4 flex min-h-9 items-center gap-3">
         <p id="checks-hint" className="flex-1 text-[13px] leading-snug text-soft">{command.trim() ? "Runs on this computer without asking, in the chat's folder. Put each command on its own line." : "Off for this project until you add a command."}</p>
-        {likely && !command.trim() && <Button onClick={() => setChecks(project.id, likely)}>Use {likely}</Button>}
+        {likely && !command.trim() && <Button onClick={() => patchProject(project.id, { checks: likely })}>Use {likely}</Button>}
       </div>
       <div className="border-t border-line pt-2">
         <Row name="If they fail" hint="In every project. A goal keeps going until they pass.">

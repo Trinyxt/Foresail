@@ -1,4 +1,5 @@
 /** A project's own checks: Foresail runs them when an agent has changed files, so only failures cost tokens. */
+import { lastAsk } from "./helpers";
 import { useStore } from "./store";
 import type { Item, Thread } from "./types";
 
@@ -9,7 +10,7 @@ export const checksOf = (thread: Thread | undefined) => useStore.getState().proj
 const oneLine = (command: string) => command.split("\n").map((l) => l.trim()).filter(Boolean).join(" && ");
 
 /** The last run of the checks since your last message. */
-export const lastCheck = (items: Item[]) => items.slice(items.findLastIndex((i) => i.kind === "user") + 1).findLast((i): i is Check => i.kind === "shell" && !!i.check);
+export const lastCheck = (items: Item[]) => items.slice(lastAsk(items) + 1).findLast((i): i is Check => i.kind === "shell" && !!i.check);
 
 const BAD = /error|fail|✖|✗|✕|×|not ok|panicked|exception|traceback|assert|expected|received|actual|undefined|cannot|warning: unused/i;
 /** Lines that name an error only to say there were none, or that passed. */
