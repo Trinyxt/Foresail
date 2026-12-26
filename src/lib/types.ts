@@ -70,6 +70,8 @@ export interface Attachment {
 
 export interface Message {
   text: string;
+  /** Shorter text shown in the chat bubble when `text` carries extra instructions for the agent. */
+  display?: string;
   files?: Attachment[];
 }
 
@@ -179,6 +181,8 @@ export interface Thread {
   plan: boolean;
   /** Three models share each task: one plans, one codes, one checks. */
   team?: boolean;
+  /** Active /goal persistence loop: keeps re-prompting until the agent emits $stopgoal. */
+  goal?: { task: string; rounds: number; maxRounds: number };
   /** Each agent's own session id, so it can pick the conversation back up. */
   sessions: Record<string, string>;
   at?: Memory["at"];

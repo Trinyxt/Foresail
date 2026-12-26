@@ -24,6 +24,8 @@ export interface Settings {
   autoName: boolean;
   /** Minutes without a sign of life before an agent is stopped. 0 means never. */
   quietLimit: number;
+  /** Maximum /goal rounds (0 means unlimited). */
+  goalMaxRounds: number;
   /** Use the signed-in Claude account, whatever server Claude Code itself is set to. */
   ownAccount: boolean;
   /** How Claude should act, in every chat. */
@@ -122,7 +124,7 @@ export const useStore = create<State>(() => ({
   commands: {},
   limits: {},
   keys: {},
-  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, quietLimit: 30, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, quietLimit: 30, goalMaxRounds: 20, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], skills: [] },

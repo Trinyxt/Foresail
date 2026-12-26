@@ -207,16 +207,16 @@ export function stopShell(threadId: string, id: string) {
 }
 
 /** `past` holds the snapshots of the messages this one replaces. */
-async function takeTurn(threadId: string, { text, files = [] }: Message, past: Save[] = []) {
+async function takeTurn(threadId: string, { text, display, files = [] }: Message, past: Save[] = []) {
   const { agents, settings } = useStore.getState();
   const agent = agents.find((a) => a.id === threadById(threadId)?.agentId);
   const inTeam = !!threadById(threadId)?.team && !!agent && canTeam(agent) && !text.startsWith("/");
   const notes = text.startsWith("/") ? "" : teamNotes(threadById(threadId)!.items, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id) + shellNotes(threadById(threadId)!);
   const prompt = notes + text;
-  if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [text, ...files.map((f) => f.name)].join("\n"));
+  if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [display ?? text, ...files.map((f) => f.name)].join("\n"));
   const { sessions, at } = threadById(threadId)!;
   const asked = uid();
-  addItem(threadId, { id: asked, kind: "user", text, ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
+  addItem(threadId, { id: asked, kind: "user", text: display ?? text, ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
   const startedAt = Date.now();
   patchThread(threadId, () => ({ status: "working", startedAt, updatedAt: startedAt, settled: false }));
 
@@ -241,6 +241,36 @@ async function takeTurn(threadId: string, { text, files = [] }: Message, past: S
     }));
     watch?.done(stopped);
     refreshUsage();
+    const current = threadById(threadId);
+    if (current?.goal) {
+      if (failed || stopped) {
+        patchThread(threadId, () => ({ goal: undefined }));
+      } else {
+        const lastText = current.items.findLast((i) => i.kind === "text");
+        const said = lastText?.kind === "text" ? lastText.text : "";
+        const marker = /\$stopgoal\b|<!--\s*GOAL_(?:COMPLETE|CANCELLED)\s*-->/gi;
+        const done = marker.test(said);
+        if (lastText && done) {
+          patchItem(threadId, (i) => i.id === lastText.id, (i) => ({ ...i, text: (i as { text: string }).text.replace(marker, "").trimEnd() }) as Item);
+        }
+        if (done) {
+          patchThread(threadId, () => ({ goal: undefined }));
+          addItem(threadId, { id: uid(), kind: "text", text: `Goal loop finished after ${current.goal.rounds} ${current.goal.rounds === 1 ? "round" : "rounds"}.`, agentId: current.agentId });
+        } else if (current.goal.maxRounds === 0 || current.goal.rounds < current.goal.maxRounds) {
+          const nextRound = current.goal.rounds + 1;
+          const label = current.goal.maxRounds === 0 ? `${nextRound}/∞` : `${nextRound}/${current.goal.maxRounds}`;
+          patchThread(threadId, (t) => ({ goal: t.goal ? { ...t.goal, rounds: nextRound } : undefined }));
+          takeTurn(threadId, {
+            text: `Goal mode (round ${label}): You did not emit \`$stopgoal\` yet, so the goal is NOT complete.\n\nOriginal goal: ${current.goal.task}\n\nKeep working: audit your progress, run tests/checks, fix any remaining issues, and only emit \`$stopgoal\` on its own line once the goal is completely finished and verified.`,
+            display: `Goal round ${label} — continuing…`,
+          });
+          return;
+        } else {
+          patchThread(threadId, () => ({ goal: undefined }));
+          addItem(threadId, { id: uid(), kind: "text", text: `Goal loop stopped after reaching the maximum of ${current.goal.maxRounds} rounds.`, agentId: current.agentId });
+        }
+      }
+    }
     const next = threadById(threadId)?.queue[0];
     if (next && !failed && !stopped) {
       patchThread(threadId, (t) => ({ queue: t.queue.slice(1) }));
@@ -370,11 +400,11 @@ export function decidePlan(threadId: string, go: boolean) {
 export const shellOf = (text: string) => (text.startsWith("!") ? text.slice(1).trim() : "");
 
 /** Sends now, or right after the current turn when the agent is busy. */
-export function send(threadId: string, text: string, files: Attachment[] = [], past?: Save[]) {
+export function send(threadId: string, text: string, files: Attachment[] = [], past?: Save[], display?: string) {
   const command = shellOf(text);
   if (command) runShell(threadId, command);
-  else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, files }] }));
-  else takeTurn(threadId, { text, files }, past);
+  else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, display, files }] }));
+  else takeTurn(threadId, { text, display, files }, past);
 }
 
 /** Sends the first of the messages that were left waiting. The others follow it. */
@@ -468,7 +498,7 @@ export function deleteThreads(ids: string[]) {
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "thread";
 
 /** Starts the task as one thread per chosen agent. Two or more agents each get their own copy of the project. `instead` is for tasks from somewhere else, which leave the window as it is. */
-export async function startThreads(prompt: string, files: Attachment[] = [], instead?: Partial<Draft>) {
+export async function startThreads(prompt: string, files: Attachment[] = [], instead?: Partial<Draft>, display?: string) {
   const { projects, agents, settings, draft: usual } = useStore.getState();
   const draft = { ...usual, ...instead };
   const project = projects.find((p) => p.id === draft.projectId);
@@ -497,6 +527,6 @@ export async function startThreads(prompt: string, files: Attachment[] = [], ins
   }
   useStore.setState((s) => ({ threads: [...created, ...s.threads] }));
   if (!instead) go({ page: "thread", id: created[0].id });
-  created.forEach((t) => send(t.id, prompt, files));
+  created.forEach((t) => send(t.id, prompt, files, undefined, display));
   return created.map((t) => t.id);
 }

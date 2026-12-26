@@ -119,7 +119,17 @@ function General() {
       </Group>
       <Group title="Agents">
         <Row name="Stop stuck agents" hint="After this long without printing anything. Gemini and others that only print once they're done need a longer limit.">
-          <Choice label="Stop stuck agents" value={settings.quietLimit} options={[[10, "10 min"], [30, "30 min"], [120, "2 hours"], [0, "Never"]]} onPick={(quietLimit) => setSettings({ quietLimit })} />
+          <Choice label="Stop stuck agents" value={settings.quietLimit} options={[[10, 10 + " min"], [30, "30 min"], [120, "2 hours"], [0, "Never"]]} onPick={(quietLimit) => setSettings({ quietLimit })} />
+        </Row>
+        <Row name="/goal max loops" hint="How many rounds /goal can run automatically (0 for unlimited).">
+          <input
+            type="number"
+            min={0}
+            aria-label="/goal max loops"
+            value={settings.goalMaxRounds ?? 20}
+            onChange={(e) => setSettings({ goalMaxRounds: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+            className="w-20 rounded-lg border border-line bg-well px-2.5 py-1.5 text-right text-sm text-ink outline-none focus:border-ink/40"
+          />
         </Row>
         <Row name="Always use my Claude account" hint="Ignores any other server or key saved in Claude Code's settings">
           <Switch label="Always use my Claude account" on={settings.ownAccount} onChange={(ownAccount) => (setSettings({ ownAccount }), findAgents())} />
