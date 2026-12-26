@@ -2,6 +2,7 @@ import { CaretDown, Plus } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { commandsFor, refreshCommands } from "../lib/commands";
+import { greeting } from "../lib/greeting";
 import { startThreads } from "../lib/runner";
 import { modelsOf, problemWith } from "../lib/catalog";
 import { ROLES, roleAgent } from "../lib/team";
@@ -43,6 +44,7 @@ function Fan({ width, columns, picked }: { width: number; columns: number; picke
 
 export function Home() {
   const { agents, found, draft, projects, catalogs, settings, keys } = usePick("agents", "found", "draft", "projects", "catalogs", "settings", "keys");
+  const [title] = useState(greeting);
   const [error, setError] = useState("");
   const [width, setWidth] = useState(0);
   const column = useRef<HTMLDivElement>(null);
@@ -85,8 +87,8 @@ export function Home() {
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto px-8">
       <div ref={column} className="m-auto w-full max-w-[720px] pt-4 pb-16">
-        <h1 aria-label="What needs doing?" className="mb-9 text-center text-[clamp(2.4rem,5.4vw,3.75rem)] leading-none font-light tracking-[-0.045em]">
-          <BlurText text="What needs doing?" className="justify-center" delay={70} distance={14} blur={8} stepDuration={0.28} />
+        <h1 aria-label={title} className="mb-9 text-center text-[clamp(2.4rem,5.4vw,3.75rem)] leading-none font-light tracking-[-0.045em]">
+          <BlurText text={title} className="justify-center" delay={70} distance={14} blur={8} stepDuration={0.28} />
         </h1>
         <Composer id="new"
           large

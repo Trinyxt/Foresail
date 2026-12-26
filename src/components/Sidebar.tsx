@@ -84,22 +84,28 @@ function Dots({ label, open, onOpen }: { label: string; open: boolean; onOpen: (
   );
 }
 
+/** How far down its row every wire starts, out of sight. */
+const DEEP = 4000;
+const laneX = (lane: number, gap: number) => 10.5 + lane * gap;
+/** Has every glint keep the same time, so one can carry on from one path to the next. */
+const inStep = (path: SVGPathElement | null) => path?.getAnimations().forEach((a) => (a.startTime = 0));
+
 /**
  * The branch off an agent's cable that plugs in here. It's part of the row, so it goes wherever the row goes.
  * Only the chats on screen and the ones at work are lit. That's what makes one easy to follow.
  */
 const Wire = memo(function Wire({ lane, gap, color, lit, busy, inset, under }: { lane: number; gap: number; color: string; lit: boolean; busy: boolean; inset?: boolean; under?: boolean }) {
   // The half keeps the edges sharp where branches share a cable.
-  const x = 10.5 + lane * gap;
+  const x = laneX(lane, gap);
   const end = edge(inset) - 4;
   const r = Math.min(TURN, end - x - 2);
   const at = 17;
   // A folder is plugged in from below.
-  const d = under ? `M${x} 4000 V${at}` : `M${x} 4000 V${at + r} Q${x} ${at} ${x + r} ${at} H${end}`;
+  const d = under ? `M${x} ${DEEP} V${at}` : `M${x} ${DEEP} V${at + r} Q${x} ${at} ${x + r} ${at} H${end}`;
   return (
     <svg aria-hidden className="pointer-events-none absolute top-0 left-0 overflow-visible" width={1} height={1}>
       <motion.path initial={false} animate={{ d }} transition={SLIDE} className="wire" stroke={lit ? color : `color-mix(in srgb, ${color} 38%, var(--ground))`} />
-      {busy && <motion.path initial={false} animate={{ d }} transition={SLIDE} className="pulse" />}
+      {busy && <motion.path ref={inStep} initial={false} animate={{ d }} transition={SLIDE} className="pulse" />}
       {!under && <rect x={end - 4} y={at - 5} width={8} height={10} rx={2.5} fill={lit ? "var(--ink)" : "var(--line)"} />}
     </svg>
   );
@@ -177,6 +183,11 @@ export function Sidebar() {
   const gap = Math.min(6, 20 / Math.max(lanes - 1, 1));
   const colorOf = (t: Head) => agents.find((a) => a.id === t.agentId)?.color ?? "var(--line)";
   const lit = (e: Entry) => (e.kind === "thread" ? [e.thread] : e.kind === "folder" && e.folder.closed ? e.threads : []).some((t) => shown.includes(t.id) || t.status === "working");
+  const cables = Array.from({ length: lanes }, (_, lane): Cable => {
+    const on = entries.filter((e) => (e.kind === "thread" || e.kind === "folder") && e.lane === lane);
+    const chats = (e: Entry) => (e.kind === "thread" ? [e.thread] : e.kind === "folder" ? e.threads : []);
+    return { color: colorOf(chats(on[0])[0]), lit: on.some(lit), busy: on.filter((e) => chats(e).some((t) => t.status === "working")).map((e) => e.y) };
+  });
   const order = entries.map((e) => `${e.key} ${e.y}`).join();
   useLayoutEffect(() => useStore.setState({ sidebarOrder: order }), [order]);
 
@@ -254,7 +265,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      <Footer lanes={lanes} gap={gap} />
+      <Footer cables={cables} gap={gap} />
       <UpdateReady />
       <UsageMeters />
     </nav>
@@ -277,12 +288,43 @@ function UpdateReady() {
   );
 }
 
-function Footer({ lanes, gap }: { lanes: number; gap: number }) {
+interface Cable { color: string; lit: boolean; /** Where in the list its working chats are. */ busy: number[] }
+
+/** The cables come in from the left edge of the window, then turn up into the list. */
+function Bend({ cables, gap }: { cables: Cable[]; gap: number }) {
+  const busy = cables.some((c) => c.busy.length);
+  const [bottom, setBottom] = useState(0);
+  useEffect(() => {
+    const list = document.querySelector("[data-threads]");
+    if (!busy || !list) return;
+    const measure = () => setBottom(list.scrollTop + list.clientHeight);
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(list);
+    list.addEventListener("scroll", measure, { passive: true });
+    return () => (sizes.disconnect(), list.removeEventListener("scroll", measure));
+  }, [busy]);
+  const drop = 4;
+  const path = (lane: number, lead = 2) => {
+    const x = laneX(lane, gap);
+    return `M${-lead} ${drop + x} H0 A${x} ${x} 0 0 0 ${x} ${drop} V0`;
+  };
+  return (
+    <svg aria-hidden className="pointer-events-none absolute top-0 left-0 overflow-visible" width={1} height={1}>
+      {cables.map((c, i) => <path key={i} d={path(i)} className="wire" stroke={c.lit ? c.color : `color-mix(in srgb, ${c.color} 38%, var(--ground))`} />)}
+      {/* Each starts as far out as it takes for its glints to reach the list right where the ones there appear. */}
+      {cables.flatMap((c, i) => c.busy.map((y) => {
+        const apart = DEEP + y - bottom - drop - (laneX(i, gap) * Math.PI) / 2;
+        return <path key={`${i} ${y}`} ref={inStep} d={path(i, 140 + (((apart % 140) + 140) % 140))} className="pulse" />;
+      }))}
+    </svg>
+  );
+}
+
+function Footer({ cables, gap }: { cables: Cable[]; gap: number }) {
   const { view, dark } = usePick("view", "dark");
   return (
-    <div className="relative flex h-14 shrink-0 items-center gap-1 pr-2" style={{ paddingLeft: lanes ? edge() : 8 }}>
-      {/* The sleeve that holds the cables together. */}
-      {lanes > 0 && <div className="absolute top-0 left-1 h-7 rounded-md bg-ink transition-[width] duration-300" style={{ width: gap * (lanes - 1) + 13 }} />}
+    <div className="relative flex h-14 shrink-0 items-center gap-1 pr-2" style={{ paddingLeft: cables.length ? edge() : 8 }}>
+      <Bend cables={cables} gap={gap} />
       <button
         type="button"
         onClick={() => go({ page: "agents" })}
