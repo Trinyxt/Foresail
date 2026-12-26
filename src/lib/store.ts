@@ -88,8 +88,10 @@ export interface State {
   /** The thread or folder menu that's open, and where. */
   menu: { id: string; x: number; y: number; place: "row" | "title" | "folder" } | null;
   renaming: { id: string; place: "row" | "title" } | null;
-  /** The thread waiting for a yes before it's deleted. */
-  deleting: string | null;
+  /** The threads waiting for a yes before they're deleted. */
+  deleting: string[] | null;
+  /** The chats chosen in the sidebar, while choosing. */
+  selecting: string[] | null;
   /** The message, or earlier undo, whose changes are about to be undone. */
   undoing: { threadId: string; itemId: string } | null;
   /** The chat whose version may be kept, next to the others. */
@@ -134,6 +136,7 @@ export const useStore = create<State>(() => ({
   menu: null,
   renaming: null,
   deleting: null,
+  selecting: null,
   undoing: null,
   comparing: null,
   jump: null,

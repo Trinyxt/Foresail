@@ -1,5 +1,9 @@
 # What's new
 
+## 0.8.0 (2026-12-26)
+
+- Delete or archive lots of chats at once: press Select chats at the top of the sidebar, or Ctrl+click and Shift+click them
+
 ## 0.7.1 (2026-12-26)
 
 - Gemini (agy) can plan, code or check in a team

@@ -1,17 +1,18 @@
-import { Archive, ArrowClockwise, CaretRight, DotsThree, Folder, FolderOpen, FolderPlus, GearSix, MagnifyingGlass, Moon, NotePencil, Plugs, SidebarSimple, Sun } from "@phosphor-icons/react";
+import { Archive, ArrowClockwise, CaretRight, Check, CheckSquare, DotsThree, Folder, FolderOpen, FolderPlus, GearSix, MagnifyingGlass, Minus, Moon, NotePencil, Plugs, SidebarSimple, Sun, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { createPortal } from "react-dom";
 import logo from "../assets/logo.svg";
 import { layoutSidebar, newFolder, patchFolder, ROW, startDrag, type Entry } from "../lib/folders";
-import { go, panesOf, useStore, usePick, useHeads } from "../lib/store";
+import { clickChat, startSelecting, stopSelecting, toggleAll } from "../lib/select";
+import { go, panesOf, patchThread, useStore, usePick, useHeads } from "../lib/store";
 import type { Head } from "../lib/types";
 import { relaunch } from "../lib/updates";
 import { SLIDE } from "./LeadWire";
 import { openSettings } from "./Settings";
 import { FolderNameInput, RenameInput } from "./ThreadMenu";
 import { UsageMeters } from "./Usage";
-import { ago, IconButton, WorkingText } from "./ui";
+import { ago, Button, IconButton, WorkingText } from "./ui";
 
 /** Where wires plug in. Chats in a folder sit a step further in, and their wires reach that much further. */
 const PLUG = 38;
@@ -29,15 +30,38 @@ export function Status({ thread }: { thread: Head }) {
   return <span className="text-soft">{ago(thread.updatedAt)}</span>;
 }
 
+/** Every chat that shows in the sidebar, from the top. */
+const rowsInOrder = () => [...document.querySelectorAll<HTMLElement>("[data-threads] [data-row]")].map((r) => r.dataset.row!);
+
+function Tick({ on }: { on: boolean | "some" }) {
+  return (
+    <span aria-hidden className={`grid size-[18px] shrink-0 place-items-center rounded-[5px] ring-inset ${on ? "bg-ink text-ground" : "ring-[1.5px] ring-soft/70"}`}>
+      {on === "some" ? <Minus size={12} weight="bold" /> : on && <Check size={12} weight="bold" />}
+    </span>
+  );
+}
+
+/** Chooses everything in a folder, or in the archive. */
+function TickAll({ label, ids, className }: { label: string; ids: string[]; className: string }) {
+  const count = useStore((s) => ids.filter((id) => s.selecting?.includes(id)).length);
+  return (
+    <button type="button" role="checkbox" aria-label={label} aria-checked={!count ? false : count === ids.length ? true : "mixed"} onClick={() => toggleAll(ids)} className={`absolute grid size-[34px] place-items-center rounded-lg hover:bg-ink/10 ${className}`}>
+      <Tick on={!count ? false : count === ids.length ? true : "some"} />
+    </button>
+  );
+}
+
 /** What the pointer rests on says the rest: which agent, and where. `tick` only makes it draw again, so how long ago stays right. */
 const Row = memo(function Row({ thread, agent, project, selected, inset }: { thread: Head; agent?: string; project?: string; selected: boolean; inset?: boolean; tick: number }) {
   const renaming = useStore((s) => s.renaming?.id === thread.id && s.renaming.place === "row");
   const menu = useStore((s) => s.menu?.id === thread.id && s.menu.place === "row");
   const openMenu = (x: number, y: number) => useStore.setState({ menu: { id: thread.id, x, y, place: "row" } });
+  const choosing = useStore((s) => !!s.selecting);
+  const chosen = useStore((s) => !!s.selecting?.includes(thread.id));
   const loud = selected || thread.unread || thread.status === "waiting";
   return (
     <div style={{ height: ROW, paddingLeft: thread.settled ? 8 : edge(inset) }} className="pr-2">
-      <div data-row={thread.id} data-menu={menu || undefined} onContextMenu={(e) => (e.preventDefault(), openMenu(e.clientX, e.clientY))} onPointerDown={(e) => !thread.settled && !renaming && startDrag(e, "thread", thread.id, thread.title)} className="group relative h-[34px]">
+      <div data-row={thread.id} data-menu={menu || undefined} onContextMenu={(e) => (e.preventDefault(), openMenu(e.clientX, e.clientY))} onPointerDown={(e) => !thread.settled && !renaming && !choosing && startDrag(e, "thread", thread.id, thread.title)} className="group relative h-[34px]">
         {renaming ? (
           <RenameInput thread={thread} className="h-[34px] w-full text-sm font-medium" />
         ) : (
@@ -45,20 +69,23 @@ const Row = memo(function Row({ thread, agent, project, selected, inset }: { thr
             <button
               type="button"
               title={[thread.title, [agent, project].filter(Boolean).join(" in ")].filter(Boolean).join("\n")}
-              aria-current={selected || undefined}
-              onClick={() => go({ page: "thread", id: thread.id })}
+              {...(choosing && { role: "checkbox", "aria-checked": chosen })}
+              aria-current={(!choosing && selected) || undefined}
+              onClick={(e) => clickChat(thread.id, e, rowsInOrder)}
               onKeyDown={(e) => {
-                if (e.key === "Delete") useStore.setState({ deleting: thread.id });
+                if (choosing) return;
+                if (e.key === "Delete") useStore.setState({ deleting: [thread.id] });
                 else if (e.key === "F2") useStore.setState({ renaming: { id: thread.id, place: "row" } });
               }}
-              className="flex h-full w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors group-hover:bg-ink/6 group-data-menu:bg-ink/6 aria-[current]:bg-raised"
+              className="flex h-full w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors group-hover:bg-ink/6 group-data-menu:bg-ink/6 aria-checked:bg-ink/8 aria-[current]:bg-raised"
             >
               <span className={`min-w-0 flex-1 truncate ${loud ? "font-semibold" : ""}`}>{thread.title}</span>
               {/* Chats in split view share a title, so the agent tells them apart. */}
               {thread.group && agent && <span className="max-w-20 shrink-0 truncate text-[13px] text-soft">{agent}</span>}
-              <span className="shrink-0 text-[13px] tabular-nums group-hover:opacity-0 group-focus-within:opacity-0 group-data-menu:opacity-0"><Status thread={thread} /></span>
+              <span className={`shrink-0 text-[13px] tabular-nums ${choosing ? "" : "group-hover:opacity-0 group-focus-within:opacity-0 group-data-menu:opacity-0"}`}><Status thread={thread} /></span>
+              {choosing && <Tick on={chosen} />}
             </button>
-            <Dots label={thread.title} open={menu} onOpen={openMenu} />
+            {!choosing && <Dots label={thread.title} open={menu} onOpen={openMenu} />}
           </>
         )}
       </div>
@@ -116,6 +143,7 @@ function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>
   const renaming = useStore((s) => s.renamingFolder === folder.id);
   const menu = useStore((s) => s.menu?.id === folder.id);
   const openMenu = (x: number, y: number) => useStore.setState({ menu: { id: folder.id, x, y, place: "folder" } });
+  const choosing = useStore((s) => !!s.selecting) && threads.length > 0;
   const closed = !!folder.closed;
   const news = closed && (threads.find((t) => t.status === "waiting") ?? threads.find((t) => t.status === "failed") ?? threads.find((t) => t.status === "working") ?? threads.find((t) => t.unread));
   return (
@@ -123,7 +151,7 @@ function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>
       {/* The wires fade out on their way behind it, and back in. Right below another folder there are none to fade. */}
       {!below && <div aria-hidden className="pointer-events-none absolute bottom-full left-0 h-3.5 bg-linear-to-t from-ground to-transparent" style={{ width: PLUG - 4 }} />}
       <div aria-hidden className="pointer-events-none absolute top-full left-0 h-3.5 bg-linear-to-b from-ground to-transparent" style={{ width: PLUG - 4 }} />
-      <div data-folder={folder.id} data-menu={menu || undefined} onContextMenu={(e) => (e.preventDefault(), openMenu(e.clientX, e.clientY))} onPointerDown={(e) => !renaming && startDrag(e, "folder", folder.id, folder.name)} className="group relative h-[34px]">
+      <div data-folder={folder.id} data-menu={menu || undefined} onContextMenu={(e) => (e.preventDefault(), openMenu(e.clientX, e.clientY))} onPointerDown={(e) => !renaming && !choosing && startDrag(e, "folder", folder.id, folder.name)} className="group relative h-[34px]">
         {renaming ? (
           <FolderNameInput folder={folder} className="h-[34px] w-full text-sm font-semibold" />
         ) : (
@@ -138,9 +166,9 @@ function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>
               {closed ? <Folder size={16} className="shrink-0 text-soft" /> : <FolderOpen size={16} className="shrink-0 text-soft" />}
               <span className="min-w-0 truncate">{folder.name}</span>
               <CaretRight size={11} weight="bold" className={`shrink-0 text-soft transition-transform ${closed ? "" : "rotate-90"}`} />
-              <span className="ml-auto shrink-0 text-[13px] font-normal text-soft tabular-nums group-hover:opacity-0 group-focus-within:opacity-0 group-data-menu:opacity-0">{news ? <Status thread={news} /> : closed && threads.length}</span>
+              <span className={`ml-auto shrink-0 text-[13px] font-normal text-soft tabular-nums ${choosing ? "mr-[26px]" : "group-hover:opacity-0 group-focus-within:opacity-0 group-data-menu:opacity-0"}`}>{news ? <Status thread={news} /> : closed && threads.length}</span>
             </button>
-            <Dots label={folder.name} open={menu} onOpen={openMenu} />
+            {choosing ? <TickAll label={`All chats in ${folder.name}`} ids={threads.map((t) => t.id)} className="top-0 right-0.5" /> : <Dots label={folder.name} open={menu} onOpen={openMenu} />}
           </>
         )}
       </div>
@@ -175,6 +203,7 @@ export function Sidebar() {
   const { folders, agents, projects, view } = usePick("folders", "agents", "projects", "view");
   const threads = useHeads();
   const dragged = useStore((s) => s.drag?.id);
+  const choosing = useStore((s) => !!s.selecting);
   const [full, setFull] = useState<string[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [now, tick] = useReducer((n: number) => n + 1, 0);
@@ -223,6 +252,7 @@ export function Sidebar() {
           <NotePencil size={18} /> New chat
           <kbd className="ml-auto font-sans text-[13px] font-normal text-soft">Ctrl N</kbd>
         </button>
+        {threads.length > 0 && <IconButton label="Select chats" aria-pressed={choosing} onClick={() => (choosing ? stopSelecting() : startSelecting())}><CheckSquare size={18} /></IconButton>}
         <IconButton label="New folder" onClick={() => newFolder()}><FolderPlus size={18} /></IconButton>
       </div>
 
@@ -252,12 +282,13 @@ export function Sidebar() {
           {!entries.length && <div className="px-[18px] pt-2 text-sm text-soft"><p>Chats you start show up here.</p><button type="button" onClick={() => openSettings("Import")} className="mt-2 font-medium text-ink underline decoration-line decoration-2 underline-offset-4 hover:decoration-ink">Import from another app</button></div>}
           {settled.length > 0 && (
             <div className="mt-3" style={{ paddingLeft: lanes ? edge() - 8 : 0 }}>
-              <div className="px-2">
+              <div className="relative px-2">
                 <button type="button" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)} className="flex h-[34px] w-full items-center gap-2 rounded-lg px-2.5 text-sm text-soft hover:bg-ink/6 hover:text-ink">
                   <Archive size={16} /> Archived
                   <CaretRight size={11} weight="bold" className={`transition-transform ${showArchived ? "rotate-90" : ""}`} />
-                  <span className="ml-auto text-[13px] tabular-nums">{settled.length}</span>
+                  <span className={`ml-auto text-[13px] tabular-nums ${choosing ? "mr-[26px]" : ""}`}>{settled.length}</span>
                 </button>
+                {choosing && <TickAll label="All archived chats" ids={settled.map((t) => t.id)} className="top-0 right-2.5" />}
               </div>
               {showArchived && <ul>{settled.map((t) => <li key={t.id}>{row(t, true)}</li>)}</ul>}
             </div>
@@ -266,9 +297,47 @@ export function Sidebar() {
       </div>
 
       <Footer cables={cables} gap={gap} />
+      {choosing && <Chosen threads={threads} />}
       <UpdateReady />
       <UsageMeters />
     </nav>
+  );
+}
+
+/** What to do with the chosen chats. */
+function Chosen({ threads }: { threads: Head[] }) {
+  const selecting = useStore((s) => s.selecting) ?? [];
+  const chosen = threads.filter((t) => selecting.includes(t.id));
+  // The archive has a box of its own, since what's in there usually isn't showing.
+  const open = threads.filter((t) => !t.settled).map((t) => t.id);
+  const all = open.length > 0 && open.every((id) => selecting.includes(id));
+  const archived = chosen.length > 0 && chosen.every((t) => t.settled);
+
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      const { selecting, palette, menu, settingsOpen, deleting } = useStore.getState();
+      if (palette || menu || settingsOpen || deleting || (e.target as Element).closest?.("input, textarea, .xterm, dialog")) return;
+      if (e.key === "Escape") stopSelecting();
+      else if (e.key === "Delete" && selecting?.length) useStore.setState({ deleting: selecting });
+      else return;
+      e.preventDefault();
+    };
+    addEventListener("keydown", keys);
+    return () => removeEventListener("keydown", keys);
+  }, []);
+
+  return (
+    <section aria-label="Selected chats" className="shrink-0 border-t border-line px-3 pt-2 pb-3">
+      <div className="flex items-center gap-1">
+        <p role="status" className="flex-1 pl-1 text-sm font-medium tabular-nums">{chosen.length ? `${chosen.length} selected` : "Pick some chats"}</p>
+        {open.length > 0 && <button type="button" onClick={() => toggleAll(open)} className="h-8 rounded-md px-2 text-[13px] font-medium text-soft hover:bg-ink/8 hover:text-ink">{all ? "Select none" : "Select all"}</button>}
+        <IconButton label="Stop selecting (Esc)" onClick={stopSelecting}><X size={16} /></IconButton>
+      </div>
+      <div className="mt-1.5 flex gap-2">
+        <Button className="flex-1" disabled={!chosen.length} onClick={() => (chosen.forEach((t) => patchThread(t.id, () => ({ settled: !archived }))), stopSelecting())}>{archived ? "Unarchive" : "Archive"}</Button>
+        <button type="button" disabled={!chosen.length} onClick={() => useStore.setState({ deleting: chosen.map((t) => t.id) })} className="h-9 flex-1 rounded-lg bg-cut px-3.5 text-sm font-medium text-ground transition hover:opacity-85 active:translate-y-px disabled:pointer-events-none disabled:opacity-40">Delete</button>
+      </div>
+    </section>
   );
 }
 

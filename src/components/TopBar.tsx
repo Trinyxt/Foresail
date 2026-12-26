@@ -52,7 +52,7 @@ export function TopBar() {
         <>
           {/* In split view each chat has its own. */}
           {panesOf(thread.id, threads).length < 2 && <TokenCounter thread={thread} />}
-          <IconButton label="Delete chat" onClick={() => useStore.setState({ deleting: thread.id })}>
+          <IconButton label="Delete chat" onClick={() => useStore.setState({ deleting: [thread.id] })}>
             <Trash size={18} />
           </IconButton>
           <IconButton label={thread.settled ? "Take out of archive" : "Archive"} aria-pressed={thread.settled} onClick={() => patchThread(thread.id, (t) => ({ settled: !t.settled }))}>

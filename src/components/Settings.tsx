@@ -28,6 +28,8 @@ const SHORTCUTS: [string, string[]][] = [
   ["Run a terminal command", ["!"]],
   ["Rename the focused chat", ["F2"]],
   ["Delete the focused chat", ["Delete"]],
+  ["Select a chat", ["Ctrl", "Click"]],
+  ["Select every chat up to one", ["Shift", "Click"]],
 ];
 
 export function Settings() {

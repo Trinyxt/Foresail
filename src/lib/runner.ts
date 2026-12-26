@@ -443,23 +443,26 @@ export function stop(threadId: string) {
   runs.get(run)!.finish(undefined, true);
 }
 
-export function deleteThread(threadId: string) {
-  const thread = threadById(threadId);
-  if (!thread) return;
-  const beside = panesOf(threadId, useStore.getState().threads).find((t) => t.id !== threadId);
-  stop(threadId);
-  thread.items.forEach((i) => i.kind === "shell" && i.state === "running" && stopShell(threadId, i.id));
-  endTerminal(threadId);
-  unsent.delete(threadId);
-  useStore.setState((s) => ({ threads: s.threads.filter((t) => t.id !== threadId) }));
-  if (!thread.projectId) native.tidyChatFolder(thread.cwd);
-  // Its pictures go too, unless another thread started from the same message.
+/** Deletes chats for good, all in one go. */
+export function deleteThreads(ids: string[]) {
+  const { threads, view } = useStore.getState();
+  const gone = new Set(ids);
+  const beside = view.page === "thread" && gone.has(view.id) ? panesOf(view.id, threads).find((t) => !gone.has(t.id)) : undefined;
+  const going = threads.filter((t) => gone.has(t.id));
+  for (const { id, items } of going) {
+    stop(id);
+    items.forEach((i) => i.kind === "shell" && i.state === "running" && stopShell(id, i.id));
+    endTerminal(id);
+    unsent.delete(id);
+  }
+  useStore.setState((s) => ({ threads: s.threads.filter((t) => !gone.has(t.id)), selecting: null }));
+  for (const t of going) if (!t.projectId) native.tidyChatFolder(t.cwd);
+  // Their pictures go too, unless another thread started from the same message.
   const kept = new Set(useStore.getState().threads.flatMap(filesOf).map((f) => f.path));
-  const unused = filesOf(thread).map((f) => f.path).filter((p) => !kept.has(p));
+  const unused = [...new Set(going.flatMap(filesOf).map((f) => f.path))].filter((p) => !kept.has(p));
   if (unused.length) native.removeUploads(unused);
   forgetImages(unused);
-  const { view } = useStore.getState();
-  if (view.page === "thread" && view.id === threadId) go(beside ? { page: "thread", id: beside.id } : { page: "home" });
+  if (view.page === "thread" && gone.has(view.id)) go(beside ? { page: "thread", id: beside.id } : { page: "home" });
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "thread";

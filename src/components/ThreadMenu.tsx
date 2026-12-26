@@ -1,9 +1,10 @@
-import { Archive, ArrowDown, ArrowUp, Check, Columns, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
+import { Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { deleteFolder, moveToFolder, newFolder, patchFolder, placeFolder, visibleFolders } from "../lib/folders";
-import { deleteThread } from "../lib/runner";
-import { leaveSplit, openBeside, panesOf, patchThread, useHead, useStore } from "../lib/store";
+import { deleteThreads } from "../lib/runner";
+import { startSelecting } from "../lib/select";
+import { leaveSplit, openBeside, panesOf, patchThread, useHead, useHeads, useStore } from "../lib/store";
 import { hasCopy } from "../lib/versions";
 import type { Folder as FolderType, Head } from "../lib/types";
 import { Submenu } from "./Submenu";
@@ -102,7 +103,8 @@ function ThreadItems({ thread, place }: { thread: Head; place: "row" | "title" }
       {together ? <Item icon={<Columns size={16} />} run={() => leaveSplit(thread.id)}>Take out of split view</Item> : open && open !== thread.id && <Item icon={<Columns size={16} />} run={() => openBeside(thread.id)}>Open beside this one</Item>}
       {hasCopy(thread, projects) && <Item icon={<DownloadSimple size={16} />} run={() => useStore.setState({ comparing: thread.id })}>Bring into project</Item>}
       <Item icon={<Archive size={16} />} run={() => patchThread(thread.id, (t) => ({ settled: !t.settled }))}>{thread.settled ? "Take out of archive" : "Archive"}</Item>
-      <div className="mt-1 border-t border-line pt-1"><Item icon={<Trash size={16} />} run={() => useStore.setState({ deleting: thread.id })} danger>Delete</Item></div>
+      {place === "row" && <Item icon={<CheckSquare size={16} />} run={() => startSelecting([thread.id])}>Select</Item>}
+      <div className="mt-1 border-t border-line pt-1"><Item icon={<Trash size={16} />} run={() => useStore.setState({ deleting: [thread.id] })} danger>Delete</Item></div>
     </>
   );
 }
@@ -111,12 +113,14 @@ function FolderItems({ folder }: { folder: FolderType }) {
   const { folders, threads } = useStore.getState();
   const shown = visibleFolders(threads, folders);
   const at = shown.findIndex((f) => f.id === folder.id);
+  const inside = threads.filter((t) => t.folder === folder.id && !t.settled && !t.pinned).map((t) => t.id);
   const swap = (with_: number) => placeFolder(folder.id, folders.indexOf(shown[with_]));
   return (
     <>
       <Item icon={<PencilSimple size={16} />} run={() => useStore.setState({ renamingFolder: folder.id })}>Rename</Item>
       {at > 0 && <Item icon={<ArrowUp size={16} />} run={() => swap(at - 1)}>Move up</Item>}
       {at < shown.length - 1 && <Item icon={<ArrowDown size={16} />} run={() => swap(at + 1)}>Move down</Item>}
+      {inside.length > 0 && <Item icon={<CheckSquare size={16} />} run={() => startSelecting(inside)}>Select its chats</Item>}
       <div className="mt-1 border-t border-line pt-1"><Item icon={<Trash size={16} />} run={() => deleteFolder(folder.id)} danger>Delete folder, keep chats</Item></div>
     </>
   );
@@ -166,23 +170,26 @@ function NameInput({ label, name, className, onDone }: { label: string; name: st
 }
 
 export function DeleteDialog() {
-  const thread = useHead(useStore((s) => s.deleting));
-  return thread ? <Confirm key={thread.id} thread={thread} /> : null;
+  const ids = useStore((s) => s.deleting);
+  const threads = useHeads().filter((t) => ids?.includes(t.id));
+  return ids && threads.length ? <Confirm key={ids.join()} threads={threads} /> : null;
 }
 
-function Confirm({ thread }: { thread: Head }) {
+function Confirm({ threads }: { threads: Head[] }) {
   const root = useRef<HTMLDialogElement>(null);
   const yes = useRef<HTMLButtonElement>(null);
-  const project = useStore((s) => s.projects.find((p) => p.id === thread.projectId));
+  const projects = useStore((s) => s.projects);
   const close = () => useStore.setState({ deleting: null });
-  const busy = thread.status === "working" || thread.status === "waiting";
-  const copy = !!project && project.path !== thread.cwd;
-  const loose = !thread.projectId;
+  const many = threads.length > 1;
+  const [thread] = threads;
+  const busy = threads.filter((t) => t.status === "working" || t.status === "waiting").length;
+  const hasOwn = (t: Head) => projects.some((p) => p.id === t.projectId && p.path !== t.cwd);
+  const path = <span className="font-mono text-[13px] break-all">{thread.cwd}</span>;
 
   useEffect(() => {
     if (!root.current?.open) root.current?.showModal();
-    // Opening a dialog focuses its first button, which is Cancel.
-    yes.current?.focus();
+    // With many at stake, Enter cancels.
+    (many ? (yes.current?.previousElementSibling as HTMLElement | null) : yes.current)?.focus();
   }, []);
   return (
     <dialog
@@ -193,16 +200,25 @@ function Confirm({ thread }: { thread: Head }) {
       className="m-auto w-[min(420px,calc(100vw-48px))] rounded-2xl bg-raised text-ink shadow-lift ring-1 ring-line backdrop:bg-ground/60"
     >
       <div className="p-5">
-        <h2 id="delete-title" className="text-lg font-semibold tracking-tight">Delete this chat?</h2>
-        <p className="mt-2 text-sm leading-relaxed text-soft">
-          <span className="font-medium break-words text-ink">{thread.title}</span> will be gone for good.
-          {busy && " Its agent is still working and will be stopped."} Files it changed stay as they are.
-        </p>
-        {copy && <p className="mt-2 text-sm leading-relaxed text-soft">Its separate copy of the project also stays, in <span className="font-mono text-[13px] break-all">{thread.cwd}</span>.</p>}
-        {loose && <p className="mt-2 text-sm leading-relaxed text-soft">Anything it made is in <span className="font-mono text-[13px] break-all">{thread.cwd}</span>.</p>}
+        <h2 id="delete-title" className="text-lg font-semibold tracking-tight">{many ? `Delete ${threads.length} chats?` : "Delete this chat?"}</h2>
+        {many ? (
+          <>
+            <p className="mt-2 text-sm leading-relaxed text-soft">They will be gone for good.{busy > 0 && ` ${busy} of them ${busy === 1 ? "is" : "are"} still working and will be stopped.`} Files they changed stay as they are{threads.some(hasOwn) && ", and so do their separate copies of a project"}.</p>
+            <ul tabIndex={0} aria-label="Chats to delete" className="mt-3 max-h-44 overflow-y-auto rounded-lg bg-sunk px-3.5 py-2.5 text-sm leading-7">{threads.map((t) => <li key={t.id} className="truncate">{t.title}</li>)}</ul>
+          </>
+        ) : (
+          <>
+            <p className="mt-2 text-sm leading-relaxed text-soft">
+              <span className="font-medium break-words text-ink">{thread.title}</span> will be gone for good.
+              {busy > 0 && " Its agent is still working and will be stopped."} Files it changed stay as they are.
+            </p>
+            {hasOwn(thread) && <p className="mt-2 text-sm leading-relaxed text-soft">Its separate copy of the project also stays, in {path}.</p>}
+            {!thread.projectId && <p className="mt-2 text-sm leading-relaxed text-soft">Anything it made is in {path}.</p>}
+          </>
+        )}
         <div className="mt-5 flex justify-end gap-2">
           <Button onClick={close}>Cancel</Button>
-          <button ref={yes} type="button" onClick={() => (close(), deleteThread(thread.id))} className="h-9 rounded-lg bg-cut px-3.5 text-sm font-medium text-ground transition hover:opacity-85 active:translate-y-px">Delete</button>
+          <button ref={yes} type="button" onClick={() => (close(), deleteThreads(threads.map((t) => t.id)))} className="h-9 rounded-lg bg-cut px-3.5 text-sm font-medium text-ground transition hover:opacity-85 active:translate-y-px">{many ? `Delete ${threads.length} chats` : "Delete"}</button>
         </div>
       </div>
     </dialog>

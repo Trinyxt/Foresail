@@ -317,6 +317,47 @@ test("keeps one version, apart from what undoing a message covers", async () => 
   assert.deepEqual(savesFrom(chat("c").items, "u"), [save], "undoing the message would reach into the project");
 });
 
+test("deletes many chats at once", async () => {
+  fresh();
+  const picture = (path) => [{ id: path, kind: "user", text: "x", files: [{ name: path, path, image: true }] }];
+  const [one] = store.useStore.getState().threads;
+  store.useStore.setState({
+    view: { page: "thread", id: "b" },
+    selecting: ["a", "b", "c"],
+    threads: [{ ...one, id: "a", items: picture("own.png") }, { ...one, id: "b", group: "g", items: picture("shared.png") }, one, { ...one, id: "d", group: "g", items: picture("shared.png") }, { ...one, id: "e" }],
+  });
+  runner.send("c", "go");
+  runner.send("c", "next");
+  await until(() => rust.alive.size);
+  runner.deleteThreads(["a", "b", "c", "missing"]);
+  await sleep(50);
+  const now = store.useStore.getState();
+  assert.deepEqual([now.threads.map((t) => t.id), now.selecting, now.view.id], [["d", "e"], null, "d"]);
+  assert.deepEqual([rust.alive.size, starts().length], [0, 1], "the one at work has to stop, and not go on with its queue");
+  assert.deepEqual(rust.calls.filter(([n]) => /upload/.test(n)).map(([, a]) => a.paths), [["own.png"]]);
+});
+
+test("choosing chats with Ctrl and Shift", async () => {
+  fresh();
+  const { clickChat, stopSelecting, toggleAll } = await server.ssrLoadModule("/src/lib/select.ts");
+  const order = () => ["1", "2", "3", "4", "5"];
+  const click = (id, keys = {}) => (clickChat(id, { ctrlKey: false, metaKey: false, shiftKey: false, ...keys }, order), store.useStore.getState().selecting);
+  assert.equal(click("1"), null);
+  assert.equal(store.useStore.getState().view.id, "1");
+  assert.deepEqual(click("2", { ctrlKey: true }), ["2"]);
+  assert.deepEqual(click("4", { shiftKey: true }), ["2", "3", "4"]);
+  assert.deepEqual(click("3"), ["2", "4"]);
+  assert.deepEqual(click("1", { shiftKey: true }), ["2", "4", "1", "3"]);
+  assert.equal(store.useStore.getState().view.id, "1", "choosing doesn't open chats");
+  toggleAll(order());
+  assert.equal(store.useStore.getState().selecting.length, 5);
+  toggleAll(order());
+  assert.deepEqual(store.useStore.getState().selecting, []);
+  stopSelecting();
+  assert.deepEqual(click("3", { shiftKey: true }), ["1", "2", "3"], "from the open chat");
+  stopSelecting();
+});
+
 test("the changelog covers this version", async () => {
   const { RELEASES } = await server.ssrLoadModule("/src/lib/changelog.ts");
   const { version } = JSON.parse(readFileSync("package.json", "utf8"));
