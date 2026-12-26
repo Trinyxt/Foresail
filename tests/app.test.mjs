@@ -576,6 +576,91 @@ test("a swarm is one chat with lots of subagents, whoever is in its team", async
   assert.ok(!commands.commandsFor(agy, "C:/p", chat("c")).some((c) => c.name === "swarm"));
 });
 
+test("shrinking a Codex chat leaves only the summary", async () => {
+  fresh({ agentId: "codex" });
+  let n = 0;
+  const replies = ["The parser is in src/parse.ts.", "Fixed it.", "SUMMARY: the parser was fixed.", "Next done."];
+  rust.filled = { x1: { size: 160_000, room: 258_400 }, x2: { size: 9_000, room: 258_400 } };
+  rust.agent = ({ args, say, exit }) => {
+    say({ type: "thread.started", thread_id: args.includes("resume") ? "x1" : n ? "x2" : "x1" });
+    say({ type: "item.completed", item: { id: "0", type: "agent_message", text: replies[n++] } });
+    say({ type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 2 } });
+    exit();
+  };
+  runner.send("c", "Where is the parser?");
+  await until(idle);
+  runner.send("c", "Fix it");
+  await until(() => idle() && chat("c").filled?.codex);
+  assert.deepEqual(chat("c").filled.codex, rust.filled.x1);
+  // One sent in the meantime gets the short version as well.
+  workflows.shrink("c");
+  runner.send("c", "What's next?");
+  await until(() => idle() && n === 4 && chat("c").filled?.codex);
+  const [, , shrinking, after] = starts();
+  assert.ok(shrinking.args.includes("x1") && /Your summary replaces it/.test(shrinking.input), "asked in the old session");
+  assert.ok(!after.args.includes("resume"), "a new session");
+  assert.match(after.input, /SUMMARY: the parser was fixed\.[\s\S]*What's next\?$/);
+  assert.doesNotMatch(after.input, /src\/parse\.ts|Fix it|Your summary replaces it/);
+  assert.deepEqual([chat("c").sessions.codex, chat("c").filled.codex.size, kinds("text").filter((i) => i.summary).length], ["x2", 9_000, 1]);
+  // Going back to before the summary brings what it stood for back too.
+  runner.editMessage("c", kinds("user")[1].id, "Explain it");
+  await until(() => idle() && n === 5);
+  assert.match(starts().at(-1).input, /src\/parse\.ts[\s\S]*Explain it$/);
+  assert.doesNotMatch(starts().at(-1).input, /SUMMARY/);
+});
+
+test("a chat that couldn't be summed up stays whole", async () => {
+  fresh({ agentId: "codex", sessions: { codex: "x1" }, items: [{ id: "u", kind: "user", text: "hello" }] });
+  rust.agent = ({ say, exit }) => (say({ type: "turn.failed", error: { message: "No." } }), exit(1));
+  workflows.shrink("c");
+  await until(() => chat("c").status === "failed");
+  assert.deepEqual([chat("c").sessions, kinds("text").length], [{ codex: "x1" }, 0]);
+});
+
+test("Claude shrinks a chat its own way, and says how full it is", async () => {
+  fresh();
+  const usage = { input_tokens: 2, cache_creation_input_tokens: 1_000, cache_read_input_tokens: 160_000, output_tokens: 5 };
+  rust.agent = ({ say, exit }) => {
+    say({ type: "system", subtype: "init", session_id: "s1" });
+    say({ type: "assistant", uuid: "r1", message: { model: "big", usage, content: [{ type: "text", text: "Hi" }] } });
+    say({ type: "assistant", parent_tool_use_id: "h", message: { model: "small", usage: { input_tokens: 7 }, content: [{ type: "text", text: "inside" }] } });
+    say({ type: "result", subtype: "success", result: "Hi", usage, modelUsage: { small: { contextWindow: 5 }, big: { contextWindow: 1_000_000 } } });
+    exit();
+  };
+  runner.send("c", "hi");
+  await until(idle);
+  assert.deepEqual(chat("c").filled, { claude: { size: 161_002, room: 1_000_000 } });
+  rust.agent = ({ say, exit }) => {
+    say({ type: "system", subtype: "init", session_id: "s1" });
+    say({ type: "system", subtype: "compact_boundary" });
+    say({ type: "result", subtype: "success", result: "", usage: {} });
+    exit();
+  };
+  workflows.shrink("c");
+  await until(() => idle() && starts().length === 2);
+  assert.equal(asked(starts()[1]), "/compact");
+  assert.deepEqual([chat("c").filled, chat("c").sessions], [{}, { claude: "s1" }]);
+});
+
+test("a swarm's subagents can use a cheaper model, and only a swarm's", async () => {
+  fresh();
+  const { settings } = store.useStore.getState();
+  store.setSettings({ swarmModels: { claude: "haiku", codex: "gpt-small" } });
+  rust.agent = ({ say, exit }) => (claudeSays(say, "Done."), exit());
+  type("/swarm tidy up");
+  await until(() => idle() && kinds("end").length === 1);
+  runner.send("c", "thanks");
+  await until(() => idle() && kinds("end").length === 2);
+  assert.deepEqual(starts().map((s) => s.env?.CLAUDE_CODE_SUBAGENT_MODEL), ["haiku", undefined]);
+  store.patchThread("c", () => ({ agentId: "codex" }));
+  rust.agent = ({ say, exit }) => (say({ type: "thread.started", thread_id: "x" }), say({ type: "turn.completed", usage: {} }), exit());
+  type("/swarm tidy up");
+  await until(() => idle() && kinds("end").length === 3);
+  assert.ok(starts()[2].args.includes("agents.default_subagent_model=gpt-small"));
+  assert.match(starts()[2].input, /fork_turns/);
+  store.setSettings({ swarmModels: settings.swarmModels });
+});
+
 test("a loop skips a turn while the agent is busy, and stops", async () => {
   fresh();
   rust.agent = () => {};

@@ -1,4 +1,5 @@
 import { duration } from "../components/ui";
+import { lastCheck } from "./checks";
 import { native } from "./native";
 import { go, threadById, useStore } from "./store";
 import type { Thread } from "./types";
@@ -27,7 +28,7 @@ function news(thread: Thread) {
   // You stopped it yourself, so you know.
   if (thread.status !== "idle" || end?.kind !== "end" || end.stopped) return "";
   const step = thread.items.findLast((i) => i.kind === "step" || i.kind === "user");
-  return `Finished in ${duration(end.seconds)}${step?.kind === "step" && step.verdict === "unclear" ? ", but the checker couldn't tell if it's right" : ""}`;
+  return `Finished in ${duration(end.seconds)}${step?.kind === "step" && step.verdict === "unclear" ? ", but the checker couldn't tell if it's right" : lastCheck(thread.items)?.state === "failed" ? ", but the project's checks fail" : ""}`;
 }
 
 /** Tells you when a chat finishes, fails or needs you, unless you're already in the app. */

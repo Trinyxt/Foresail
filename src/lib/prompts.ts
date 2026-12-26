@@ -28,7 +28,7 @@ export function expand(text: string, rounds = 20): Message | null {
 
 1. Look around just enough to split the task into many small parts that don't need each other's results.
 2. Start one subagent for each part, as many at once as you can, in one go. Use 10 to 30 when there are that many parts, or however many the task below asks for. Don't make up work just to use more.
-3. Tell each one everything it needs, since it may not have seen this conversation: its part, the files that are its own, and what to report. Two subagents must never change the same file.
+3. Tell each one everything it needs, since it may not have seen this conversation: its part, the files that are its own, and what to report. Two subagents must never change the same file. If your tool for starting them would give each one a copy of this conversation, turn that off (set fork_turns to "none"), since it costs a lot and they don't need it.
 4. If only so many can run at once, start the next as soon as one finishes. Parts that build on others come in a later round.
 5. When the parts are in, have more subagents check the work, and fix what they find.
 
@@ -46,17 +46,17 @@ The task: ${about}`,
     case "pr":
       return { display, text: `Look at this branch's commits and its diff against the base branch, then create a pull request with gh pr create${about ? ` and this title: ${about}` : ", with a concise title and summary"}.` };
     case "compact":
-      return { display, text: "Summarise our conversation so far as a compact checkpoint: the goal, key decisions, files changed, where things stand and what comes next. Keep it short, so we can carry on from it." };
+      return { display, text: "Sum up this conversation so far. Your summary replaces it: from the next message on, it's all you will know, so nothing else is kept.\n\nInclude what I asked for and how I want things done, the decisions made and why, the files that matter with their full paths and what changed in each, commands worth knowing, what was tried and didn't work, where things stand and what comes next. Leave out anything that can be read from the files again. Be brief and exact. Don't use any tools or do any of the work now: reply with only the summary." };
     default:
       return null;
   }
 }
 
 /** The message that keeps a goal going. */
-export function nextRound({ task, round, most }: NonNullable<Message["goal"]>): Message {
+export function nextRound({ task, round, most }: NonNullable<Message["goal"]>, failing = false): Message {
   const now = round + 1;
   return {
-    text: `Goal mode, round ${now}${most ? ` of ${most}` : ""}: you haven't written $stopgoal yet, so the goal isn't finished.\n\nThe goal: ${task}\n\nCarry on: check how far you've got, run the tests and checks and fix what's left. Write $stopgoal on a line of its own only once all of it is done and verified, or if you can't get any further without me.`,
+    text: `Goal mode, round ${now}${most ? ` of ${most}` : ""}: ${failing ? "the project's checks fail after your last changes" : "you haven't written $stopgoal yet"}, so the goal isn't finished.\n\nThe goal: ${task}\n\nCarry on: check how far you've got, run the tests and checks and fix what's left. Write $stopgoal on a line of its own only once all of it is done and verified, or if you can't get any further without me.`,
     display: `Carry on with the goal (round ${now}${most ? ` of ${most}` : ""})`,
     goal: { task, round: now, most },
   };

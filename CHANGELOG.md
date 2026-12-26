@@ -1,5 +1,16 @@
 # What's new
 
+## 0.11.0 (2026-12-26)
+
+- Free checks: set a project's test command in Settings, under Checks, and Foresail runs it whenever an agent has changed files. A pass costs no tokens, and a failure sends the agent only the errors to fix
+- `/goal` doesn't end on the agent's word while those checks fail
+- In a team, failing checks go back to the coder before the checker starts. The checker gets the changed lines and the result, instead of looking for them itself
+- Shrink a long chat to save tokens: the agent sums it up and carries on from the summary instead of reading everything again. Foresail offers it when a chat gets long, or type `/compact`
+- `/compact` now really shrinks chats with Codex and other agents. Before, they kept reading the whole chat
+- See how full a chat is by clicking its token count
+- Pick a cheaper model for a swarm's subagents in Settings, under Team
+- Codex's subagents in a swarm no longer each get a copy of the whole chat
+
 ## 0.10.4 (2026-12-26)
 
 - After an update, a wave throws the boat to its place above the heading on the home screen, where it stays

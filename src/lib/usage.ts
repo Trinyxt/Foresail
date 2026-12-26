@@ -5,7 +5,7 @@ import { claudeArgs } from "./claude";
 import { native } from "./native";
 import { capture, probe } from "./runner";
 import { useStore } from "./store";
-import type { Agent, Limit, Tokens } from "./types";
+import type { Agent, Filled, Limit, Tokens } from "./types";
 
 type Json = any;
 const line = (m: Json) => JSON.stringify(m) + "\n";
@@ -61,6 +61,9 @@ export async function refreshUsage(looking = false) {
     }),
   );
 }
+
+/** Long enough that shrinking it saves a good deal: more than half full, or a lot to read again for every message. */
+export const isLong = (f: Filled | undefined) => !!f && (f.size >= 150_000 || (!!f.room && f.size / f.room >= 0.6));
 
 export const totalOf = (t: Tokens) => t.fresh + t.reused + t.written;
 

@@ -35,7 +35,7 @@ New versions download in the background and install when you close the app.
 - **Side by side.** Give one task to several agents and watch them in split view. In a Git project, each works in its own copy.
 - **Keep the winner.** Compare what each one changed and bring the version you like into your project.
 - **Teams.** One model plans, another writes the code and a third checks it. They can be from different companies.
-- **Subagents.** `/swarm` splits a big task between lots of subagents. A panel on the side shows what each is doing, step by step.
+- **Subagents.** `/swarm` splits a big task between lots of subagents. A panel on the side shows what each is doing, step by step. They can use a cheaper model than the chat, which you pick in Settings.
 - **Goals.** `/goal` keeps an agent going until the task is done and checked, for as many rounds as you allow.
 
 ### Stay in charge
@@ -45,6 +45,8 @@ New versions download in the background and install when you close the app.
 - **Undo.** Put files back to how they were before any message, and redo it if you change your mind. Files you edited too are left alone unless you say otherwise. Needs [Git](https://git-scm.com).
 - **Alerts.** Windows tells you when a chat finishes, fails or needs you.
 - **Usage.** See how many tokens each chat used and how close your accounts are to their limits.
+- **Free checks.** Give a project its test command in Settings, and Foresail runs it whenever an agent has changed files. A pass costs no tokens, and a failure sends the agent only the errors to fix. `/goal` keeps going until they pass.
+- **Shorter chats.** Long chats use more tokens for every message. Foresail offers to shrink one to a summary the agent carries on from, and you can still read all of it.
 
 ### Work your way
 
@@ -83,6 +85,7 @@ Type `/` in the message box to see them all, along with the agent's own.
 | `/review` | Look for bugs in the changes |
 | `/commit`, `/pr` | Have the agent commit the changes or open a pull request |
 | `/diff`, `/branch` | Show the changes, or list and start branches |
+| `/compact` | Shrink a long chat to a summary, to save tokens |
 | `/btw` | Ask something on the side |
 | `/fork` | Carry on from here in a new chat |
 | `/export` | Save the chat to your Downloads folder |

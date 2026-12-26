@@ -90,6 +90,12 @@ export interface Tokens {
   written: number;
 }
 
+/** How many tokens an agent reads again for each message in a chat, and how many fit. */
+export interface Filled {
+  size: number;
+  room?: number | null;
+}
+
 /** One of an account's usage limits: the short one lasts hours, the other a week. */
 export interface Limit {
   span: "short" | "week";
@@ -114,6 +120,8 @@ export interface Project {
   path: string;
   /** How Claude should act here, on top of what applies everywhere. */
   instructions?: string;
+  /** The command that checks the project, run after an agent changed files. */
+  checks?: string;
 }
 
 export interface Question {
@@ -142,8 +150,8 @@ export type Item =
   | { id: string; kind: "user"; text: string; /** What the agent was sent, when that isn't what's shown. */ sent?: string; goal?: Message["goal"]; files?: Attachment[]; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
   /** A side question and its answer. Not part of the conversation. */
   | { id: string; kind: "aside"; question: string; answer?: string; state: "running" | "done" | "failed" }
-  | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped" }
-  | { id: string; kind: "text"; text: string; agentId: string; live?: boolean }
+  | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped"; /** The project's checks, run by the app after an agent changed files. */ check?: boolean; seconds?: number; /** Who was asked to fix what failed. */ sentTo?: string }
+  | { id: string; kind: "text"; text: string; agentId: string; live?: boolean; /** Agents without a session of their own carry on from this, instead of from what came before it. */ summary?: boolean }
   | { id: string; kind: "thinking"; text: string; live?: boolean }
   | { id: string; kind: "tool"; label: string; detail: string; output?: string; state: "running" | "done" | "failed" }
   /** A subagent, with what it did. `task` is the short name of its work and `type` the kind of agent it is. */
@@ -195,6 +203,10 @@ export interface Thread {
   used?: Record<string, Tokens>;
   /** Codex reports a running total per session. This is how much of it has been counted. */
   counted?: Record<string, Tokens>;
+  /** How full the conversation is, by agent. */
+  filled?: Record<string, Filled>;
+  /** How big it was when the offer to shrink it was turned down. */
+  longIsFine?: number;
   items: Item[];
   status: "idle" | "working" | "waiting" | "failed";
   unread: boolean;

@@ -13,6 +13,15 @@ export function sendCommand(threadId: string, text: string) {
   if (message) send(threadId, message.text, [], undefined, message);
 }
 
+/** Has the agent sum the chat up, and carry on with only that in mind. */
+export function shrink(threadId: string) {
+  const { agents } = useStore.getState();
+  const agent = agents.find((a) => a.id === threadById(threadId)?.agentId);
+  patchThread(threadId, () => ({ longIsFine: undefined }));
+  if (agent?.driver === "claude") send(threadId, "/compact");
+  else sendCommand(threadId, "/compact");
+}
+
 /** Milliseconds in something like "30s", "5m" or "1h". */
 function every(raw: string) {
   const [, n, unit] = /^(\d+)(s|m|h)$/i.exec(raw) ?? [];
@@ -65,7 +74,7 @@ export function forkThread(threadId: string, title: string) {
   const id = uid();
   const copy: Thread = {
     ...thread, id, title: title.trim() || `${thread.title} (fork)`.slice(0, 80), titled: true, group: undefined, importedFrom: undefined, pinned: false, settled: false,
-    sessions, at, rewind: at, used: undefined, counted: undefined, queue: [], status: "idle", unread: false, startedAt: undefined, updatedAt: Date.now(),
+    sessions, at, rewind: at, used: undefined, counted: undefined, filled: undefined, longIsFine: undefined, queue: [], status: "idle", unread: false, startedAt: undefined, updatedAt: Date.now(),
     items: closeOpenItems(thread.items).filter((i) => i.kind !== "aside"),
   };
   useStore.setState((s) => ({ threads: [copy, ...s.threads] }));

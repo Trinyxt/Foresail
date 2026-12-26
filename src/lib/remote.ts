@@ -274,6 +274,7 @@ function offered(agent: Agent, catalogs: Record<string, Catalog>, usual = ""): M
 }
 
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
+const CHECKED = { running: "Running the checks", done: "Checks passed", failed: "Checks failed", stopped: "Checks not finished" };
 const slimmed = new WeakMap<Item, Slim | null>();
 /** Steps of a subagent that are sent, counted from its last one. */
 const STEPS = 30;
@@ -293,7 +294,7 @@ function slim(i: Item, depth = 0): Slim | null {
     case "question": return { id, kind: i.kind, questions: i.input.questions ?? [], state: i.state, answers: i.answers };
     case "error": return { id, kind: i.kind, text: cut(i.text, 4000) };
     case "step": return { id, kind: i.kind, role: i.role, model: i.model, fixing: i.fixing, answered: i.answered, state: i.state, verdict: i.verdict };
-    case "shell": return { id, kind: i.kind, command: cut(i.command, 500), output: i.output.slice(-2000), state: i.state };
+    case "shell": return { id, kind: i.kind, command: i.check ? `${CHECKED[i.state]}: ${cut(i.command, 500)}` : cut(i.command, 500), output: i.check && i.state === "done" ? "" : i.output.slice(-2000), state: i.state };
     case "undo": return { id, kind: i.kind, redo: i.redo, files: i.files.length };
     case "kept": return { id, kind: i.kind, project: i.project, files: i.files.length };
     case "end": return { id, kind: i.kind, seconds: i.seconds, stopped: i.stopped };

@@ -5,14 +5,15 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { decidePlan, editMessage, runOf, send, sendQueued, stop, stopShell } from "../lib/runner";
+import { decidePlan, editMessage, runOf, send, sendQueued, skipChecks, stop, stopShell } from "../lib/runner";
 import { doing, type Helper } from "../lib/helpers";
 import { patchThread, showSubagents, threadById, useHead, useStore } from "../lib/store";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { mark } from "../lib/search";
 import { canUndo } from "../lib/undo";
-import { count, totalOf } from "../lib/usage";
-import type { Head, Item } from "../lib/types";
+import { count, isLong, totalOf } from "../lib/usage";
+import { shrink } from "../lib/workflows";
+import type { Agent, Head, Item } from "../lib/types";
 import GradualBlur from "./bits/GradualBlur";
 import { FileChip } from "./FileChip";
 import { Prose } from "./Prose";
@@ -49,6 +50,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
           </AnimatePresence>
         </div>
         <div className="mx-auto w-full max-w-[760px] pb-5">
+          {agent && !busy && <LongChat thread={thread} agent={agent} />}
           <Composer
             id={id}
             autoFocus={active}
@@ -71,6 +73,19 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
       </section>
       <AnimatePresence initial={false}>{terminal && <TerminalDrawer key="terminal" thread={thread} />}</AnimatePresence>
       </div>
+    </div>
+  );
+}
+
+/** Offers to shrink a chat that has become expensive to carry on. */
+function LongChat({ thread, agent }: { thread: Head; agent: Agent }) {
+  const filled = thread.filled?.[agent.id];
+  if (!filled || !isLong(filled) || filled.size < (thread.longIsFine ?? 0) * 1.5) return null;
+  return (
+    <div role="status" className="relative z-10 mb-2 flex items-center gap-2 pr-1.5 pl-13 text-sm">
+      <p className="min-w-0 flex-1 leading-snug">This chat is long. {agent.name} reads {count(filled.size)} tokens again for every step.</p>
+      <Button onClick={() => shrink(thread.id)}>Shrink it</Button>
+      <IconButton label="Not now" onClick={() => patchThread(thread.id, () => ({ longIsFine: filled.size }))}><X size={15} /></IconButton>
     </div>
   );
 }
@@ -204,11 +219,12 @@ export const Entry = memo(function Entry({ item, threadId, last, failed }: { ite
     case "aside":
       return null;
     case "shell":
-      return <Shell item={item} threadId={threadId} />;
+      return item.check ? <Checks item={item} threadId={threadId} /> : <Shell item={item} threadId={threadId} />;
     case "text":
       return (
         <div className="prose-agent py-1">
           <Prose text={item.text} live={item.live} />
+          {item.summary && <p className="mt-3 text-[13px] text-soft">The agent carries on from this summary. You can still read everything above, but it no longer does.</p>}
         </div>
       );
     case "thinking":
@@ -459,6 +475,31 @@ function Shell({ item, threadId }: Shown<"shell">) {
         {item.state !== "done" && <span className={`pr-2 text-[13px] ${item.state === "failed" ? "font-medium text-cut" : "text-soft"}`}>{running ? <WorkingText /> : item.state === "failed" ? "Failed" : "Stopped"}</span>}
       </div>
       {item.output && <pre ref={output} className="max-h-80 overflow-auto border-t border-line px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap select-text">{item.output.trimEnd()}</pre>}
+    </div>
+  );
+}
+
+const CHECKS = { running: "Running the checks", done: "Checks passed", failed: "Checks failed", stopped: "Checks didn't finish" };
+
+/** The project's checks, which the app ran itself. */
+function Checks({ item, threadId }: Shown<"shell">) {
+  const [open, setOpen] = useState(false);
+  const failed = item.state === "failed";
+  const running = item.state === "running";
+  return (
+    <div className="relative text-sm">
+      <Clip color={failed ? "var(--cut)" : undefined} top={5} solid={item.state === "done"} />
+      <div className="flex items-center gap-2 text-soft">
+        <button type="button" aria-expanded={open} disabled={!item.output.trim()} onClick={() => setOpen(!open)} className="flex min-w-0 items-center gap-2 rounded text-left enabled:hover:text-ink">
+          <span className={`shrink-0 font-medium ${failed ? "text-cut" : "text-ink"}`}>{CHECKS[item.state]}</span>
+          <span className="min-w-0 truncate font-mono text-[13px]">{item.command.replaceAll("\n", " && ")}</span>
+          {item.output.trim() && <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
+        </button>
+        {!!item.seconds && <span className="shrink-0 text-[13px]">{duration(item.seconds)}</span>}
+        {running && <button type="button" onClick={() => skipChecks(threadId)} className="-my-1 h-7 shrink-0 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Skip</button>}
+      </div>
+      {item.sentTo && <p className="mt-1 text-soft">{item.sentTo} was asked to fix this.</p>}
+      {open && <pre className="mt-2 max-h-80 overflow-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap select-text">{item.output.trim()}</pre>}
     </div>
   );
 }

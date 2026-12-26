@@ -209,6 +209,30 @@ pub fn helper(places: &Places, id: &str) -> Result<Option<Helper>, String> {
     Ok(Some(helper))
 }
 
+/// How much of a chat Codex has in front of it, and how much fits.
+#[derive(serde::Serialize, PartialEq, Debug)]
+pub struct Filled {
+    size: u64,
+    room: Option<u64>,
+}
+
+/// What the last request in a chat took. Codex only writes this in its own file.
+pub fn filled(places: &Places, id: &str) -> Option<Filled> {
+    let files = files(&places.codex);
+    let mut last = None;
+    for line in open(files.get(id)?).ok()?.split(b'\n').map_while(Result::ok) {
+        if !line[..line.len().min(400)].windows(13).any(|w| w == b"\"token_count\"") {
+            continue;
+        }
+        let Ok(line) = serde_json::from_slice::<Value>(&line) else { continue };
+        let info = &line["payload"]["info"];
+        if let Some(size) = info["last_token_usage"]["input_tokens"].as_u64() {
+            last = Some(Filled { size, room: info["model_context_window"].as_u64() });
+        }
+    }
+    last
+}
+
 /// A chat that was copied from another only has what came after, and says where the rest is.
 fn follow(files: &HashMap<String, PathBuf>, id: &str, end: u64, depth: usize, reading: &mut Reading) -> Result<(), String> {
     let path = files.get(id).ok_or("Its conversation isn't on this computer any more.")?;
@@ -417,6 +441,21 @@ mod tests {
         let mut r = Reading::default();
         lines.iter().for_each(|l| r.line(l.as_bytes()));
         r
+    }
+
+    #[test]
+    fn says_how_full_a_chat_is() {
+        let id = "01a2b2df-1714-74d1-8f0c-35ae9ec20e4e";
+        let home = std::env::temp_dir().join(format!("foresail-filled-{}", std::process::id()));
+        let day = home.join("sessions/2026/12/26");
+        fs::create_dir_all(&day).unwrap();
+        let count = |size: u64| format!(r#"{{"timestamp":"t","type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":900}},"last_token_usage":{{"input_tokens":{size}}},"model_context_window":258400}}}}}}"#);
+        let empty = r#"{"type":"event_msg","payload":{"type":"token_count","info":null}}"#;
+        fs::write(day.join(format!("rollout-2026-12-26T15-01-34-{id}.jsonl")), [count(100), count(250), empty.into(), r#"{"type":"event_msg","payload":{"type":"token_count","in"#.into()].join("\n")).unwrap();
+        let places = Places { codex: home.clone(), ..Default::default() };
+        let found = (filled(&places, id), filled(&places, "nobody"));
+        fs::remove_dir_all(&home).unwrap();
+        assert_eq!(found, (Some(Filled { size: 250, room: Some(258400) }), None));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import type { DesktopChat, ExportChat, ExportFrom, ImportEntry, ImportFrom } from "./importer";
 import type { State } from "./store";
-import type { Item, Save, Server, Skill, Tokens } from "./types";
+import type { Filled, Item, Save, Server, Skill, Tokens } from "./types";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { appDataDir } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
@@ -83,6 +83,8 @@ const real = {
   importSession: (from: ImportFrom, id: string) => invoke<{ entries: ImportEntry[]; lastReply: string | null; spent: Tokens | null }>("import_session", { from, id }),
   /** What one of Codex's subagents has done so far. Nothing until it has begun. */
   codexHelper: (id: string) => invoke<{ name: string; state: "running" | "done" | "stopped"; entries: ImportEntry[] } | null>("codex_helper", { id }),
+  /** How much of a chat Codex has in front of it, and how much fits. */
+  codexFilled: (id: string) => invoke<Filled | null>("codex_filled", { id }),
   importExportList: (path: string, from: ExportFrom) => invoke<ExportChat[]>("import_export_list", { path, from }),
   importExportRead: (path: string, from: ExportFrom, ids: string[]) => invoke<ExportChat[]>("import_export_read", { path, from, ids }),
   pickExport: () => open({ filters: [{ name: "Chat export", extensions: ["zip", "json"] }] }),
@@ -91,6 +93,11 @@ const real = {
   snapshot: (cwd: string) => invoke<{ root: string; id: string }>("snapshot", { cwd }),
   /** Which files differ between the two snapshots of a save. */
   filesChanged: (turn: Save) => invoke<string[]>("files_changed", { turn }),
+  /** The changed lines between the two snapshots of a save, unless there are too many. */
+  linesChanged: (turn: Save, most: number) => invoke<string | null>("lines_changed", { turn, most }),
+  checkCommand: (script: string) => invoke<[string, string[], Record<string, string>]>("check_command", { script }),
+  /** The checks a project most likely has. */
+  suggestChecks: (path: string) => invoke<string | null>("check_suggest", { path }),
   tidySnapshots: (turns: Save[]) => invoke<void>("snapshots_tidy", { turns }),
   undoPlan: (turns: Save[]) => invoke<Undo[]>("undo_plan", { turns }),
   undoApply: (turns: Save[], picks: Pick<Undo, "root" | "path" | "now">[]) => invoke<{ turns: Save[]; done: string[]; failed: string[] }>("undo_apply", { turns, picks }),

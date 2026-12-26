@@ -29,10 +29,13 @@ const answers = {
   agent_stop: ({ run }) => void rust.alive.delete(run),
   snapshot: ({ cwd }) => ({ root: cwd, id: String(rust.snapshots.push({ ...rust.files }) - 1) }),
   files_changed: ({ turn }) => same(rust.snapshots[turn.before], rust.snapshots[turn.after]),
+  lines_changed: () => rust.lines ?? null,
+  check_command: ({ script }) => ["checks", [script], { CI: "1" }],
   undo_apply: () => rust.undone,
   shell_command: ({ script }) => ["shell", [script]],
   keep_version: () => (Object.assign(rust.files, rust.kept.files.length ? { kept: "x" } : {}), rust.kept),
   codex_helper: ({ id }) => rust.helpers?.[id] ?? null,
+  codex_filled: ({ id }) => rust.filled?.[id] ?? null,
   notify: ({ text }) => void rust.alerts.push(text),
 };
 globalThis.__TAURI_INTERNALS__ = {

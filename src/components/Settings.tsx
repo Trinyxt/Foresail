@@ -1,12 +1,12 @@
-import { problemWith } from "../lib/catalog";
+import { modelsOf, problemWith } from "../lib/catalog";
 import { X } from "@phosphor-icons/react";
 import { version } from "../../package.json";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RELEASES } from "../lib/changelog";
 import { allTools, checkTools, loadExtras, toolOn } from "../lib/claude";
 import { findAgents } from "../lib/models";
-import { openLink } from "../lib/native";
-import { go, setInstructions, setSettings, useStore, type Theme, usePick } from "../lib/store";
+import { native, openLink } from "../lib/native";
+import { go, setChecks, setInstructions, setSettings, useStore, type Theme, usePick } from "../lib/store";
 import type { Tool } from "../lib/types";
 import { checkForUpdates, relaunch } from "../lib/updates";
 import { ImportPage } from "./ImportPage";
@@ -38,7 +38,7 @@ export function Settings() {
   return open ? <Panel /> : null;
 }
 
-const PAGES = ["General", "Instructions", "Team", "Tools", "Skills", "Remote", "Import", "Shortcuts", "What's new"] as const;
+const PAGES = ["General", "Instructions", "Team", "Checks", "Tools", "Skills", "Remote", "Import", "Shortcuts", "What's new"] as const;
 /** Opens settings on one page. */
 export const openSettings = (page: (typeof PAGES)[number]) => ((lastPage = page), useStore.setState({ settingsOpen: true, palette: false }));
 
@@ -80,6 +80,7 @@ function Panel() {
             {page === "General" && <General />}
             {page === "Instructions" && <Instructions />}
             {page === "Team" && <TeamPage />}
+            {page === "Checks" && <ChecksPage />}
             {page === "Tools" && <Tools />}
             {page === "Skills" && <Skills />}
             {page === "Remote" && <RemotePage />}
@@ -212,7 +213,89 @@ function TeamPage() {
     <>
       <p className="mb-5 text-sm text-soft">One model plans, one codes and one checks, each handing over to the next. Turn it on for a chat with Team, below the message box.</p>
       <TeamRoles />
+      <div className="mt-6"><SwarmModels /></div>
     </>
+  );
+}
+
+/** The command that checks each project, which the app runs itself when an agent has changed files. */
+function ChecksPage() {
+  const { settings, projects, draft } = usePick("settings", "projects", "draft");
+  const sorted = [...projects].sort((a, b) => Number(b.id === draft.projectId) - Number(a.id === draft.projectId));
+  const [picked, setPicked] = useState(sorted[0]?.id ?? "");
+  const [likely, setLikely] = useState("");
+  const project = projects.find((p) => p.id === picked);
+  useEffect(() => {
+    let here = true;
+    setLikely("");
+    if (project) native.suggestChecks(project.path).then((command) => here && setLikely(command ?? "")).catch(() => {});
+    return () => void (here = false);
+  }, [project?.path]);
+  const about = <p className="mb-4 text-sm text-soft">When an agent changes files, Foresail can run your project's tests by itself. If they pass, that costs no tokens. If they fail, the agent only gets the errors to fix.</p>;
+  if (!project) return <>{about}<p className="text-sm">Start a chat in a folder first, then set its checks here.</p></>;
+  const command = project.checks ?? "";
+  return (
+    <>
+      {about}
+      <div className="mb-3 flex items-center gap-3 text-sm">
+        <span>Project</span>
+        <Select className="w-60" label="Project" value={project.id} choices={sorted.map((p) => ({ value: p.id, name: `${p.name}${p.checks?.trim() ? " (has checks)" : ""}` }))} onPick={setPicked} />
+      </div>
+      <textarea
+        key={project.id}
+        aria-label={`Command that checks ${project.name}`}
+        aria-describedby="checks-hint"
+        maxLength={2000}
+        rows={3}
+        spellCheck={false}
+        placeholder={likely || "npm test"}
+        value={command}
+        onChange={(e) => setChecks(project.id, e.target.value)}
+        className="w-full shrink-0 resize-none rounded-lg bg-ground p-3 font-mono text-[13px] leading-relaxed ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink/50"
+      />
+      <div className="mt-2 mb-4 flex min-h-9 items-center gap-3">
+        <p id="checks-hint" className="flex-1 text-[13px] leading-snug text-soft">{command.trim() ? "Runs on this computer without asking, in the chat's folder. Put each command on its own line." : "Off for this project until you add a command."}</p>
+        {likely && !command.trim() && <Button onClick={() => setChecks(project.id, likely)}>Use {likely}</Button>}
+      </div>
+      <div className="border-t border-line pt-2">
+        <Row name="If they fail" hint="In every project. A goal keeps going until they pass.">
+          <Select
+            className="w-42"
+            label="If the checks fail"
+            value={settings.checkFixes}
+            choices={[{ value: 0, name: "Just tell me" }, { value: 1, name: "Fix once" }, { value: 2, name: "Fix up to twice" }, { value: 3, name: "Fix up to 3 times" }]}
+            onPick={(checkFixes) => setSettings({ checkFixes })}
+          />
+        </Row>
+      </div>
+    </>
+  );
+}
+
+/** Which model a swarm's subagents use, for each agent that can lead one. */
+function SwarmModels() {
+  const { settings, agents, catalogs, found, keys } = usePick("settings", "agents", "catalogs", "found", "keys");
+  const able = agents.filter((a) => a.driver !== "text" && found[a.command] && !problemWith(a, { found, keys }));
+  if (!able.length) return null;
+  return (
+    <Group title="Swarms">
+      <p className="mb-1 text-[13px] leading-snug text-soft">/swarm splits a big task between lots of subagents. A cheaper model for them uses less of your limit, and the chat's own model still leads.</p>
+      {able.map((a) => {
+        const value = settings.swarmModels[a.id] ?? "";
+        const models = modelsOf(a, catalogs).filter((m) => m.id);
+        return (
+          <Row key={a.id} name={`${a.name}'s subagents`}>
+            <Select
+              className="w-60"
+              label={`Model for ${a.name}'s subagents`}
+              value={value}
+              choices={[{ value: "", name: "Same as the chat" }, ...(value && !models.some((m) => m.id === value) ? [{ value, name: value }] : []), ...models.map((m) => ({ value: m.id, name: m.name, group: m.older ? "More models" : undefined }))]}
+              onPick={(model) => setSettings({ swarmModels: { ...settings.swarmModels, [a.id]: model } })}
+            />
+          </Row>
+        );
+      })}
+    </Group>
   );
 }
 

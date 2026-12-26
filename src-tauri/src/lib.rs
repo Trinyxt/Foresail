@@ -1,4 +1,5 @@
 mod agents;
+mod checks;
 mod extras;
 mod files;
 mod git;
@@ -54,6 +55,7 @@ pub fn run() {
             import::import_sessions,
             import::import_session,
             import::codex_helper,
+            import::codex_filled,
             import::import_export_list,
             import::import_export_read,
             git::chat_folder,
@@ -71,6 +73,9 @@ pub fn run() {
             terminal::terminal_resize,
             terminal::terminal_end,
             undo::files_changed,
+            undo::lines_changed,
+            checks::check_command,
+            checks::check_suggest,
             undo::snapshot,
             undo::snapshots_tidy,
             undo::undo_apply,

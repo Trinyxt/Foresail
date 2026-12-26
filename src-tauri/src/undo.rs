@@ -288,6 +288,11 @@ impl Store {
             .collect())
     }
 
+    fn lines(&self, a: &str, b: &str, most: usize, until: Instant) -> Result<Option<String>, String> {
+        let out = self.git(&["diff-tree", "-r", "-p", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", &format!("{a}:files"), &format!("{b}:files")], b"", until)?;
+        Ok((out.len() <= most).then(|| String::from_utf8_lossy(&out).trim_end().to_string()))
+    }
+
     /// Works out what undoing these turns, oldest first, would do to the files as they are in `current`.
     fn plan(&self, turns: &[Turn], current: &str, until: Instant) -> Result<Vec<Undo>, String> {
         struct Seen {
@@ -436,6 +441,16 @@ pub fn files_changed(app: AppHandle, state: State<Snapshots>, turn: Turn) -> Res
     Ok(store.plan(&[turn], &after, Instant::now() + PATIENCE)?.into_iter().map(|u| u.path).collect())
 }
 
+/// The changed lines between a turn's two snapshots. Nothing when that's more than `most` letters.
+#[tauri::command(async)]
+pub fn lines_changed(app: AppHandle, state: State<Snapshots>, turn: Turn, most: usize) -> Result<Option<String>, String> {
+    let store = Store::at(&base(&app)?, Path::new(&turn.root));
+    let folder = state.using(&store.dir);
+    let _one = folder.lock().unwrap_or_else(|e| e.into_inner());
+    let after = turn.after.ok_or("There's nothing to compare with.")?;
+    store.lines(&turn.before, &after, most, Instant::now() + PATIENCE)
+}
+
 /// What undoing these turns would do.
 #[tauri::command(async)]
 pub fn undo_plan(app: AppHandle, state: State<Snapshots>, turns: Vec<Turn>) -> Result<Vec<Undo>, String> {
@@ -569,6 +584,20 @@ mod tests {
         let out = quiet("git").args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.autocrlf=true"]).args(args).current_dir(root).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8_lossy(&out.stdout).to_string()
+    }
+
+    #[test]
+    fn shows_the_changed_lines() {
+        let p = Place::new("lines", false);
+        p.put("a.txt", "one\ntwo\n");
+        let turn = p.turn(|| {
+            p.put("a.txt", "one\n2\n");
+            p.put("new.txt", "hi\n");
+        });
+        let after = turn.after.unwrap();
+        let said = p.store.lines(&turn.before, &after, 5000, soon()).unwrap().unwrap();
+        assert!(said.contains("-two\n+2") && said.contains("+hi"), "{said}");
+        assert_eq!(p.store.lines(&turn.before, &after, 20, soon()).unwrap(), None);
     }
 
     #[test]

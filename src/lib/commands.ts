@@ -4,7 +4,7 @@ import { askAside, send, startThreads } from "./runner";
 import { go, patchThread, setDraft, showSubagents, useStore } from "./store";
 import { runInTerminal } from "./terminals";
 import type { Agent, Attachment, Command, Thread } from "./types";
-import { exportThread, forkThread, runGoal, runLoop, runPlan, sendCommand } from "./workflows";
+import { exportThread, forkThread, runGoal, runLoop, runPlan, sendCommand, shrink } from "./workflows";
 
 export interface AppCommand extends Command {
   /** The app does this itself instead of sending it to the agent. */
@@ -59,7 +59,7 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
   ];
   if (document.querySelector(`[data-pane="${id}"] [aria-label="Effort for ${agent?.name}"]`)) list.splice(1, 0, { name: "effort", hint: "Choose how hard it thinks", run: () => press(id, `Effort for ${agent!.name}`) });
   // Claude has a real one, which frees up space.
-  if (agent?.driver !== "claude") list.push({ name: "compact", hint: "Sum up the chat so far", spare: true, run: () => sendCommand(id, "/compact") });
+  if (agent?.driver !== "claude") list.push({ name: "compact", hint: "Shrink the chat to a short summary, to save tokens", spare: true, run: () => shrink(id) });
   if (agent?.driver === "claude") {
     const start = `${agent.command.includes(" ") ? "& " : ""}${[agent.command, ...agent.args, ...(useStore.getState().settings.ownAccount ? ["--setting-sources=project,local"] : []), "auth", "login"].map(quote).join(" ")}`;
     list.unshift({ name: "btw", hint: "Ask something on the side, in a chat of its own on the right", args: "[question]", run: (question) => askAside(id, question) });

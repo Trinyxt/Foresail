@@ -153,6 +153,7 @@ export const demo: Native = {
   updateRelaunch: async () => location.reload(),
   importExportList: async () => [],
   codexHelper: async () => null,
+  codexFilled: async () => null,
   importExportRead: async () => [],
   pickExport: async () => null,
   chatFolder: async (name) => `D:/chats/${name}`,
@@ -160,6 +161,9 @@ export const demo: Native = {
   worktree: async (_c, name) => ({ path: `D:/copies/${name}`, branch: `foresail/${name}` }),
   snapshot: async (root) => ({ root, id: "same" }),
   filesChanged: async () => [],
+  linesChanged: async () => null,
+  checkCommand: async (script) => ["cmd", [script], {}],
+  suggestChecks: async () => "npm test",
   tidySnapshots: async () => {},
   undoPlan: async () => [
     { root: "D:/code/harbor", path: "test/checkout.test.ts", kind: "changed", touched: false, now: "1" },

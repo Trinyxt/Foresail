@@ -6,7 +6,7 @@ import { allowedEffort } from "./catalog";
 import { addItem, closeOpenItems, patchItem, patchThread, threadById, uid, useStore } from "./store";
 import { addStep, findHelper, patchDeep, patchHelper, took, wrote, type Helper } from "./helpers";
 import { BLOCKED } from "./team";
-import type { Agent, Attachment, Item, Question, TeamRole, Thread, Tokens } from "./types";
+import type { Agent, Attachment, Filled, Item, Question, TeamRole, Thread, Tokens } from "./types";
 
 /** What one agent needs to take a turn, and how to read what it prints. */
 export interface Turn {
@@ -23,6 +23,8 @@ export interface TurnContext {
   images: Record<string, string>;
   /** The job this is, when a team shares the task. */
   role?: TeamRole;
+  /** The model for its subagents, when they shouldn't use its own. */
+  helperModel?: string;
   /** Tokens this turn took. */
   spent(tokens: Tokens): void;
   /** Something happened that it didn't print. */
@@ -104,11 +106,18 @@ const resultText = (content: Json): string =>
 
 /** A short transcript, for an agent joining a thread it hasn't seen. */
 function catchUp(thread: Thread, prompt: string, most = 24_000) {
-  const past = thread.items
-    .slice(0, thread.items.findLastIndex((i) => i.kind === "user"))
+  const before = thread.items.slice(0, thread.items.findLastIndex((i) => i.kind === "user"));
+  const at = before.findLastIndex((i) => i.kind === "text" && i.summary);
+  const summed = before[at];
+  // What was summed up is left out, or shrinking a chat would be for nothing.
+  const summary = summed?.kind === "text" ? `Summary of everything before this:\n\n${summed.text.slice(0, 16_000)}`.slice(0, Math.max(0, most)) : "";
+  const past = before
+    .slice(at + 1)
     .flatMap((i) => (i.kind === "user" ? [`User: ${i.text}`] : i.kind === "text" ? [`Assistant: ${i.text}`] : []))
     .join("\n\n");
-  return past && most > 0 ? `Here is the conversation so far:\n\n${past.slice(-most)}\n\nContinue from there. The new message is:\n\n${prompt}` : prompt;
+  const room = most - summary.length;
+  const known = [summary, room > 0 && past.slice(-room)].filter(Boolean).join("\n\n");
+  return known ? `Here is the conversation so far:\n\n${known}\n\nContinue from there. The new message is:\n\n${prompt}` : prompt;
 }
 
 const withFiles = (prompt: string, paths: string[]) => (paths.length ? `${prompt}\n\nAttached files:\n${paths.map((p) => `- ${p}`).join("\n")}`.trim() : prompt);
@@ -130,6 +139,12 @@ function without(all: Record<string, string> | undefined, key: string) {
   return rest;
 }
 
+const fill = (threadId: string, agentId: string, filled: Filled | undefined) =>
+  patchThread(threadId, (t) => {
+    const { [agentId]: _, ...rest } = t.filled ?? {};
+    return { filled: filled ? { ...rest, [agentId]: filled } : rest };
+  });
+
 const effortFor = (thread: Thread, agent: Agent) => allowedEffort(thread.effort, agent, thread.model, useStore.getState().catalogs);
 
 /* ---- Claude Code: JSON lines both ways, so it can stop and ask ---- */
@@ -139,7 +154,7 @@ const NEXT = 2000;
 /** The same, when the last one has only just ended and Claude has yet to read what it reported. */
 const WAKE = 60_000;
 
-function claude({ run, thread, agent, prompt, files, images, role, spent, done }: TurnContext): Turn {
+function claude({ run, thread, agent, prompt, files, images, role, helperModel, spent, done }: TurnContext): Turn {
   /** Replies the CLI writes itself: a command's result, or what went wrong. Which one shows at the end. */
   let said = "";
   const { id, cwd } = thread;
@@ -176,6 +191,10 @@ function claude({ run, thread, agent, prompt, files, images, role, spent, done }
   const message = { type: "user", message: { role: "user", content: pictures.length ? [...pictures, ...(words ? [{ type: "text", text: words }] : [])] : words } };
 
   const server = serverFor(agent, thread.model);
+  if (helperModel) server.env = { ...server.env, CLAUDE_CODE_SUBAGENT_MODEL: helperModel };
+  /** How much Claude read for its latest reply, and the model that did. */
+  let size = 0;
+  let reader = "";
 
   /* Subagents. What they do comes marked with the tool call that started them. */
   /** The ones Claude isn't waiting for. They keep the turn open. */
@@ -274,6 +293,8 @@ function claude({ run, thread, agent, prompt, files, images, role, spent, done }
         // It would retry for minutes, but a rejected sign-in won't fix itself.
         done(agent.server ? `${agent.name} didn't accept your key. Add a new one on the Agents page, then send this again.` : `${agent.name} couldn't sign in. Type /login below to sign in again, or check the server and token in its settings, then send this again.`);
       } else if (m.type === "system" && m.subtype === "compact_boundary") {
+        size = 0;
+        if (!fresh) fill(id, agent.id, undefined);
         addItem(id, { id: uid(), kind: "text", agentId: agent.id, text: "The conversation so far has been summarised to free up space." });
       } else if (m.type === "stream_event" && m.event?.type === "content_block_delta") {
         if (m.event.delta.type === "text_delta") text.append(m.event.delta.text);
@@ -284,6 +305,11 @@ function claude({ run, thread, agent, prompt, files, images, role, spent, done }
           return;
         }
         lastReply = m.uuid ?? lastReply;
+        const read = m.message.usage;
+        if (read) {
+          size = (read.input_tokens ?? 0) + (read.cache_creation_input_tokens ?? 0) + (read.cache_read_input_tokens ?? 0);
+          reader = m.message.model ?? "";
+        }
         for (const block of m.message.content) {
           if (block.type === "text") text.settle(block.text);
           if (block.type === "thinking") thinking.settle(block.thinking);
@@ -307,6 +333,7 @@ function claude({ run, thread, agent, prompt, files, images, role, spent, done }
         // Only this adds up what subagents used too.
         if (each && each.length) for (const e of each) spent({ fresh: (e.inputTokens ?? 0) + (e.cacheCreationInputTokens ?? 0), reused: e.cacheReadInputTokens ?? 0, written: e.outputTokens ?? 0 });
         else if (u) spent({ fresh: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), reused: u.cache_read_input_tokens ?? 0, written: u.output_tokens ?? 0 });
+        if (size && !fresh) fill(id, agent.id, { size, room: m.modelUsage?.[reader]?.contextWindow });
         const failed = m.is_error || m.subtype !== "success";
         const reached = lastReply || before;
         if (!failed && reached && !fresh) patchThread(id, (t) => ({ at: { ...t.at, [agent.id]: reached } }));
@@ -408,7 +435,7 @@ function followHelpers(threadId: string, agentId: string, cwd: string, heard: ()
   };
 }
 
-function codex({ thread, agent, prompt, files, role, spent, heard, done }: TurnContext): Turn {
+function codex({ thread, agent, prompt, files, role, helperModel, spent, heard, done }: TurnContext): Turn {
   const { id, cwd } = thread;
   // The checker starts with a clear head, outside the conversation.
   const fresh = role === "check";
@@ -424,6 +451,7 @@ function codex({ thread, agent, prompt, files, role, spent, heard, done }: TurnC
   if (model) args.push("-m", model);
   const effort = effortFor(thread, agent);
   if (effort) args.push("-c", `model_reasoning_effort=${effort}`);
+  if (helperModel) args.push("-c", `agents.default_subagent_model=${helperModel}`);
   for (const f of files) if (f.image) args.push(`--image=${f.path}`);
   args.push("-");
   const full = withFiles(prompt, pathsToMention(files));
@@ -449,7 +477,11 @@ function codex({ thread, agent, prompt, files, role, spent, heard, done }: TurnC
           const since = (k: keyof Tokens) => Math.max(0, total[k] - (seen?.[k] ?? 0));
           spent({ fresh: since("fresh"), reused: since("reused"), written: since("written") });
           const key = session;
-          if (!fresh) patchThread(id, (t) => ({ counted: { ...t.counted, [key]: total } }));
+          if (!fresh) {
+            patchThread(id, (t) => ({ counted: { ...t.counted, [key]: total } }));
+            // Not when the chat was just shrunk, since that size is gone.
+            native.codexFilled(key).then((f) => f && threadById(id)?.sessions[agent.id] === key && fill(id, agent.id, f), () => {});
+          }
         }
         helpers.end();
         done();

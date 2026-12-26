@@ -2,7 +2,8 @@ import { Fragment, useEffect } from "react";
 import { useStore, usePick } from "../lib/store";
 import type { Head, Limit } from "../lib/types";
 import { addTokens, count, refreshUsage, totalOf } from "../lib/usage";
-import { Dot, Popover } from "./ui";
+import { shrink } from "../lib/workflows";
+import { Button, Dot, Popover } from "./ui";
 
 const when = (at: number) => new Date(at).toLocaleString(undefined, at - Date.now() < 20 * 3_600_000 ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
 
@@ -84,11 +85,13 @@ export function TokenCounter({ thread }: { thread: Head }) {
   const agents = useStore((s) => s.agents);
   const used = Object.entries(thread.used ?? {});
   if (!used.length) return null;
+  const filled = thread.filled?.[thread.agentId];
+  const now = agents.find((a) => a.id === thread.agentId);
   const all = used.reduce((sum, [, t]) => addTokens(sum, t), { fresh: 0, reused: 0, written: 0 });
   const rows = [...used.map(([id, t]) => ({ id, agent: agents.find((a) => a.id === id), t })), ...(used.length > 1 ? [{ id: "all", agent: undefined, t: all }] : [])];
   return (
     <Popover label="Tokens used in this chat" up={false} align="right" width={360} trigger={<span className="tabular-nums">{count(totalOf(all))} tokens</span>}>
-      {() => (
+      {(close) => (
         <div className="p-2.5">
           <table className="w-full text-sm tabular-nums">
             <thead className="text-[13px] text-soft">
@@ -104,6 +107,16 @@ export function TokenCounter({ thread }: { thread: Head }) {
             </tbody>
           </table>
           <p className="mt-2 text-[13px] leading-snug text-soft">The agent reads the conversation again for every step. Those reused tokens cost much less than new ones.</p>
+          {filled && now && (
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="flex justify-between gap-3 text-sm"><span>{now.name} now reads</span><span className="tabular-nums">{count(filled.size)}{filled.room ? ` of ${count(filled.room)}` : ""} tokens</span></p>
+              {!!filled.room && <span className="mt-1.5 flex"><Bar used={Math.min(100, (filled.size / filled.room) * 100)} color={now.color} /></span>}
+              <div className="mt-2.5 flex items-center gap-3">
+                <p className="flex-1 text-[13px] leading-snug text-soft">Shrinking keeps a short summary in its place. You can still read the whole chat here.</p>
+                <Button onClick={() => (close(), shrink(thread.id))}>Shrink chat</Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </Popover>
