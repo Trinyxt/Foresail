@@ -78,7 +78,7 @@ function Dialog({ threadId, itemId }: { threadId: string; itemId: string }) {
         {item?.kind === "user" ? (
           <p className="mt-2 text-sm leading-relaxed text-soft">Files go back to how they were before <span className="font-medium break-words text-ink">{item.text.split("\n")[0].slice(0, 90) || "this message"}</span></p>
         ) : (
-          <p className="mt-2 text-sm leading-relaxed text-soft">{redo ? "The changes you undid are put back in." : "Files go back to how they were before you redid the changes."}</p>
+          <p className="mt-2 text-sm leading-relaxed text-soft">{item?.kind === "step" ? "Files go back to how they were before the check." : redo ? "The changes you undid are put back in." : "Files go back to how they were before you redid the changes."}</p>
         )}
         {!files ? (
           <p role="status" className="mt-4 text-sm text-soft">Looking at what changed</p>

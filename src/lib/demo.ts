@@ -148,6 +148,7 @@ export const demo: Native = {
   tidyChatFolder: async () => {},
   worktree: async (_c, name) => ({ path: `D:/copies/${name}`, branch: `foresail/${name}` }),
   snapshot: async (root) => ({ root, id: "same" }),
+  filesChanged: async () => [],
   tidySnapshots: async () => {},
   undoPlan: async () => [
     { root: "D:/code/harbor", path: "test/checkout.test.ts", kind: "changed", touched: false, now: "1" },

@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { chat, claudeSays, fresh, runner, rust, server, sleep, store, until } from "./app.mjs";
+
+after(() => server.close());
+const idle = () => !["working", "waiting"].includes(chat("c").status);
+const kinds = (kind) => chat("c").items.filter((i) => i.kind === kind);
+const starts = () => rust.calls.filter(([name]) => name === "agent_start").map(([, o]) => o);
+const flag = (o, name) => o.args[o.args.indexOf(name) + 1];
+
+test("reads a Claude turn", async () => {
+  fresh();
+  rust.agent = ({ say, exit }) => {
+    say({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Edit", input: { file_path: "C:/p/a.ts" } }] } });
+    say({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "done" }] } });
+    say("not json");
+    claudeSays(say, "All set.");
+    exit();
+  };
+  runner.send("c", "go");
+  await until(idle);
+  assert.equal(chat("c").status, "idle");
+  assert.deepEqual([kinds("tool")[0].label, kinds("tool")[0].detail, kinds("tool")[0].state], ["Edit", "a.ts", "done"]);
+  assert.equal(kinds("text")[0].text, "All set.");
+  assert.equal(chat("c").sessions.claude, "s1");
+  assert.deepEqual(kinds("end")[0].tokens, { fresh: 10, reused: 5, written: 3 });
+  assert.match(rust.alerts[0], /^Finished/);
+});
+
+test("reads a Codex turn", async () => {
+  fresh({ agentId: "codex" });
+  rust.agent = ({ say, exit }) => {
+    say({ type: "thread.started", thread_id: "x1" });
+    say({ type: "item.completed", item: { id: "0", type: "command_execution", command: "npm test", exit_code: 1, aggregated_output: "no", status: "completed" } });
+    say({ type: "item.completed", item: { id: "1", type: "agent_message", text: "Tests fail." } });
+    say({ type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 2 } });
+    exit();
+  };
+  runner.send("c", "go");
+  await until(idle);
+  assert.deepEqual([kinds("tool")[0].state, kinds("text")[0].text, chat("c").sessions.codex], ["failed", "Tests fail.", "x1"]);
+  assert.deepEqual(kinds("end")[0].tokens, { fresh: 6, reused: 4, written: 2 });
+});
+
+test("says why an agent died", async () => {
+  fresh();
+  rust.agent = ({ exit }) => exit(3);
+  runner.send("c", "go");
+  await until(idle);
+  assert.equal(chat("c").status, "failed");
+  assert.match(kinds("error")[0].text, /exit code 3/);
+});
+
+test("stops an agent that was only just starting", async () => {
+  fresh();
+  let go;
+  rust.starting = () => new Promise((r) => (go = r));
+  runner.send("c", "go");
+  await until(() => go);
+  runner.stop("c");
+  assert.equal(chat("c").status, "idle");
+  go();
+  await sleep(50);
+  assert.equal(rust.alive.size, 0, "it kept running");
+});
+
+test("stops a command that was only just starting", async () => {
+  fresh();
+  let go;
+  rust.starting = () => new Promise((r) => (go = r));
+  runner.send("c", "!npm run dev");
+  await until(() => go);
+  runner.stopShell("c", kinds("shell")[0].id);
+  go();
+  await sleep(50);
+  assert.equal(rust.alive.size, 0, "it kept running");
+});
+
+test("sends queued messages in order, and keeps them when stopped", async () => {
+  fresh();
+  rust.agent = ({ say, exit }) => (claudeSays(say, "ok"), exit());
+  runner.send("c", "one");
+  runner.send("c", "two");
+  runner.send("c", "three");
+  await until(() => idle() && kinds("end").length === 3);
+  assert.deepEqual(kinds("user").map((i) => i.text), ["one", "two", "three"]);
+
+  rust.agent = () => {};
+  runner.send("c", "four");
+  runner.send("c", "five");
+  await until(() => rust.alive.size);
+  runner.stop("c");
+  assert.deepEqual(chat("c").queue.map((q) => q.text), ["five"]);
+  rust.agent = ({ say, exit }) => (claudeSays(say, "ok"), exit());
+  runner.sendQueued("c");
+  await until(() => idle() && kinds("end").length === 5);
+  assert.deepEqual([kinds("user").at(-1).text, chat("c").queue.length], ["five", 0]);
+});
+
+/** Plays a team. `check` gives each verdict in turn, and may change files. */
+function crew(check) {
+  let checks = 0;
+  const heard = [];
+  rust.agent = ({ say, exit, input }) => {
+    const text = JSON.parse(input).message.content;
+    heard.push(text);
+    const end = (words) => (claudeSays(say, words), exit());
+    if (/You are the checker/.test(text)) return end(check(checks++));
+    if (/You are the planner/.test(text)) return end("The plan.");
+    rust.files["by-command.ts"] = String(heard.length);
+    end("Coded.");
+  };
+  return heard;
+}
+
+test("a team that ends well", async () => {
+  fresh({ team: true });
+  rust.files = { "mine.ts": "1" };
+  const heard = crew(() => "Fine.\n[verdict: pass]");
+  runner.send("c", "go");
+  await until(idle);
+  assert.equal(chat("c").status, "idle");
+  assert.deepEqual(kinds("step").map((s) => [s.role, s.verdict]), [["plan", undefined], ["code", undefined], ["check", "pass"]]);
+  assert.match(heard[2], /Files that changed:\n- by-command\.ts\n/, "the checker isn't told about files changed with commands");
+  assert.equal(kinds("step")[2].changed, undefined);
+  // Only the coder gets to use the tools that change files.
+  const blocked = starts().map((o) => (o.args.includes("--disallowedTools") ? o.args.slice(o.args.indexOf("--disallowedTools")).includes("Write") : false));
+  assert.deepEqual(blocked, [true, false, true]);
+  assert.equal(flag(starts()[0], "--permission-mode"), "plan");
+});
+
+test("a team whose checker still finds problems hasn't finished", async () => {
+  fresh({ team: true });
+  crew(() => "Broken.\n[verdict: problems]");
+  runner.send("c", "go");
+  await until(idle);
+  assert.equal(kinds("step").length, 5);
+  assert.equal(chat("c").status, "failed");
+  assert.match(kinds("error").at(-1).text, /still found problems/);
+  assert.match(rust.alerts.at(-1), /^Failed: .*problems/);
+});
+
+test("a team that gets it right after a fix", async () => {
+  fresh({ team: true });
+  crew((n) => (n ? "[verdict: pass]" : "Broken.\n[verdict: problems]"));
+  runner.send("c", "go");
+  await until(idle);
+  assert.equal(chat("c").status, "idle");
+  assert.deepEqual(kinds("step").map((s) => s.verdict).filter(Boolean), ["problems", "pass"]);
+});
+
+for (const words of ["I couldn't run it.\n[verdict: unclear]", "Looks nice."])
+  test(`a checker that can't tell: ${words.split("\n").at(-1)}`, async () => {
+    fresh({ team: true });
+    crew(() => words);
+    runner.send("c", "go");
+    await until(idle);
+    assert.equal(kinds("step").at(-1).verdict, "unclear");
+    assert.doesNotMatch(kinds("text").at(-1).text, /verdict/);
+    assert.match(rust.alerts.at(-1), /checker couldn't tell/);
+  });
+
+test("shows what the checker changed itself", async () => {
+  fresh({ team: true });
+  crew(() => ((rust.files["sneaky.ts"] = "x"), "[verdict: pass]"));
+  runner.send("c", "go");
+  await until(idle);
+  const step = kinds("step").at(-1);
+  assert.deepEqual(step.changed, ["sneaky.ts"]);
+  const { canUndo, savesFrom } = await server.ssrLoadModule("/src/lib/undo.ts");
+  assert.ok(canUndo(chat("c"), step.id));
+  assert.equal(savesFrom(chat("c").items, step.id).length, 1);
+  // Its part is already in the message's own.
+  assert.equal(savesFrom(chat("c").items, kinds("user")[0].id).length, 1);
+});
+
+test("a team still works without snapshots", async () => {
+  fresh({ team: true });
+  const heard = crew(() => "[verdict: pass]");
+  rust.snapshots.push = () => { throw new Error("too big"); };
+  runner.send("c", "go");
+  await until(idle);
+  assert.equal(chat("c").status, "idle");
+  assert.match(heard[2], /You are the checker/);
+});
+
+// Last, because from here on the store is saved.
+test("keeps queued messages when the app closes on a busy chat", async () => {
+  fresh({ status: "working", queue: [{ text: "next" }, { text: "after that" }] });
+  const { items, ...thread } = chat("c");
+  rust.saved = { state: { threads: [thread], settings: { autoName: false } }, chats: { c: items } };
+  await store.restore();
+  assert.equal(chat("c").status, "idle");
+  assert.deepEqual(chat("c").queue.map((q) => q.text), ["next", "after that"]);
+  assert.equal(rust.alive.size, 0, "nothing is sent until you say so");
+});

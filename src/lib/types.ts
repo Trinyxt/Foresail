@@ -148,7 +148,7 @@ export type Item =
   /** Files put back to how they were, or a redo of that. */
   | { id: string; kind: "undo"; redo: boolean; files: string[]; failed?: string[]; saves: Save[]; reversed?: boolean }
   /** Where one of the team takes over. */
-  | { id: string; kind: "step"; role: TeamRole; agentId?: string; model: string; fixing?: boolean; answered?: boolean; state: "running" | "done" | "stopped"; verdict?: "pass" | "problems" | "unclear" }
+  | { id: string; kind: "step"; role: TeamRole; agentId?: string; model: string; fixing?: boolean; answered?: boolean; state: "running" | "done" | "stopped"; verdict?: "pass" | "problems" | "unclear"; /** What the checker changed, though it was asked not to. */ changed?: string[]; saves?: Save[] }
   | { id: string; kind: "end"; seconds: number; stopped?: boolean; tokens?: Tokens };
 
 /** A folder of threads in the sidebar. */

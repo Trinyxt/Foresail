@@ -1,0 +1,73 @@
+// Runs the app's own code in Node, with a stand-in for everything on the Rust side.
+import { createServer } from "vite";
+
+globalThis.window = globalThis;
+globalThis.isTauri = true;
+globalThis.document = { hasFocus: () => false, addEventListener() {}, documentElement: { classList: { toggle() {} }, style: {} } };
+globalThis.addEventListener ??= () => {};
+globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
+
+const callbacks = new Map();
+const listeners = {};
+let ids = 0;
+/** What the pretend Rust side has been told to do, and what it does about it. */
+export const rust = { calls: [], alive: new Map(), alerts: [], files: {}, snapshots: [], agent: () => {}, starting: async () => {}, saved: null };
+
+const same = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => a[f] !== b[f]).sort();
+const answers = {
+  "plugin:event|listen": ({ event, handler }) => void (listeners[event] = callbacks.get(handler)),
+  load_state: () => rust.saved ?? { state: null, chats: {} },
+  async agent_start(o) {
+    await rust.starting(o);
+    rust.alive.set(o.run, o);
+    const say = (m) => listeners["agent-line"]({ payload: { run: o.run, stream: "out", line: typeof m === "string" ? m : JSON.stringify(m) } });
+    const exit = (code = 0) => rust.alive.delete(o.run) && listeners["agent-exit"]({ payload: { run: o.run, code } });
+    // After the window has heard that it started.
+    setTimeout(() => rust.alive.has(o.run) && rust.agent({ ...o, say, exit }), 5);
+  },
+  agent_stop: ({ run }) => void rust.alive.delete(run),
+  snapshot: ({ cwd }) => ({ root: cwd, id: String(rust.snapshots.push({ ...rust.files }) - 1) }),
+  files_changed: ({ turn }) => same(rust.snapshots[turn.before], rust.snapshots[turn.after]),
+  shell_command: ({ script }) => ["shell", [script]],
+  notify: ({ text }) => void rust.alerts.push(text),
+};
+globalThis.__TAURI_INTERNALS__ = {
+  transformCallback: (f) => (callbacks.set(++ids, f), ids),
+  invoke: async (name, args) => {
+    rust.calls.push([name, args]);
+    return answers[name]?.(args) ?? null;
+  },
+  metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+};
+
+export const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true, include: [] } });
+export const [store, runner, alerts, team] = await Promise.all(["store", "runner", "alerts", "team"].map((f) => server.ssrLoadModule(`/src/lib/${f}.ts`)));
+await runner.connectRunner();
+await alerts.connectAlerts();
+
+export const chat = (id) => store.useStore.getState().threads.find((t) => t.id === id);
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function until(what, limit = 5000) {
+  for (const end = Date.now() + limit; Date.now() < end; await sleep(5)) if (what()) return;
+  throw new Error(`Waited too long for ${what}`);
+}
+
+/** Starts over with one chat. */
+export function fresh(thread = {}, agents) {
+  Object.assign(rust, { calls: [], alerts: [], files: {}, snapshots: [], agent: () => {}, starting: async () => {} });
+  rust.alive.clear();
+  const { settings, agents: usual } = store.useStore.getState();
+  store.useStore.setState({
+    view: { page: "home" },
+    agents: agents ?? usual,
+    settings: { ...settings, autoName: false, team: { ...team.DEFAULT_TEAM, fixes: 1 } },
+    threads: [{ id: "c", title: "Chat", titled: true, projectId: "p", cwd: "C:/p", agentId: "claude", model: "", mode: "full", plan: false, sessions: {}, items: [], status: "idle", unread: false, settled: false, queue: [], updatedAt: 0, ...thread }],
+  });
+}
+
+/** Claude Code finishing a turn. */
+export const claudeSays = (say, text) => {
+  say({ type: "system", subtype: "init", session_id: "s1" });
+  say({ type: "assistant", uuid: "r1", message: { content: [{ type: "text", text }] } });
+  say({ type: "result", subtype: "success", result: text, usage: { input_tokens: 10, cache_read_input_tokens: 5, output_tokens: 3 } });
+};

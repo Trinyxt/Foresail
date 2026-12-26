@@ -426,6 +426,16 @@ pub fn snapshot(app: AppHandle, state: State<Snapshots>, cwd: String) -> Result<
     Ok(Snapshot { root: store.root.display().to_string(), id })
 }
 
+/// The files that differ between a turn's two snapshots.
+#[tauri::command(async)]
+pub fn files_changed(app: AppHandle, state: State<Snapshots>, turn: Turn) -> Result<Vec<String>, String> {
+    let store = Store::at(&base(&app)?, Path::new(&turn.root));
+    let folder = state.using(&store.dir);
+    let _one = folder.lock().unwrap_or_else(|e| e.into_inner());
+    let after = turn.after.clone().ok_or("There's nothing to compare with.")?;
+    Ok(store.plan(&[turn], &after, Instant::now() + PATIENCE)?.into_iter().map(|u| u.path).collect())
+}
+
 /// What undoing these turns would do.
 #[tauri::command(async)]
 pub fn undo_plan(app: AppHandle, state: State<Snapshots>, turns: Vec<Turn>) -> Result<Vec<Undo>, String> {

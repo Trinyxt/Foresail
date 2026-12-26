@@ -161,6 +161,9 @@ pub fn agent_start(
     let out = pump(app.clone(), run.clone(), "out", stdout);
     let err = pump(app.clone(), run.clone(), "err", stderr);
 
+    // Before the input goes in, which can take as long as the agent likes. It can be stopped from here on.
+    registry.0.lock().unwrap().insert(run.clone(), Running { child: child.clone(), stdin: None, pid });
+
     if let (Some(pipe), Some(text)) = (stdin.as_mut(), input) {
         // A tool that ignores its input may already have closed the pipe; that isn't a failure.
         let _ = pipe.write_all(text.as_bytes());
@@ -169,7 +172,9 @@ pub fn agent_start(
     if !keep_open {
         stdin = None;
     }
-    registry.0.lock().unwrap().insert(run.clone(), Running { child: child.clone(), stdin, pid });
+    if let Some(r) = registry.0.lock().unwrap().get_mut(&run) {
+        r.stdin = stdin;
+    }
 
     thread::spawn(move || {
         let _ = out.join();

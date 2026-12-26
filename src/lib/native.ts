@@ -47,6 +47,9 @@ export interface Saved {
   chats: Record<string, Item[]>;
 }
 
+/** Agents that are being started, and whether they were stopped before that was done. */
+const starting = new Map<string, boolean>();
+
 const real = {
   async listen(h: Handlers) {
     await listen<{ run: string; stream: "out" | "err"; line: string }>("agent-line", ({ payload: p }) => h.line(p.run, p.stream, p.line));
@@ -56,10 +59,22 @@ const real = {
   /** `state` is null when only conversations changed. */
   save: (state: string | null, chats: Record<string, string>, gone: string[]) => invoke<void>("save_state", { state, chats, gone }),
   find: (commands: string[]) => invoke<Record<string, string | null>>("find_commands", { commands }),
-  start: (o: StartOptions) => invoke<void>("agent_start", { ...o }),
+  async start(o: StartOptions) {
+    starting.set(o.run, false);
+    try {
+      await invoke<void>("agent_start", { ...o });
+      if (starting.get(o.run)) await invoke<void>("agent_stop", { run: o.run });
+    } finally {
+      starting.delete(o.run);
+    }
+  },
   write: (run: string, line: string) => invoke<void>("agent_write", { run, line }),
   finish: (run: string) => invoke<void>("agent_finish", { run }),
-  stop: (run: string) => invoke<void>("agent_stop", { run }),
+  stop(run: string) {
+    // There may be nothing to stop yet, so it's stopped again as soon as there is.
+    if (starting.has(run)) starting.set(run, true);
+    return invoke<void>("agent_stop", { run });
+  },
   repo: (cwd: string) => invoke<{ branch: string; has_commits: boolean } | null>("git_repo", { cwd }),
   changes: (cwd: string) => invoke<Change[]>("git_changes", { cwd }),
   worktree: (cwd: string, name: string) => invoke<{ path: string; branch: string }>("git_worktree", { cwd, name }),
@@ -72,6 +87,8 @@ const real = {
   chatFolder: (name: string) => invoke<string>("chat_folder", { name }),
   tidyChatFolder: (path: string) => invoke<void>("chat_folder_tidy", { path }),
   snapshot: (cwd: string) => invoke<{ root: string; id: string }>("snapshot", { cwd }),
+  /** Which files differ between the two snapshots of a save. */
+  filesChanged: (turn: Save) => invoke<string[]>("files_changed", { turn }),
   tidySnapshots: (turns: Save[]) => invoke<void>("snapshots_tidy", { turns }),
   undoPlan: (turns: Save[]) => invoke<Undo[]>("undo_plan", { turns }),
   undoApply: (turns: Save[], picks: Pick<Undo, "root" | "path" | "now">[]) => invoke<{ turns: Save[]; done: string[]; failed: string[] }>("undo_apply", { turns, picks }),

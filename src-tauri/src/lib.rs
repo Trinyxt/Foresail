@@ -65,6 +65,7 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_end,
+            undo::files_changed,
             undo::snapshot,
             undo::snapshots_tidy,
             undo::undo_apply,

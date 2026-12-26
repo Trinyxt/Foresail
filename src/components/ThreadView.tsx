@@ -5,7 +5,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { decidePlan, editMessage, runOf, send, stop, stopShell } from "../lib/runner";
+import { decidePlan, editMessage, runOf, send, sendQueued, stop, stopShell } from "../lib/runner";
 import { patchThread, threadById, useHead, useStore } from "../lib/store";
 import { ROLES, roleAgent } from "../lib/team";
 import { canUndo } from "../lib/undo";
@@ -141,7 +141,7 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
         {thread.queue.map((q, i) => (
           <div key={i} className="flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line">
             <p className="min-w-0 flex-1 whitespace-pre-wrap">{q.text || q.files?.map((f) => f.name).join(", ")}</p>
-            <span className="text-[13px] leading-6">Sends next</span>
+            {thread.status === "working" || thread.status === "waiting" ? <span className="text-[13px] leading-6">Sends next</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Send now</button>}
             <button type="button" aria-label="Remove from queue" className="grid size-6 place-items-center rounded hover:bg-ink/8 hover:text-ink" onClick={() => patchThread(id, (t) => ({ queue: t.queue.filter((_, k) => k !== i) }))}><X size={14} /></button>
           </div>
         ))}
@@ -195,7 +195,7 @@ const Entry = memo(function Entry({ item, threadId, last, failed }: { item: Item
     case "tool":
       return <Tool item={item} />;
     case "step":
-      return <Step item={item} />;
+      return <Step item={item} threadId={threadId} />;
     case "ask":
       return <Ask item={item} threadId={threadId} />;
     case "question":
@@ -369,16 +369,25 @@ function Shell({ item, threadId }: Shown<"shell">) {
 }
 
 const DOING = { plan: ["Planning", "Planned"], code: ["Coding", "Coded"], fix: ["Fixing", "Fixed"], check: ["Checking", "Checked"] };
-const VERDICT = { pass: "No problems found", problems: "Found problems", unclear: "Didn't say whether it's right" };
+const VERDICT = { pass: "No problems found", problems: "Found problems", unclear: "Couldn't tell if it's right" };
 
-function Step({ item }: { item: Extract<Item, { kind: "step" }> }) {
+function Step({ item, threadId }: Shown<"step">) {
+  const undoable = useStore((s) => !!item.saves && canUndo(s.threads.find((t) => t.id === threadId), item.id));
   const [doing, did] = DOING[item.fixing ? "fix" : item.role];
   return (
-    <div className="relative flex items-baseline gap-2 pt-5 text-sm">
+    <div className="relative pt-5 text-sm">
       <Clip top={25} solid turn />
+      <div className="flex items-baseline gap-2">
       <h3 className="font-semibold">{item.answered ? "Answered" : item.state === "done" ? did : doing}</h3>
       <span className="text-soft">with {item.model}{item.state === "stopped" && ", not finished"}</span>
       {item.verdict && <span className={`ml-auto font-medium ${item.verdict === "pass" ? "" : "text-cut"}`}>{VERDICT[item.verdict]}</span>}
+      </div>
+      {item.changed && (
+        <p className="mt-1 leading-relaxed text-soft">
+          Files changed during the check: <span className="font-mono text-[13px] break-all">{item.changed.slice(0, 5).join(", ")}</span>{item.changed.length > 5 && ` and ${item.changed.length - 5} more`}
+          {undoable && <button type="button" onClick={() => useStore.setState({ undoing: { threadId, itemId: item.id } })} className="ml-1 rounded-md px-2 py-0.5 font-medium text-ink hover:bg-ink/8">Undo</button>}
+        </p>
+      )}
     </div>
   );
 }

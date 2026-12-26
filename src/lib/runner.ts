@@ -8,7 +8,7 @@ import { endTerminal } from "./terminals";
 import { changedFiles, checkPrompt, CODE_PROMPT, fixPrompt, handOver, planPrompt, readMark, roleAgent, teamNotes, textOf } from "./team";
 import { serverFor } from "./providers";
 import { addTokens, refreshUsage } from "./usage";
-import { savesFrom, undoNote, watchFiles } from "./undo";
+import { changedBetween, look, savesFrom, undoNote, watchFiles } from "./undo";
 import type { Save, Attachment, Item, Message, TeamRole, Thread, Tokens } from "./types";
 
 /** Messages typed but not sent, so switching threads doesn't lose them. */
@@ -309,14 +309,25 @@ async function takeTurn(threadId: string, { text, files = [] }: Message, past: S
     if (!go) return finish();
   }
 
+  const { cwd } = threadById(threadId)!;
   const request = files.length ? `${text}\n\nAttached files:\n${files.map((f) => `- ${f.source ?? f.path}`).join("\n")}` : text;
   const changed = changedFiles((await play("code", together ? CODE_PROMPT : handOver(request, plan.text))).items);
   let report = "";
   for (let fixes = 0; ; fixes++) {
-    const check = await play("check", checkPrompt(request, plan.text, changed, report));
+    // Files changed with commands don't show in what the coder reports.
+    const start = await look(cwd);
+    const sofar = await changedBetween(threadById(threadId)?.items.flatMap((i) => (i.id === asked && i.kind === "user" && i.saves) || []).at(-1), start);
+    if (!runs.has(run)) return;
+    const check = await play("check", checkPrompt(request, plan.text, [...new Set([...changed, ...(sofar?.files ?? [])])], report));
     const verdict = check.mark === "pass" || check.mark === "problems" ? check.mark : "unclear";
     patchItem(threadId, (i) => i.id === check.stepId, (i) => ({ ...i, verdict }) as Item);
-    if (verdict !== "problems" || fixes >= useStore.getState().settings.team.fixes) return finish();
+    // It needs commands to run the tests, and those can change files too. So what it did is looked up.
+    const own = await changedBetween(start && { root: start.root, before: start.id }, await look(cwd));
+    if (own?.files.length) patchItem(threadId, (i) => i.id === check.stepId, (i) => ({ ...i, changed: own.files, saves: [own.save] }) as Item);
+    if (!runs.has(run)) return;
+    const { fixes: most } = useStore.getState().settings.team;
+    if (verdict !== "problems") return finish();
+    if (fixes >= most) return finish(`The checker ${most ? `still found problems after ${most === 1 ? "a round" : `${most} rounds`} of fixes` : "found problems"}. What it found is above.`);
     report = check.text;
     const more = changedFiles((await play("code", fixPrompt(report), true)).items);
     changed.push(...more.filter((f) => !changed.includes(f)));
@@ -339,6 +350,14 @@ export function send(threadId: string, text: string, files: Attachment[] = [], p
   if (command) runShell(threadId, command);
   else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, files }] }));
   else takeTurn(threadId, { text, files }, past);
+}
+
+/** Sends the first of the messages that were left waiting. The others follow it. */
+export function sendQueued(threadId: string) {
+  const next = threadById(threadId)?.queue[0];
+  if (!next || runOf(threadId)) return;
+  patchThread(threadId, (t) => ({ queue: t.queue.slice(1) }));
+  takeTurn(threadId, next);
 }
 
 /** Replaces an earlier message and carries on from there. Everything after it goes. */

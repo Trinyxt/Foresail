@@ -45,11 +45,12 @@ ${request}
 The plan:
 ${plan}
 
-${files.length ? `Files it changed:\n${files.map((f) => `- ${f}`).join("\n")}` : "It didn't report changing any files."}
+${files.length ? `Files that changed:\n${files.map((f) => `- ${f}`).join("\n")}` : "No changed files were found."}
 ${before ? `\nAn earlier check found these problems, which should be fixed now:\n${before}\n` : ""}
 Reply with what you checked and what you found, briefly. If you couldn't check something, say so. End with one of these on a line of its own:
 [verdict: pass]
-[verdict: problems]`;
+[verdict: problems]
+[verdict: unclear] (only if you couldn't find out whether it works)`;
 
 export const fixPrompt = (report: string) => `A separate model checked your work and found problems:
 
@@ -57,12 +58,12 @@ ${report}
 
 Fix them, then finish with a short summary. If one of them isn't really a problem, leave it and say why.`;
 
-const MARK = /\n*[*_\`]*\[(no changes needed|verdict: (?:pass|problems))\][*_\`]*\s*$/i;
+const MARK = /\n*[*_\`]*\[(no changes needed|verdict: (?:pass|problems|unclear))\][*_\`]*\s*$/i;
 
 /** Splits what a role wrote from the mark it ends with. */
 export function readMark(text: string) {
   const mark = MARK.exec(text)?.[1].toLowerCase();
-  return { text: text.replace(MARK, ""), mark: mark?.replace("verdict: ", "") as "no changes needed" | "pass" | "problems" | undefined };
+  return { text: text.replace(MARK, ""), mark: mark?.replace("verdict: ", "") as "no changes needed" | "pass" | "problems" | "unclear" | undefined };
 }
 
 export const textOf = (items: Item[]) => items.flatMap((i) => (i.kind === "text" ? [i.text] : [])).join("\n\n");

@@ -2,12 +2,13 @@
   "name": "foresail",
   "private": true,
   "license": "MIT",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "test": "node --test --test-force-exit \"tests/*.test.mjs\"",
     "tauri": "tauri",
     "installer": "node installer/build.mjs"
   },

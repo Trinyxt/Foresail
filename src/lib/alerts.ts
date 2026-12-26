@@ -26,7 +26,8 @@ function news(thread: Thread) {
   }
   // You stopped it yourself, so you know.
   if (thread.status !== "idle" || end?.kind !== "end" || end.stopped) return "";
-  return `Finished in ${duration(end.seconds)}`;
+  const step = thread.items.findLast((i) => i.kind === "step" || i.kind === "user");
+  return `Finished in ${duration(end.seconds)}${step?.kind === "step" && step.verdict === "unclear" ? ", but the checker couldn't tell if it's right" : ""}`;
 }
 
 /** Tells you when a chat finishes, fails or needs you, unless you're already in the app. */

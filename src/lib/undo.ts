@@ -33,19 +33,33 @@ export function watchFiles(threadId: string, itemId: string, cwd: string) {
   return { ready, done };
 }
 
+/** How the files are right now, or nothing if that can't be told. */
+export const look = (cwd: string) => inLine(cwd, () => native.snapshot(cwd)).catch(() => undefined);
+
+/** Which files changed between two looks. */
+export async function changedBetween(before: Save | undefined, after: { id: string } | undefined): Promise<{ files: string[]; save: Save } | undefined> {
+  if (!before || !after) return;
+  const save = { root: before.root, before: before.before, after: after.id };
+  const files = await native.filesChanged(save).catch(() => undefined);
+  return files && { files, save };
+}
+
+/** The checker's own changes are left out, because the message's snapshots have them already. */
 export const savesOf = (items: Item[]) => items.flatMap((i) => ((i.kind === "user" || i.kind === "undo") && i.saves) || []);
 
-/** The snapshots an undo needs: from a message on, or just those of an earlier undo. */
+/** The snapshots an undo needs: from a message on, or just those of a check or an earlier undo. */
 export function savesFrom(items: Item[], itemId: string) {
   const at = items.findIndex((i) => i.id === itemId);
   if (at < 0) return [];
-  return savesOf(items[at].kind === "undo" ? [items[at]] : items.slice(at));
+  const item = items[at];
+  if (item.kind === "step") return item.saves ?? [];
+  return savesOf(item.kind === "undo" ? [item] : items.slice(at));
 }
 
 export function canUndo(thread: Thread | undefined, itemId: string) {
   if (!thread || thread.status === "working" || thread.status === "waiting") return false;
   const item = thread.items.find((i) => i.id === itemId);
-  if (item?.kind !== "user" || !item.saves?.length) return false;
+  if ((item?.kind !== "user" && item?.kind !== "step") || !item.saves?.length) return false;
   return savesFrom(thread.items, itemId).some((s) => s.before !== s.after);
 }
 

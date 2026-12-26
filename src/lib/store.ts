@@ -310,8 +310,8 @@ export async function restore() {
       }));
       for (const id of Object.keys(chats)) written.set(id, null);
       const threads = saved.map((t) =>
-        // Agents stop with the app, so nothing can still be running.
-        desktop && (t.status === "working" || t.status === "waiting") ? { ...t, status: "idle" as const, items: closeOpenItems(t.items), queue: [] } : t,
+        // Agents stop with the app, so nothing can still be running. Messages that were waiting stay until they're sent by hand.
+        desktop && (t.status === "working" || t.status === "waiting") ? { ...t, status: "idle" as const, items: closeOpenItems(t.items) } : t,
       );
       set((now) => ({
         theme: s.theme ?? now.theme,
