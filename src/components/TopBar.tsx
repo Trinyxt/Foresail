@@ -1,15 +1,20 @@
-import { Archive, CaretDown, ChatCircleDots, GitDiff, Minus, SidebarSimple, Square, TerminalWindow, Trash, X } from "@phosphor-icons/react";
+import { Archive, CaretDown, ChatCircleDots, GitDiff, Minus, SidebarSimple, Square, TreeStructure, TerminalWindow, Trash, X } from "@phosphor-icons/react";
+import { helpersIn } from "../lib/helpers";
 import { desktop, win } from "../lib/native";
-import { flush, panesOf, patchThread, togglePanel, toggleTerminal, useStore, usePick, useHeads } from "../lib/store";
+import { flush, panesOf, patchThread, showSubagents, togglePanel, toggleTerminal, useStore, usePick, useHeads } from "../lib/store";
 import { RenameInput } from "./ThreadMenu";
 import { TokenCounter } from "./Usage";
 import { IconButton } from "./ui";
 
 export function TopBar() {
-  const { view, projects, sidebar, panel, aside, agents, terminals, shells, renaming, menu } = usePick("view", "projects", "sidebar", "panel", "aside", "agents", "terminals", "shells", "renaming", "menu");
+  const { view, projects, sidebar, panel, aside, subagents, agents, terminals, shells, renaming, menu } = usePick("view", "projects", "sidebar", "panel", "aside", "subagents", "agents", "terminals", "shells", "renaming", "menu");
   const threads = useHeads();
   const thread = view.page === "thread" ? threads.find((t) => t.id === view.id) : undefined;
   const project = projects.find((p) => p.id === thread?.projectId);
+  // Only the numbers, or this would be drawn again for every word an agent writes.
+  const helpers = useStore((s) => helpersIn(s.threads.find((t) => t.id === thread?.id)?.items).length);
+  const working = useStore((s) => helpersIn(s.threads.find((t) => t.id === thread?.id)?.items).filter((p) => p.helper.state === "running").length);
+  const showing = !!thread && subagents?.threadId === thread.id;
 
   return (
     <header data-tauri-drag-region className="flex h-[52px] shrink-0 items-center gap-1 pr-2 pl-4">
@@ -63,11 +68,17 @@ export function TopBar() {
             {shells[thread.id] && !terminals[thread.id] && <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-add ring-2 ring-ground" />}
           </IconButton>
           {agents.find((a) => a.id === thread.agentId)?.driver === "claude" && (
-            <IconButton label="Side chat" aria-pressed={aside === thread.id} onClick={() => useStore.setState({ aside: aside === thread.id ? null : thread.id })}>
+            <IconButton label="Side chat" aria-pressed={aside === thread.id} onClick={() => useStore.setState({ aside: aside === thread.id ? null : thread.id, subagents: null })}>
               <ChatCircleDots size={18} />
             </IconButton>
           )}
-          <IconButton label="Changes (Ctrl+D)" aria-pressed={panel && aside !== thread.id} onClick={togglePanel}>
+          {(helpers > 0 || showing) && (
+            <IconButton label={working ? `Subagents, ${working} working` : "Subagents"} aria-pressed={showing} className="relative" onClick={() => showSubagents(showing ? null : thread.id)}>
+              <TreeStructure size={18} />
+              {working > 0 && <span aria-hidden className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 text-[10px] font-semibold text-ground tabular-nums">{working}</span>}
+            </IconButton>
+          )}
+          <IconButton label="Changes (Ctrl+D)" aria-pressed={panel && aside !== thread.id && subagents?.threadId !== thread.id} onClick={togglePanel}>
             <GitDiff size={18} />
           </IconButton>
         </>

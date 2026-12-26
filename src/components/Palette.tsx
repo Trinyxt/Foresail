@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { searchMessages } from "../lib/search";
 import { openSettings } from "./Settings";
-import { addProject, go, sortThreads, toggleTerminal, useHeads, usePick, useStore } from "../lib/store";
+import { addProject, go, sortThreads, togglePanel, toggleTerminal, useHeads, usePick, useStore } from "../lib/store";
 import { Dot } from "./ui";
 
 export function Palette() {
@@ -46,7 +46,7 @@ function Panel() {
       { id: "settings", name: "Settings", side: "Ctrl ,", run: () => useStore.setState({ settingsOpen: true }) },
       { id: "changelog", name: "What's new", side: "", run: () => openSettings("What's new") },
       { id: "import", name: "Import chats from Claude Desktop", side: "", run: () => openSettings("Import") },
-      { id: "changes", name: "Show or hide changes", side: "Ctrl D", run: () => useStore.setState((s) => ({ panel: !s.panel })) },
+      { id: "changes", name: "Show or hide changes", side: "Ctrl D", run: togglePanel },
       { id: "terminal", name: "Show or hide the terminal", side: "Ctrl J", run: () => {
         const { view } = useStore.getState();
         if (view.page === "thread") toggleTerminal(view.id);

@@ -9,11 +9,13 @@ export interface OpenChat { id: string; items: Slim[]; earlier: boolean; queued:
 interface State {
   link: "none" | "connecting" | "ready" | "away" | "removed";
   list: Omit<List, "t"> | null;
+  /** By agent. Empty with a PC whose Foresail is too old to say. */
+  models: Extract<FromPc, { t: "models" }>["agents"];
   chat: OpenChat | null;
   /** The chat that was open has been deleted. */
   gone: string | null;
 }
-export const usePhone = create<State>(() => ({ link: "none", list: null, chat: null, gone: null }));
+export const usePhone = create<State>(() => ({ link: "none", list: null, models: {}, chat: null, gone: null }));
 
 const PLACE = "foresail";
 const read = (): Pairing | null => {
@@ -159,7 +161,8 @@ function heard(m: FromPc) {
   if (m.t === "list") {
     const { t: _, ...list } = m;
     usePhone.setState({ link: "ready", list });
-  } else if (m.t === "chat") {
+  } else if (m.t === "models") usePhone.setState({ models: m.agents });
+  else if (m.t === "chat") {
     if (m.id !== open.id) return;
     const now = usePhone.getState().chat;
     const by = new Map((now?.id === m.id ? now.items : []).map((i) => [i.id, i]));

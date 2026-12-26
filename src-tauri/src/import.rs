@@ -368,6 +368,11 @@ fn read_parts(content: &Value, user: bool) -> Vec<Entry> {
 }
 
 #[tauri::command(async)]
+pub fn codex_helper(app: AppHandle, id: String) -> Result<Option<crate::import_codex::Helper>, String> {
+    crate::import_codex::helper(&places(&app)?, &id)
+}
+
+#[tauri::command(async)]
 pub fn import_session(app: AppHandle, from: From, id: String) -> Result<Conversation, String> {
     let places = places(&app)?;
     match from {

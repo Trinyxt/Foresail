@@ -18,11 +18,15 @@ export interface ChatRow {
   startedAt?: number;
 }
 
+export interface ModelRow { id: string; name: string; group?: string; older?: boolean }
+
 /** Part of a conversation, without anything the phone has no use for. */
 export type Slim = Pick<Item, "id" | "kind"> & Record<string, any>;
 
 export type FromPc =
   | { t: "list"; chats: ChatRow[]; agents: { id: string; name: string; color: string; ready: boolean }[]; projects: { id: string; name: string }[]; usual: { agentId: string; projectId: string; mode: Mode } }
+  /** What each agent offers, and the model it uses unless another is picked. On its own, since it can be long and hardly ever changes. */
+  | { t: "models"; agents: Record<string, { usual: string; models: ModelRow[] }> }
   /** `order` is every item showing, `set` the new and changed ones, `add` what was written onto the end of some. */
   | { t: "chat"; id: string; order: string[]; set: Slim[]; add: Record<string, string>; earlier: boolean; queued: string[] }
   | { t: "gone"; id: string }
@@ -33,10 +37,12 @@ export type FromPhone =
   | { t: "open"; id: string | null; count?: number }
   | ({ n: string } & (
       | { t: "send"; id: string; text: string }
-      | { t: "new"; text: string; agentId: string; projectId: string }
+      | { t: "new"; text: string; agentId: string; projectId: string; model?: string }
       | { t: "answer"; id: string; item: string; allow: boolean }
       | { t: "reply"; id: string; item: string; answers: Record<string, string> }
       | { t: "stop"; id: string }
+      /** Stops one subagent, and leaves the rest going. */
+      | { t: "stopHelper"; id: string; item: string }
     ));
 
 /* ---- Bytes ---- */

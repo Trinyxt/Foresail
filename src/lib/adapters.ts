@@ -3,7 +3,8 @@ import { chatArgs } from "./claude";
 import { native, type StartOptions } from "./native";
 import { serverArgs, serverFor, usualModel } from "./providers";
 import { allowedEffort } from "./catalog";
-import { addItem, patchItem, patchThread, threadById, uid, useStore } from "./store";
+import { addItem, closeOpenItems, patchItem, patchThread, threadById, uid, useStore } from "./store";
+import { addStep, findHelper, patchDeep, patchHelper, took, wrote, type Helper } from "./helpers";
 import { BLOCKED } from "./team";
 import type { Agent, Attachment, Item, Question, TeamRole, Thread, Tokens } from "./types";
 
@@ -24,6 +25,8 @@ export interface TurnContext {
   role?: TeamRole;
   /** Tokens this turn took. */
   spent(tokens: Tokens): void;
+  /** Something happened that it didn't print. */
+  heard(): void;
   /** The agent says the turn is over. */
   done(error?: string): void;
 }
@@ -86,7 +89,7 @@ export function describeTool(name: string, input: Json, cwd: string): { label: s
       return { label: "Search the web", detail: input?.query ?? "" };
     case "Task":
     case "Agent":
-      return { label: "Start a helper", detail: input?.description ?? "" };
+      return { label: "Start a subagent", detail: input?.description ?? "" };
     case "ExitPlanMode":
       return { label: "Go ahead with this plan", detail: input?.plan ?? "" };
     default: {
@@ -131,6 +134,11 @@ const effortFor = (thread: Thread, agent: Agent) => allowedEffort(thread.effort,
 
 /* ---- Claude Code: JSON lines both ways, so it can stop and ask ---- */
 
+/** Claude says it has finished, but a subagent it wasn't waiting for is about to make it carry on. */
+const NEXT = 2000;
+/** The same, when the last one has only just ended and Claude has yet to read what it reported. */
+const WAKE = 60_000;
+
 function claude({ run, thread, agent, prompt, files, images, role, spent, done }: TurnContext): Turn {
   /** Replies the CLI writes itself: a command's result, or what went wrong. Which one shows at the end. */
   let said = "";
@@ -167,12 +175,98 @@ function claude({ run, thread, agent, prompt, files, images, role, spent, done }
   const pictures = files.flatMap((f) => (f.image && images[f.path] ? [{ type: "image", source: { type: "base64", media_type: f.image, data: images[f.path] } }] : []));
   const message = { type: "user", message: { role: "user", content: pictures.length ? [...pictures, ...(words ? [{ type: "text", text: words }] : [])] : words } };
 
+  const server = serverFor(agent, thread.model);
+
+  /* Subagents. What they do comes marked with the tool call that started them. */
+  /** The ones Claude isn't waiting for. They keep the turn open. */
+  let background = new Set<string>();
+  /** One of those ended, so Claude gets another go to say something about it. */
+  let news = false;
+  let helped = false;
+  /** Claude has replied, and only its subagents are still at it. */
+  let replied = false;
+  let timer = 0;
+  /** A subagent that's sent more work reports through that message instead. */
+  const known = new Map<string, string>();
+
+  const end = (error?: string) => {
+    clearTimeout(timer);
+    native.finish(run);
+    done(error);
+  };
+  const endSoon = (wait: number) => {
+    clearTimeout(timer);
+    timer = window.setTimeout(end, wait);
+  };
+  const nowInBackground = (ids: Set<string>) => {
+    if ([...background].some((t) => !ids.has(t))) news = true;
+    background = ids;
+    if (replied && !ids.size) endSoon(WAKE);
+  };
+  const itemFor = (block: Json): Item =>
+    block.name === "Agent" || block.name === "Task"
+      ? { id: block.id, kind: "helper", task: block.input?.description ?? "", type: block.input?.subagent_type, prompt: block.input?.prompt, steps: [], state: "running", startedAt: Date.now() }
+      : { id: block.id, kind: "tool", ...describeTool(block.name, block.input, cwd), state: "running" };
+  const settle = (m: Json, most: number) => {
+    for (const block of m.message.content) {
+      if (block.type !== "tool_result") continue;
+      patchDeep(id, block.tool_use_id, (i) => {
+        const output = resultText(block.content);
+        if (i.kind === "tool") return { ...i, output: output.slice(0, most), state: block.is_error ? "failed" : "done" };
+        if (i.kind !== "helper" || i.state !== "running") return i;
+        if (m.tool_use_result?.status === "async_launched" || output.startsWith("Async agent launched")) return { ...i, background: true };
+        return { ...i, state: block.is_error ? "failed" : "done", seconds: took(i), ...(!wrote(i) && !i.reply && { reply: output.slice(0, 20_000) }) };
+      });
+    }
+  };
+  const helperSays = (m: Json) => {
+    const helper = known.get(m.parent_tool_use_id) ?? m.parent_tool_use_id;
+    if (!Array.isArray(m.message?.content)) return;
+    if (m.type === "user") settle(m, 2000);
+    if (m.type !== "assistant" || m.message.model === "<synthetic>") return;
+    for (const block of m.message.content) {
+      if (block.type === "text" && block.text.trim()) addStep(id, helper, { id: uid(), kind: "text", text: block.text, agentId: agent.id });
+      if (block.type === "thinking" && block.thinking?.trim()) addStep(id, helper, { id: uid(), kind: "thinking", text: block.thinking });
+      if (block.type === "tool_use") addStep(id, helper, itemFor(block));
+    }
+  };
+  const taskSays = (m: Json) => {
+    if (m.subtype === "background_tasks_changed") nowInBackground(new Set((m.tasks ?? []).filter((t: Json) => /agent|workflow/.test(t.task_type)).map((t: Json) => t.task_id)));
+    if (m.subtype === "task_started" && /agent/.test(m.task_type) && m.tool_use_id) {
+      helped = true;
+      const again = findHelper(id, (h) => h.taskId === m.task_id && h.id !== m.tool_use_id);
+      if (again) known.set(m.tool_use_id, again.id);
+      const begun = { taskId: m.task_id as string, state: "running" as const, seconds: undefined, reply: undefined, ...(m.is_backgrounded && { background: true }) };
+      patchDeep(id, again?.id ?? m.tool_use_id, (i) => {
+        if (i.kind === "helper") return { ...i, ...begun, ...(again && { startedAt: Date.now() }) };
+        // Some other tool that works by starting one.
+        return i.kind === "tool" ? { id: i.id, kind: "helper", task: m.description || i.detail || i.label, type: m.subagent_type, prompt: m.prompt, steps: [], startedAt: Date.now(), ...begun } : i;
+      });
+      if (m.is_backgrounded) nowInBackground(new Set([...background, m.task_id]));
+    }
+    if (m.subtype === "task_notification") {
+      const helper = findHelper(id, (h) => h.taskId === m.task_id);
+      if (helper) {
+        const state = m.status === "completed" ? "done" : m.status === "failed" ? "failed" : "stopped";
+        const [closed] = closeOpenItems([helper], state === "done") as Helper[];
+        patchHelper(id, helper.id, (h) => ({ steps: closed.steps, state, seconds: m.usage?.duration_ms ? Math.round(m.usage.duration_ms / 1000) : took(h), ...(m.summary && !wrote(h) && state !== "stopped" && { reply: String(m.summary).slice(0, 20_000) }) }));
+      }
+      if (background.has(m.task_id)) nowInBackground(new Set([...background].filter((t) => t !== m.task_id)));
+    }
+  };
+
   return {
-    start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, ...serverFor(agent, thread.model) },
+    // Without this they only send which tools they use, not what they write. Older versions ignore it.
+    start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, ...server, env: { ...server.env, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" } },
     line(raw) {
       const m = parse(raw);
-      // Helpers report through the tool that started them; their own chatter stays out of the thread.
-      if (!m || m.parent_tool_use_id) return;
+      if (!m) return;
+      if (m.parent_tool_use_id && m.type !== "control_request") return helperSays(m);
+      if (m.type === "system" && /task/.test(m.subtype)) return taskSays(m);
+      if (replied && (m.type === "assistant" || m.type === "stream_event" || m.subtype === "init")) {
+        replied = false;
+        clearTimeout(timer);
+      }
 
       if (m.type === "system" && m.subtype === "init") {
         if (!fresh) patchThread(id, (t) => ({ sessions: { ...t.sessions, [agent.id]: m.session_id } }));
@@ -194,40 +288,48 @@ function claude({ run, thread, agent, prompt, files, images, role, spent, done }
           if (block.type === "text") text.settle(block.text);
           if (block.type === "thinking") thinking.settle(block.thinking);
           if (block.type === "tool_use" && block.name !== "AskUserQuestion") {
-            addItem(id, { id: block.id, kind: "tool", ...describeTool(block.name, block.input, cwd), state: "running" });
+            addItem(id, itemFor(block));
           }
         }
       } else if (m.type === "user" && Array.isArray(m.message?.content)) {
-        for (const block of m.message.content) {
-          if (block.type !== "tool_result") continue;
-          patchItem(
-            id,
-            (i) => i.id === block.tool_use_id && i.kind === "tool",
-            (i) => ({ ...i, output: resultText(block.content).slice(0, 20_000), state: block.is_error ? "failed" : "done" }) as Item,
-          );
-        }
+        settle(m, 20_000);
       } else if (m.type === "control_request" && m.request?.subtype === "can_use_tool") {
         const { tool_name: tool, input } = m.request;
         if (tool === "AskUserQuestion") addItem(id, { id: m.request_id, kind: "question", input, state: "open" });
-        else addItem(id, { id: m.request_id, kind: "ask", tool, ...describeTool(tool, input, cwd), input, state: "open" });
+        else addItem(id, { id: m.request_id, kind: "ask", helper: (m.request.agent_id && findHelper(id, (h) => h.taskId === m.request.agent_id)?.task) || undefined, tool, ...describeTool(tool, input, cwd), input, state: "open" });
         patchThread(id, () => ({ status: "waiting" }));
       } else if (m.type === "control_cancel_request") {
         patchItem(id, (i) => i.id === m.request_id, (i) => ({ ...i, state: "expired" }) as Item);
-        patchThread(id, () => ({ status: "working" }));
+        patchThread(id, waitingOrWorking);
       } else if (m.type === "result") {
-        native.finish(run);
         const u = m.usage;
-        if (u) spent({ fresh: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), reused: u.cache_read_input_tokens ?? 0, written: u.output_tokens ?? 0 });
+        const each = helped && Object.values<Json>(m.model_usage_since_last_result ?? {});
+        // Only this adds up what subagents used too.
+        if (each && each.length) for (const e of each) spent({ fresh: (e.inputTokens ?? 0) + (e.cacheCreationInputTokens ?? 0), reused: e.cacheReadInputTokens ?? 0, written: e.outputTokens ?? 0 });
+        else if (u) spent({ fresh: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), reused: u.cache_read_input_tokens ?? 0, written: u.output_tokens ?? 0 });
         const failed = m.is_error || m.subtype !== "success";
         const reached = lastReply || before;
         if (!failed && reached && !fresh) patchThread(id, (t) => ({ at: { ...t.at, [agent.id]: reached } }));
         if (said) addItem(id, failed ? { id: uid(), kind: "error", text: said } : { id: uid(), kind: "text", text: said, agentId: agent.id });
+        said = "";
+        if (!failed && (background.size || news)) {
+          replied = true;
+          news = false;
+          if (!background.size) endSoon(NEXT);
+          return;
+        }
         const last = threadById(id)?.items.at(-1);
-        done(failed && last?.kind !== "error" ? resultText(m.result) || m.errors?.join("\n") || `${agent.name} stopped before finishing.` : undefined);
+        end(failed && last?.kind !== "error" ? resultText(m.result) || m.errors?.join("\n") || `${agent.name} stopped before finishing.` : undefined);
       }
     },
   };
 }
+
+/** Several subagents can ask at once, so answering one can leave others waiting. */
+const waitingOrWorking = (t: Thread) => ({ status: t.items.some((i) => (i.kind === "ask" || i.kind === "question") && i.state === "open") ? ("waiting" as const) : ("working" as const) });
+
+/** Stops one subagent. The agent that started it carries on, and is told. */
+export const stopHelper = (run: string, helper: Helper) => native.write(run, JSON.stringify({ type: "control_request", request_id: uid(), request: { subtype: "stop_task", task_id: helper.taskId } }));
 
 function reply(run: string, requestId: string, response: Json) {
   return native.write(run, JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: requestId, response } }));
@@ -236,13 +338,13 @@ function reply(run: string, requestId: string, response: Json) {
 export async function answerAsk(run: string, threadId: string, item: Extract<Item, { kind: "ask" }>, allow: boolean) {
   await reply(run, item.id, allow ? { behavior: "allow", updatedInput: item.input } : { behavior: "deny", message: "The user said no to this. Ask what they would prefer." });
   patchItem(threadId, (i) => i.id === item.id, (i) => ({ ...i, state: allow ? "allowed" : "denied" }) as Item);
-  patchThread(threadId, (t) => ({ status: "working", plan: item.tool === "ExitPlanMode" && allow ? false : t.plan }));
+  patchThread(threadId, (t) => ({ ...waitingOrWorking(t), plan: item.tool === "ExitPlanMode" && allow ? false : t.plan }));
 }
 
 export async function answerQuestion(run: string, threadId: string, item: Extract<Item, { kind: "question" }>, answers: Record<string, string>) {
   await reply(run, item.id, { behavior: "allow", updatedInput: { ...item.input, answers } });
   patchItem(threadId, (i) => i.id === item.id, (i) => ({ ...i, state: "answered", answers }) as Item);
-  patchThread(threadId, () => ({ status: "working" }));
+  patchThread(threadId, waitingOrWorking);
 }
 
 export const readQuestions = (input: { questions?: Question[] }) => input.questions ?? [];
@@ -255,7 +357,58 @@ function unwrap(command: string) {
 
 /* ---- Codex: JSON lines out, message on standard input ---- */
 
-function codex({ thread, agent, prompt, files, role, spent, done }: TurnContext): Turn {
+/** `codex exec` only says that a subagent began. What it does is in a file Codex keeps for each one, so that's read while it works. */
+function followHelpers(threadId: string, agentId: string, cwd: string, heard: () => void) {
+  const mine = new Set<string>();
+  let timer = 0;
+  let reading = false;
+  const helper = (id: string, task = ""): Helper => (mine.add(id), { id, kind: "helper", task, prompt: task || undefined, steps: [], state: "running", startedAt: Date.now() });
+  const read = async (over: boolean) => {
+    if (reading && !over) return;
+    reading = true;
+    // One can turn up inside another while they're read.
+    for (const id of mine) {
+      const now = findHelper(threadId, (h) => h.id === id);
+      if (!now || (now.state !== "running" && !over)) continue;
+      const seen = await native.codexHelper(id).catch(() => null);
+      if (!seen) continue;
+      if (seen.entries.length > now.steps.length) heard();
+      patchHelper(threadId, id, (h) => {
+        const steps = seen.entries.map((e, n): Item => {
+          const had = h.steps[n];
+          if (had && (had.kind !== "tool" || had.output === e.output?.slice(0, 2000))) return had;
+          const key = `${id}:${n}`;
+          if (e.kind === "helper") return helper(e.id!, e.text);
+          if (e.kind === "tool") return { id: key, kind: "tool", ...describeTool(e.text ?? "", e.input, cwd), output: e.output?.slice(0, 2000), state: e.failed ? "failed" : "done" };
+          return e.kind === "thinking" ? { id: key, kind: "thinking", text: e.text ?? "" } : { id: key, kind: "text", text: e.text ?? "", agentId };
+        });
+        // It goes when Codex does.
+        const state = over && seen.state === "running" ? "stopped" : seen.state;
+        return { task: h.task || seen.name, steps, state, seconds: state === "running" ? undefined : (h.seconds ?? took(h)) };
+      });
+    }
+    reading = false;
+  };
+  return {
+    add(id: string, task: string) {
+      if (mine.has(id)) return;
+      addItem(threadId, helper(id, task));
+      timer ||= window.setInterval(() => {
+        const status = threadById(threadId)?.status;
+        if (status === "working" || status === "waiting") read(false);
+        else this.end();
+      }, 1500);
+    },
+    end() {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = 0;
+      read(true);
+    },
+  };
+}
+
+function codex({ thread, agent, prompt, files, role, spent, heard, done }: TurnContext): Turn {
   const { id, cwd } = thread;
   // The checker starts with a clear head, outside the conversation.
   const fresh = role === "check";
@@ -274,6 +427,7 @@ function codex({ thread, agent, prompt, files, role, spent, done }: TurnContext)
   for (const f of files) if (f.image) args.push(`--image=${f.path}`);
   args.push("-");
   const full = withFiles(prompt, pathsToMention(files));
+  const helpers = followHelpers(id, agent.id, cwd, heard);
 
   return {
     start: { args, input: session || fresh ? full : catchUp(thread, full), keepOpen: false, ...serverFor(agent) },
@@ -297,6 +451,7 @@ function codex({ thread, agent, prompt, files, role, spent, done }: TurnContext)
           const key = session;
           if (!fresh) patchThread(id, (t) => ({ counted: { ...t.counted, [key]: total } }));
         }
+        helpers.end();
         done();
       }
       if (m.type === "turn.failed") done(m.error?.message ?? "Codex stopped before finishing.");
@@ -316,6 +471,10 @@ function codex({ thread, agent, prompt, files, role, spent, done }: TurnContext)
       if (it.type === "command_execution") upsert({ id: key, kind: "tool", label: "Run", detail: unwrap(it.command ?? ""), output: it.aggregated_output, state });
       if (it.type === "file_change") upsert({ id: key, kind: "tool", label: "Edit", detail: (it.changes ?? []).map((c: Json) => short(c.path, cwd)).join(", "), state });
       if (it.type === "mcp_tool_call") upsert({ id: key, kind: "tool", label: `${it.server} ${it.tool}`, detail: "", state });
+      if (it.type === "collab_tool_call" && it.tool === "spawn_agent") {
+        for (const helper of it.receiver_thread_ids ?? []) helpers.add(helper, it.prompt ?? "");
+        if (state === "failed" && !it.receiver_thread_ids?.length) upsert({ id: key, kind: "tool", label: "Start a subagent", detail: it.prompt ?? "", state });
+      }
       if (it.type === "web_search") upsert({ id: key, kind: "tool", label: "Search the web", detail: it.query ?? "", state });
       // With another provider's models, Codex remarks that it doesn't know them. They work all the same.
       if (it.type === "error" && finished && !(agent.server && /^(Configured service tier|Model metadata for)/.test(it.message))) addItem(id, { id: key, kind: "error", text: it.message });

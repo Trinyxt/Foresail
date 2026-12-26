@@ -92,6 +92,55 @@ test("a phone pairs once, talks to a chat and can be removed", async () => {
   await refused(1, invite.phone, { key: phone.key });
 });
 
+test("a phone sees what subagents do, and can stop one", async () => {
+  fresh();
+  rust.agent = ({ say }) => {
+    say({ type: "assistant", message: { content: [{ type: "tool_use", id: "h", name: "Agent", input: { description: "Read it", prompt: "secret prompt" } }] } });
+    say({ type: "system", subtype: "task_started", task_id: "t", tool_use_id: "h", task_type: "local_agent" });
+    for (let n = 0; n < 40; n++) {
+      say({ type: "assistant", parent_tool_use_id: "h", message: { content: [{ type: "tool_use", id: `x${n}`, name: "Bash", input: { command: `echo ${n}` } }] } });
+      say({ type: "user", parent_tool_use_id: "h", message: { content: [{ type: "tool_result", tool_use_id: `x${n}`, content: "printed on the PC" }] } });
+    }
+  };
+  const invite = code();
+  const phone = await join(4, invite.phone, { invite: invite.key });
+  await phone.say({ t: "open", id: "c" });
+  await phone.say({ t: "send", n: "s1", id: "c", text: "go" });
+  const seen = await phone.hear((m) => m.t === "chat" && m.set.some((i) => i.kind === "helper" && i.before === 10));
+  const helper = seen.set.find((i) => i.kind === "helper");
+  assert.deepEqual([helper.task, helper.state, helper.stoppable, helper.steps.length, helper.steps.at(-1).detail], ["Read it", "running", true, 30, "echo 39"]);
+  assert.ok(!JSON.stringify(seen).includes("printed on the PC"), "what tools printed stays on the PC");
+  await phone.say({ t: "stopHelper", n: "s2", id: "c", item: "h" });
+  assert.equal((await phone.hear((m) => m.t === "done" && m.n === "s2")).error, undefined);
+  assert.ok(rust.calls.some(([name, o]) => name === "agent_write" && o.line.includes('"stop_task"')));
+  await phone.say({ t: "stop", n: "s3", id: "c" });
+  await phone.hear((m) => m.t === "done" && m.n === "s3");
+  await phone.say({ t: "stopHelper", n: "s4", id: "c", item: "h" });
+  assert.match((await phone.hear((m) => m.t === "done" && m.n === "s4")).error, /finished/);
+});
+
+test("a new chat uses the model picked on the phone", async () => {
+  fresh({}, [{ id: "claude", name: "Claude", color: "#f00", driver: "claude", command: "claude", args: [], models: ["fast-1", "big-2"] }]);
+  store.useStore.setState((s) => ({ found: { claude: "C:/claude.exe" }, projects: [{ id: "p", name: "Harbor", path: "C:/p" }], draft: { ...s.draft, projectId: "p", models: { claude: "big-2" } } }));
+  rust.agent = ({ say, exit }) => (claudeSays(say, "Done"), exit());
+  const invite = code();
+  const phone = await join(1, invite.phone, { invite: invite.key });
+  const { agents } = await phone.hear((m) => m.t === "models");
+  assert.equal(agents.claude.usual, "big-2");
+  assert.deepEqual(agents.claude.models.map((m) => m.id), ["", "fast-1", "big-2"]);
+  const start = async (n, model) => {
+    await phone.say({ t: "new", n, text: "Tidy", agentId: "claude", projectId: "p", ...(model !== undefined && { model }) });
+    return phone.hear((m) => m.n === n);
+  };
+  assert.equal(chat((await start("1", "fast-1")).id).model, "fast-1");
+  assert.equal(chat((await start("2")).id).model, "big-2", "a page from before this sends none");
+  assert.match((await start("3", "made-up")).error, /isn't offered/);
+  assert.equal(store.useStore.getState().draft.models.claude, "big-2", "the PC's own choice stays");
+  await until(() => !rust.alive.size);
+  await remote.removePhone(invite.phone);
+  relay.toPhone = [];
+});
+
 test("a repeated or changed message ends the connection", async () => {
   const invite = code();
   const hello = await wire.phoneHello(invite.phone, { invite: invite.key });

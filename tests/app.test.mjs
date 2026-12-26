@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
-import { chat, claudeSays, fresh, runner, rust, server, sleep, store, until } from "./app.mjs";
+import { chat, claudeSays, fresh, runner, rust, server, sleep, store, team, until } from "./app.mjs";
 
 after(() => server.close());
 const idle = () => !["working", "waiting"].includes(chat("c").status);
@@ -41,6 +41,133 @@ test("reads a Codex turn", async () => {
   await until(idle);
   assert.deepEqual([kinds("tool")[0].state, kinds("text")[0].text, chat("c").sessions.codex], ["failed", "Tests fail.", "x1"]);
   assert.deepEqual(kinds("end")[0].tokens, { fresh: 6, reused: 4, written: 2 });
+});
+
+/** What Claude Code sends about its subagents. */
+const subagents = (say) => ({
+  start: (id, task, { background = false, inside = null } = {}) => {
+    say({ type: "assistant", parent_tool_use_id: inside, message: { content: [{ type: "tool_use", id, name: "Agent", input: { description: task, prompt: `Do ${task}`, subagent_type: "general-purpose", run_in_background: background } }] } });
+    if (background) say({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: `t-${id}`, task_type: "local_agent" }] });
+    say({ type: "system", subtype: "task_started", task_id: `t-${id}`, tool_use_id: id, description: task, is_backgrounded: background, task_type: "local_agent" });
+    if (background) say({ type: "user", parent_tool_use_id: inside, message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: "Async agent launched successfully." }] }] }, tool_use_result: { status: "async_launched" } });
+  },
+  uses: (id, tool, name, input, output, failed) => {
+    say({ type: "assistant", parent_tool_use_id: id, message: { content: [{ type: "tool_use", id: tool, name, input }] } });
+    if (output !== undefined) say({ type: "user", parent_tool_use_id: id, message: { content: [{ type: "tool_result", tool_use_id: tool, content: output, is_error: failed }] } });
+  },
+  writes: (id, text) => say({ type: "assistant", parent_tool_use_id: id, message: { content: [{ type: "text", text }] } }),
+  end: (id, status = "completed", inside = null, background = false) => {
+    say({ type: "system", subtype: "task_notification", task_id: `t-${id}`, tool_use_id: id, status, summary: "Summed up.", usage: { duration_ms: 4000 } });
+    if (background) say({ type: "system", subtype: "background_tasks_changed", tasks: [] });
+    else say({ type: "user", parent_tool_use_id: inside, message: { content: [{ type: "tool_result", tool_use_id: id, content: "<notes>Summed up.", is_error: status !== "completed" }] } });
+  },
+});
+const sent = (word) => rust.calls.filter(([name, o]) => name === "agent_write" && o.line.includes(word)).map(([, o]) => JSON.parse(o.line));
+
+test("keeps what each subagent does with that subagent", async () => {
+  fresh();
+  rust.agent = ({ say, exit }) => {
+    const c = subagents(say);
+    c.start("a", "Look at the tests");
+    c.uses("a", "x1", "Read", { file_path: "C:/p/a.ts" }, "code");
+    c.start("b", "Fix one", { inside: "a" });
+    c.uses("b", "x2", "Edit", { file_path: "C:/p/b.ts" }, "done");
+    c.end("b", "completed", "a");
+    c.writes("a", "They pass.");
+    c.end("a");
+    say({ type: "assistant", uuid: "r1", message: { content: [{ type: "text", text: "All good." }] } });
+    say({ type: "result", subtype: "success", usage: { input_tokens: 1 }, model_usage_since_last_result: { x: { inputTokens: 10, cacheCreationInputTokens: 20, cacheReadInputTokens: 5, outputTokens: 7 } } });
+    exit();
+  };
+  runner.send("c", "go");
+  await until(idle);
+  assert.equal(starts()[0].env.CLAUDE_CODE_FORWARD_SUBAGENT_TEXT, "1");
+  assert.deepEqual(chat("c").items.map((i) => i.kind), ["user", "helper", "text", "end"]);
+  const [a] = kinds("helper");
+  assert.deepEqual([a.task, a.state, a.seconds, a.prompt], ["Look at the tests", "done", 4, "Do Look at the tests"]);
+  assert.deepEqual(a.steps.map((s) => [s.kind, s.state]), [["tool", "done"], ["helper", "done"], ["text", undefined]]);
+  assert.equal(a.reply, undefined, "it wrote its report itself");
+  assert.deepEqual([a.steps[1].steps[0].detail, a.steps[1].reply], ["b.ts", "Summed up."]);
+  assert.deepEqual(team.changedFiles(chat("c").items), ["b.ts"]);
+  assert.deepEqual(kinds("end")[0].tokens, { fresh: 30, reused: 5, written: 7 }, "theirs count too");
+});
+
+test("stays open for a subagent in the background, and answers for it", async () => {
+  fresh({ mode: "ask" });
+  let go;
+  rust.agent = ({ say, exit }) => {
+    const c = subagents(say);
+    c.start("a", "Long job", { background: true });
+    claudeSays(say, "Started it.");
+    say({ type: "control_request", request_id: "q1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" }, agent_id: "t-a" } });
+    say({ type: "control_request", request_id: "q2", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "pwd" }, agent_id: "t-a" } });
+    go = () => (c.writes("a", "Listed."), c.end("a", "completed", null, true), claudeSays(say, "It has finished."), setTimeout(exit, 20));
+  };
+  runner.send("c", "go");
+  await until(() => kinds("ask").length === 2);
+  assert.equal(chat("c").status, "waiting");
+  assert.equal(rust.calls.filter(([n]) => n === "agent_finish").length, 0, "it can still be answered");
+  assert.deepEqual([kinds("helper")[0].state, kinds("helper")[0].background, kinds("ask")[0].helper], ["running", true, "Long job"]);
+  const { answerAsk } = await server.ssrLoadModule("/src/lib/adapters.ts");
+  await answerAsk(runner.runOf("c"), "c", kinds("ask")[0], true);
+  assert.equal(chat("c").status, "waiting", "the other one still wants to know");
+  await answerAsk(runner.runOf("c"), "c", kinds("ask")[1], false);
+  assert.equal(chat("c").status, "working");
+  go();
+  await until(idle);
+  assert.deepEqual(kinds("text").map((i) => i.text), ["Started it.", "It has finished."]);
+  assert.deepEqual([kinds("helper")[0].state, kinds("end").length, chat("c").status], ["done", 1, "idle"]);
+});
+
+test("hears what Claude makes of a subagent that ended while it was replying", async () => {
+  fresh();
+  rust.agent = ({ say, exit }) => {
+    const c = subagents(say);
+    c.start("a", "Quick job", { background: true });
+    c.end("a", "stopped", null, true);
+    claudeSays(say, "One.");
+    setTimeout(() => (claudeSays(say, "Two."), setTimeout(exit, 20)), 50);
+  };
+  runner.send("c", "go");
+  await until(idle);
+  assert.deepEqual(kinds("text").map((i) => i.text), ["One.", "Two."]);
+  assert.equal(kinds("helper")[0].state, "stopped");
+});
+
+test("stops one subagent, or all of them with the chat", async () => {
+  fresh();
+  rust.agent = ({ say }) => {
+    subagents(say).start("a", "One");
+    subagents(say).start("b", "Two");
+  };
+  runner.send("c", "go");
+  await until(() => kinds("helper")[1]?.taskId);
+  const { stopHelper } = await server.ssrLoadModule("/src/lib/adapters.ts");
+  await stopHelper(runner.runOf("c"), kinds("helper")[0]);
+  assert.deepEqual(sent("stop_task").map((m) => m.request.task_id), ["t-a"]);
+  assert.equal(chat("c").status, "working");
+  runner.stop("c");
+  assert.deepEqual(kinds("helper").map((h) => h.state), ["stopped", "stopped"]);
+});
+
+test("reads what Codex's subagents do from their own files", async () => {
+  fresh({ agentId: "codex" });
+  const did = [{ kind: "tool", text: "Bash", input: { command: "cat a.txt" }, output: "hi", failed: false }, { kind: "helper", id: "n", text: "checker" }, { kind: "text", text: "It says hi." }];
+  rust.helpers = { h: { name: "reader", state: "done", entries: did }, n: { name: "checker", state: "running", entries: [] } };
+  rust.agent = ({ say, exit }) => {
+    say({ type: "thread.started", thread_id: "x1" });
+    const item = { id: "1", type: "collab_tool_call", tool: "spawn_agent", receiver_thread_ids: ["h"], prompt: null };
+    say({ type: "item.started", item });
+    say({ type: "item.completed", item: { ...item, status: "completed" } });
+    say({ type: "item.completed", item: { id: "2", type: "agent_message", text: "Hi." } });
+    say({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } });
+    exit();
+  };
+  runner.send("c", "go");
+  await until(() => idle() && kinds("helper")[0]?.steps[1]?.state === "stopped");
+  assert.equal(kinds("helper").length, 1);
+  const [h] = kinds("helper");
+  assert.deepEqual([h.task, h.state, h.steps.map((s) => s.label ?? s.task ?? s.text)], ["reader", "done", ["Run", "checker", "It says hi."]]);
 });
 
 test("says why an agent died", async () => {

@@ -7,6 +7,7 @@ import type { Head } from "../lib/types";
 import { hasCopy } from "../lib/versions";
 import { ChangesPanel } from "./ChangesPanel";
 import { SideChat } from "./SideChat";
+import { SubagentsPanel } from "./SubagentsPanel";
 import { Status } from "./Sidebar";
 import { ThreadView } from "./ThreadView";
 import { TokenCounter } from "./Usage";
@@ -17,6 +18,7 @@ export function Panes({ id }: { id: string }) {
   const threads = useHeads();
   const panel = useStore((s) => s.panel);
   const aside = useStore((s) => s.aside);
+  const subagents = useStore((s) => s.subagents?.threadId);
   const shown = panesOf(id, threads);
   const split = shown.length > 1;
   const thread = threads.find((t) => t.id === id);
@@ -33,7 +35,7 @@ export function Panes({ id }: { id: string }) {
       </div>
       {thread && (
         <AnimatePresence key={id} initial={false}>
-          {aside === id ? <SideChat key="aside" thread={thread} /> : panel && <ChangesPanel key="changes" thread={thread} />}
+          {aside === id ? <SideChat key="aside" thread={thread} /> : subagents === id ? <SubagentsPanel key="subagents" thread={thread} /> : panel && <ChangesPanel key="changes" thread={thread} />}
         </AnimatePresence>
       )}
     </div>

@@ -3,7 +3,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } fr
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Question } from "../lib/types";
-import type { Slim } from "../lib/wire";
+import type { ModelRow, Slim } from "../lib/wire";
 import { ask, openChat, usePhone, type ChatRow } from "./link";
 
 type Place = { at: "list" } | { at: "new" } | { at: "chat"; id: string };
@@ -133,18 +133,21 @@ function NewChat({ go }: { go: (to: Place, instead?: boolean) => void }) {
   const ready = agents.filter((a) => a.ready);
   const [agentId, setAgent] = useState(ready.some((a) => a.id === usual.agentId) ? usual.agentId : (ready[0]?.id ?? ""));
   const [projectId, setProject] = useState(projects.some((p) => p.id === usual.projectId) ? usual.projectId : "");
+  const offer = usePhone((s) => s.models[agentId]);
+  // Kept for each agent, so looking at another one doesn't lose it.
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const model = offer && (offer.models.some((m) => m.id === picked[agentId]) ? picked[agentId] : offer.usual);
   const [error, setError] = useState("");
   const start = async (text: string) => {
     setError("");
     try {
-      const id = await ask({ t: "new", text, agentId, projectId });
+      const id = await ask({ t: "new", text, agentId, projectId, model });
       if (id) go({ at: "chat", id }, true);
     } catch (e) {
       setError(said(e));
       throw e;
     }
   };
-  const pick = "h-12 w-full appearance-none rounded-lg bg-raised px-4 ring-1 ring-line ring-inset";
   return (
     <>
       <Top title="New chat" />
@@ -161,21 +164,46 @@ function NewChat({ go }: { go: (to: Place, instead?: boolean) => void }) {
             </div>
           </fieldset>
         ) : <p className="text-cut">No agent is ready on your PC. Open Agents in Foresail there.</p>}
-        <label className="block">
-          <span className="mb-2 block text-sm font-semibold">Project</span>
-          <span className="relative block">
-            <select value={projectId} onChange={(e) => setProject(e.target.value)} className={pick}>
-              <option value="">No folder</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            <CaretRight size={14} weight="bold" className="pointer-events-none absolute top-4 right-4 rotate-90" />
-          </span>
-        </label>
+        {offer && model !== undefined && (
+          <Pick label="Model" value={model} onPick={(m) => setPicked({ ...picked, [agentId]: m })}>
+            {sorted(offer.models).map(([group, some]) => {
+              const options = some.map((m) => <option key={m.id} value={m.id}>{m.name}</option>);
+              return group ? <optgroup key={group} label={group}>{options}</optgroup> : options;
+            })}
+          </Pick>
+        )}
+        <Pick label="Project" value={projectId} onPick={setProject}>
+          <option value="">No folder</option>
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </Pick>
         <p className="text-sm text-soft">{MODES[usual.mode]} Change that in Foresail on your PC.</p>
         {error && <p role="alert" className="text-cut">{error}</p>}
       </main>
       <Box placeholder="What should it do?" send={start} blocked={!agentId} focus />
     </>
+  );
+}
+
+/** Under who makes them, with older ones last. */
+function sorted(models: ModelRow[]) {
+  const groups = new Map<string, ModelRow[]>();
+  for (const m of [...models.filter((m) => !m.older), ...models.filter((m) => m.older)]) {
+    const group = m.older ? "More models" : (m.group ?? "");
+    groups.set(group, [...(groups.get(group) ?? []), m]);
+  }
+  return [...groups];
+}
+
+/** The phone's own list, which has the most room and works with a thumb. */
+function Pick({ label, value, onPick, children }: { label: string; value: string; onPick: (value: string) => void; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-2 block text-sm font-semibold">{label}</span>
+      <span className="relative block">
+        <select value={value} onChange={(e) => onPick(e.target.value)} className="h-12 w-full appearance-none truncate rounded-lg bg-raised pr-10 pl-4 ring-1 ring-line ring-inset">{children}</select>
+        <CaretRight size={14} weight="bold" className="pointer-events-none absolute top-4 right-4 rotate-90" />
+      </span>
+    </label>
   );
 }
 
@@ -274,6 +302,7 @@ const Shown = memo(function Shown({ item: i, chat }: { item: Slim; chat: string 
     case "text": return <Words text={i.text} />;
     case "tool":
       return <p className="flex gap-2 text-sm text-soft"><span className={`shrink-0 font-medium ${i.state === "failed" ? "text-cut" : ""}`}>{i.label}{i.state === "failed" && ", failed"}</span><span className="min-w-0 truncate font-mono text-[13px] leading-5">{i.detail}</span></p>;
+    case "helper": return <Subagent item={i} chat={chat} />;
     case "shell":
       return <div className="text-sm"><p className="font-mono text-[13px] wrap-anywhere">{i.command}</p>{i.output && <pre className="mt-2 max-h-60 overflow-auto rounded-lg bg-sunk px-3 py-2 font-mono text-[13px] select-text">{i.output}</pre>}</div>;
     case "ask": return <Ask item={i} chat={chat} />;
@@ -289,6 +318,39 @@ const Shown = memo(function Shown({ item: i, chat }: { item: Slim; chat: string 
     default: return null;
   }
 });
+
+const ENDED: Record<string, string> = { failed: "Failed after ", stopped: "Stopped after " };
+
+/** An agent the agent started. The latest steps show while it works, and more once it's opened. */
+function Subagent({ item: i, chat }: { item: Slim; chat: string }) {
+  const { busy, error, answer } = useAnswer();
+  const [open, setOpen] = useState(false);
+  const running = i.state === "running";
+  const all = i.steps as Slim[];
+  const steps = open ? all : running ? all.slice(-3) : [];
+  const kind = i.type && i.type !== "general-purpose" ? `, ${i.type}` : "";
+  return (
+    <div className="text-sm">
+      <div className="flex items-center gap-2">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-11 min-w-0 flex-1 text-left">
+          <span className="block text-soft">Subagent{kind}{i.state === "running" ? ", working" : i.seconds !== undefined && <span className={i.state === "failed" ? "text-cut" : ""}>, {(ENDED[i.state] ?? "took ").toLowerCase()}{took(i.seconds)}</span>}</span>
+          <span className={`block font-medium wrap-anywhere ${open ? "" : "line-clamp-2"}`}>{i.task || "Working on part of this"}</span>
+        </button>
+        {running && i.stoppable && <button type="button" disabled={busy} aria-label={`Stop subagent: ${i.task}`} onClick={() => answer({ t: "stopHelper", id: chat, item: i.id })} className="h-11 shrink-0 rounded-lg px-4 font-medium ring-1 ring-line ring-inset active:bg-ink/8 disabled:opacity-40">Stop</button>}
+      </div>
+      {error && <p role="alert" className="mt-1 text-cut">{error}</p>}
+      {(running || open) && (
+        <div className="mt-1.5 space-y-2 border-l border-line pl-3">
+          {open && i.before > 0 && <p className="text-soft">Earlier steps are on the PC</p>}
+          {steps.map((s) => (!open && s.kind === "text" ? <p key={s.id} className="line-clamp-2 text-soft wrap-anywhere">{s.text}</p> : <Shown key={s.id} item={s} chat={chat} />))}
+          {running && !all.length && <p className="text-soft">Starting</p>}
+          {open && i.reply && <Words text={i.reply} />}
+          {open && !running && !all.length && !i.reply && <p className="text-soft">It did nothing that can be shown.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const PLUGINS = [remarkGfm];
 const PARTS: Components = {
@@ -325,6 +387,7 @@ function Ask({ item: i, chat }: { item: Slim; chat: string }) {
   return (
     <section className="rounded-xl bg-raised p-4 shadow-lift ring-1 ring-line">
       <h2 className="font-semibold">{team ? "Go ahead with this plan?" : plan ? "Ready to go ahead with this plan?" : i.label === "Run" ? "Run this command?" : i.label === "Edit" || i.label === "Write" ? "Change this file?" : `Allow ${i.label}?`}</h2>
+      {i.helper && <p className="mt-1 text-sm text-soft">Asked by the subagent working on "{i.helper}"</p>}
       {team ? <p className="mt-1 text-sm text-soft">If you'd like it changed, stop here and say what's different.</p> : plan ? <div className="mt-3"><Words text={i.detail} /></div> : <pre className="mt-3 max-h-72 overflow-auto rounded-lg bg-sunk px-3 py-2.5 font-mono text-[13px] whitespace-pre-wrap select-text wrap-anywhere">{i.detail}</pre>}
       <div className="mt-4 flex gap-2">
         <button type="button" disabled={busy} onClick={() => say(false)} className={PLAIN}>{team ? "Stop here" : plan ? "Keep planning" : "Decline"}</button>

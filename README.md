@@ -17,6 +17,7 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in one Windo
 - **Keep the winner.** Compare what each agent changed and bring one version into your project. It can be undone.
 - **Search.** Ctrl+K finds chats, and words inside messages.
 - **Teams.** One model plans, another writes the code and a third checks it. You pick who does what, and they can be from different companies.
+- **Subagents.** See what each helper an agent starts is doing, step by step, and stop one of Claude's without stopping the rest.
 - **You stay in charge.** Agents can ask before they change files or run commands, or plan first and wait for your go-ahead.
 - **Alerts.** Windows tells you when a chat finishes, fails or needs you. Click the alert to open that chat.
 - **Remote control.** Read and answer your chats from your phone while they run on your PC. Off until you switch it on in Settings, and encrypted so the server in between can't read them.

@@ -3,10 +3,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { answerAsk, answerQuestion, readQuestions } from "../lib/adapters";
+import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
 import { decidePlan, editMessage, runOf, send, sendQueued, stop, stopShell } from "../lib/runner";
-import { patchThread, threadById, useHead, useStore } from "../lib/store";
+import { doing, type Helper } from "../lib/helpers";
+import { patchThread, showSubagents, threadById, useHead, useStore } from "../lib/store";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { mark } from "../lib/search";
 import { canUndo } from "../lib/undo";
@@ -182,18 +183,21 @@ function Working({ since }: { since: number }) {
 }
 
 const WireColor = createContext("var(--line)");
+/** In the subagents panel, which has no wire. */
+export const Inside = createContext(false);
 
 /** Where an entry clips onto the wire. At a `turn` the wire may change colour. LeadWire looks for those. */
 function Clip({ color: own, top, solid, turn }: { color?: string; top: number; solid?: boolean; turn?: boolean }) {
   const wire = useContext(WireColor);
   const color = own ?? wire;
+  if (useContext(Inside)) return null;
   return <span aria-hidden data-turn={turn ? wire : undefined} className="clip absolute z-20 size-[11px] rounded-full border-[3px]" style={{ left: -37.5, top, borderColor: color, background: solid ? color : "var(--ground)" }} />;
 }
 
 interface Shown<K extends Item["kind"]> { item: Extract<Item, { kind: K }>; threadId: string }
 
 /** Takes no more of the thread than it needs. Otherwise every entry would be drawn again for each new word. */
-const Entry = memo(function Entry({ item, threadId, last, failed }: { item: Item; threadId: string; last: boolean; /** The turn that just ended here went wrong. */ failed: boolean }) {
+export const Entry = memo(function Entry({ item, threadId, last, failed }: { item: Item; threadId: string; last: boolean; /** The turn that just ended here went wrong. */ failed: boolean }) {
   switch (item.kind) {
     case "user":
       return <Asked item={item} threadId={threadId} last={last} />;
@@ -211,6 +215,8 @@ const Entry = memo(function Entry({ item, threadId, last, failed }: { item: Item
       return <Fold title={item.live ? "Thinking" : "Thought it through"} body={item.text} />;
     case "tool":
       return <Tool item={item} />;
+    case "helper":
+      return <Subagent item={item} threadId={threadId} />;
     case "step":
       return <Step item={item} threadId={threadId} />;
     case "ask":
@@ -253,7 +259,7 @@ function retry(threadId: string) {
   if (last?.kind === "user") send(threadId, last.text, last.files);
 }
 
-function Fold({ title, body }: { title: string; body: string }) {
+export function Fold({ title, body }: { title: string; body: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="text-sm text-soft">
@@ -279,6 +285,59 @@ function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
       {open && <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap select-text">{item.output}</pre>}
     </div>
   );
+}
+
+const ENDED = { done: "", failed: "Failed after ", stopped: "Stopped after " };
+
+/** How long it has been at it, or took. */
+export function HelperTime({ helper: h, short }: { helper: Helper; /** How it ended is said already. */ short?: boolean }) {
+  return (
+    <span className={`shrink-0 text-[13px] tabular-nums ${h.state === "failed" ? "font-medium text-cut" : "text-soft"}`}>
+      {h.state === "running" ? <Since at={h.startedAt} /> : h.seconds !== undefined && `${short ? "" : ENDED[h.state]}${duration(h.seconds)}`}
+    </span>
+  );
+}
+
+export function StopHelper({ helper, threadId }: { helper: Helper; threadId: string }) {
+  const [error, setError] = useState("");
+  if (helper.state !== "running" || !helper.taskId) return null;
+  const halt = () => {
+    const run = runOf(threadId);
+    if (run) stopHelper(run, helper).catch((e) => setError(String(e)));
+  };
+  return <button type="button" aria-label={`Stop subagent: ${helper.task}`} title={error || undefined} onClick={halt} className="h-7 shrink-0 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">{error ? "Couldn't stop" : "Stop"}</button>;
+}
+
+/** An agent the agent started. What it does is in the panel on the right, so here it's only a line or two. */
+function Subagent({ item, threadId }: Shown<"helper">) {
+  const showing = useStore((s) => s.subagents?.threadId === threadId && s.subagents.helper === item.id);
+  const inside = useContext(Inside);
+  const running = item.state === "running";
+  const kind = item.type && item.type !== "general-purpose" ? item.type : "";
+  return (
+    <div className="relative text-sm" data-subagent={item.state}>
+      <Clip color={item.state === "failed" ? "var(--cut)" : undefined} top={9} solid={running} />
+      <div className="flex min-h-7 items-center gap-3">
+        <button type="button" aria-pressed={showing} title="See what it's doing" onClick={() => showSubagents(threadId, showing ? null : item.id)} className="flex min-w-0 flex-1 items-center gap-2 rounded text-left hover:text-soft">
+          <span className="shrink-0 text-soft">{kind ? `Subagent, ${kind}` : "Subagent"}</span>
+          <span className={`min-w-0 truncate font-medium ${showing ? "underline underline-offset-4" : ""}`}>{item.task || "Working on part of this"}</span>
+          <CaretRight size={12} className="shrink-0 text-soft" />
+        </button>
+        <HelperTime helper={item} />
+        <StopHelper helper={item} threadId={threadId} />
+      </div>
+      {running && !inside && <p className="truncate text-soft">{doing(item)}</p>}
+    </div>
+  );
+}
+
+function Since({ at }: { at: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return <>{duration(Math.max(0, Math.round((Date.now() - at) / 1000)))}</>;
 }
 
 /** A message you sent. Editing it goes back to that point in the conversation. */
@@ -450,6 +509,7 @@ function Ask({ item, threadId }: Shown<"ask">) {
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 420, damping: 32 }} className="relative rounded-xl bg-raised p-4 shadow-lift ring-1 ring-line">
       <Clip top={20} solid />
       <p className="font-semibold">{team ? "Go ahead with this plan?" : plan ? "Ready to go ahead with this plan?" : item.label === "Run" ? "Run this command?" : item.label === "Edit" || item.label === "Write" ? "Change this file?" : `Allow ${item.label}?`}</p>
+      {item.helper && <p className="mt-1 text-sm text-soft">Asked by the subagent working on "{item.helper}"</p>}
       {team ? <p className="mt-1 text-sm text-soft">If you'd like it changed, stop here and say what's different.</p> : plan ? (
         <div className="prose-agent mt-3 max-h-96 overflow-y-auto"><Markdown remarkPlugins={[remarkGfm]}>{item.detail}</Markdown></div>
       ) : (

@@ -142,6 +142,7 @@ export const demo: Native = {
   updateDownload: () => new Promise((r) => setTimeout(r, 1500)),
   updateRelaunch: async () => location.reload(),
   importExportList: async () => [],
+  codexHelper: async () => null,
   importExportRead: async () => [],
   pickExport: async () => null,
   chatFolder: async (name) => `D:/chats/${name}`,

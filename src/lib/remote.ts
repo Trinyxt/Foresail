@@ -1,12 +1,13 @@
 /** Lets a paired phone read and answer chats. The agents stay here; the phone only sees what's sent to it. */
 import { create } from "zustand";
-import { answerAsk, answerQuestion } from "./adapters";
-import { problemWith } from "./catalog";
+import { answerAsk, answerQuestion, stopHelper } from "./adapters";
+import { modelsOf, problemWith } from "./catalog";
+import { findHelper } from "./helpers";
 import { native } from "./native";
 import { decidePlan, runOf, send, shellOf, startThreads, stop } from "./runner";
 import { patchThread, sortThreads, threadById, useStore } from "./store";
-import type { Item } from "./types";
-import { inOrder, linkFor, pcHello, random, toBytes, toText, type FromPc, type FromPhone, type PcChannel, type Slim } from "./wire";
+import type { Agent, Catalog, Item } from "./types";
+import { inOrder, linkFor, pcHello, random, toBytes, toText, type FromPc, type FromPhone, type ModelRow, type PcChannel, type Slim } from "./wire";
 
 /** Where the relay is. Without one, remote control isn't offered. */
 export const RELAY: string = (import.meta.env?.VITE_RELAY ?? "").replace(/\/$/, "");
@@ -47,6 +48,7 @@ interface Session {
   open: string | null;
   count: number;
   list: string;
+  models: string;
   order: string;
   queued: string;
   had: Map<string, Slim>;
@@ -68,7 +70,7 @@ export async function connectRemote() {
     console.error("Couldn't read the paired phones", e);
   }
   useStore.subscribe((now, before) => {
-    if (sessions.size && (now.threads !== before.threads || now.agents !== before.agents || now.projects !== before.projects || now.found !== before.found)) soon();
+    if (sessions.size && (now.threads !== before.threads || now.agents !== before.agents || now.projects !== before.projects || now.found !== before.found || now.catalogs !== before.catalogs || now.draft !== before.draft)) soon();
   });
   addEventListener("online", () => secret?.on && !socket && dial());
   setInterval(() => {
@@ -188,7 +190,7 @@ async function heard(slot: number, bytes: Uint8Array<ArrayBuffer>) {
     if (at !== socket) return;
     if (!answer) return drop(slot);
     const { phone, key, channel, send: hello } = answer;
-    const session: Session = { phone, key, channel, known: false, sending: inOrder(), open: null, count: SOME, list: "", order: "", queued: "", had: new Map() };
+    const session: Session = { phone, key, channel, known: false, sending: inOrder(), open: null, count: SOME, list: "", models: "", order: "", queued: "", had: new Map() };
     sessions.set(slot, session);
     post(slot, hello);
     setTimeout(() => !session.known && sessions.get(slot) === session && drop(slot), 10_000);
@@ -235,11 +237,13 @@ async function carryOut(m: Extract<FromPhone, { n: string }>): Promise<string | 
     if (!text) throw new Error("There's nothing to send.");
     if (shellOf(text)) throw new Error("Terminal commands only work on the PC.");
     if (m.t === "new") {
-      const { agents, projects, found, keys } = useStore.getState();
+      const { agents, projects, found, keys, catalogs, draft } = useStore.getState();
       const agent = agents.find((a) => a.id === m.agentId);
       if (!agent || problemWith(agent, { found, keys })) throw new Error("That agent isn't ready on the PC.");
       if (m.projectId && !projects.some((p) => p.id === m.projectId)) throw new Error("That project isn't in Foresail any more.");
-      const [id] = await startThreads(text, [], { projectId: m.projectId, agentIds: [agent.id], team: false, worktree: false, plan: false });
+      const model = m.model ?? draft.models[agent.id] ?? "";
+      if (!offered(agent, catalogs, draft.models[agent.id]).some((o) => o.id === model)) throw new Error("That model isn't offered any more. Pick another.");
+      const [id] = await startThreads(text, [], { models: { [agent.id]: model }, projectId: m.projectId, agentIds: [agent.id], team: false, worktree: false, plan: false });
       return id;
     }
   }
@@ -249,6 +253,11 @@ async function carryOut(m: Extract<FromPhone, { n: string }>): Promise<string | 
   if (m.t === "stop") return stop(thread.id);
   const item = thread.items.find((i) => i.id === m.item);
   const run = runOf(thread.id);
+  if (m.t === "stopHelper") {
+    const helper = findHelper(thread.id, (h) => h.id === m.item);
+    if (!run || helper?.state !== "running" || !helper.taskId) throw new Error("This subagent has finished already.");
+    return stopHelper(run, helper);
+  }
   if (!run || !item || !("state" in item) || item.state !== "open") throw new Error("This has been answered already, or the agent has stopped.");
   if (m.t === "answer" && item.kind === "ask") {
     if (item.tool !== "TeamPlan") await answerAsk(run, thread.id, item, m.allow === true);
@@ -258,16 +267,29 @@ async function carryOut(m: Extract<FromPhone, { n: string }>): Promise<string | 
 
 /* ---- What the phone sees ---- */
 
+/** The models to pick from, always with the usual one. */
+function offered(agent: Agent, catalogs: Record<string, Catalog>, usual = ""): ModelRow[] {
+  const all = modelsOf(agent, catalogs).slice(0, 600).map(({ id, name, group, older }) => ({ id, name, group, older }));
+  return all.some((m) => m.id === usual) ? all : [{ id: usual, name: usual || "Default" }, ...all];
+}
+
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
 const slimmed = new WeakMap<Item, Slim | null>();
+/** Steps of a subagent that are sent, counted from its last one. */
+const STEPS = 30;
 /** Only what's shown. Keys, sessions, snapshots and what tools printed stay here. */
-function slim(i: Item): Slim | null {
+function slim(i: Item, depth = 0): Slim | null {
   const { id } = i;
   switch (i.kind) {
     case "user": return { id, kind: i.kind, text: cut(i.text, 20_000), ...(i.files && { files: i.files.map((f) => f.name) }) };
     case "text": return { id, kind: i.kind, text: cut(i.text, 40_000), agentId: i.agentId, live: i.live };
     case "tool": return { id, kind: i.kind, label: i.label, detail: cut(i.detail, 300), state: i.state };
-    case "ask": return { id, kind: i.kind, tool: i.tool, label: i.label, detail: cut(i.detail, 12_000), state: i.state };
+    case "helper": {
+      const most = depth ? 6 : STEPS;
+      const steps = depth > 2 ? [] : i.steps.slice(-most).flatMap((s) => slim(s.kind === "text" ? { ...s, text: cut(s.text, 4000) } : s, depth + 1) ?? []);
+      return { id, kind: i.kind, task: cut(i.task, 200), type: i.type, state: i.state, startedAt: i.startedAt, seconds: i.seconds, stoppable: !!i.taskId, steps, before: Math.max(0, i.steps.length - most), ...(i.reply && { reply: cut(i.reply, 4000) }) };
+    }
+    case "ask": return { id, kind: i.kind, helper: i.helper, tool: i.tool, label: i.label, detail: cut(i.detail, 12_000), state: i.state };
     case "question": return { id, kind: i.kind, questions: i.input.questions ?? [], state: i.state, answers: i.answers };
     case "error": return { id, kind: i.kind, text: cut(i.text, 4000) };
     case "step": return { id, kind: i.kind, role: i.role, model: i.model, fixing: i.fixing, answered: i.answered, state: i.state, verdict: i.verdict };
@@ -311,7 +333,7 @@ function push() {
   waiting = 0;
   pushed = Date.now();
   if (![...sessions.values()].some((s) => s.known)) return;
-  const { threads, agents, projects, found, keys, draft } = useStore.getState();
+  const { threads, agents, projects, found, keys, draft, catalogs } = useStore.getState();
   const list: FromPc = {
     t: "list",
     chats: sortThreads(threads).open.slice(0, 300).map((t) => ({ id: t.id, title: cut(t.title, 120), agentId: t.agentId, project: projects.find((p) => p.id === t.projectId)?.name ?? "", status: t.status, unread: t.unread, pinned: t.pinned, updatedAt: t.updatedAt, startedAt: t.startedAt })),
@@ -320,8 +342,11 @@ function push() {
     usual: { agentId: draft.agentIds[0] ?? "", projectId: draft.projectId ?? "", mode: draft.mode },
   };
   const asText = JSON.stringify(list);
+  const models: FromPc = { t: "models", agents: Object.fromEntries(agents.map((a) => [a.id, { usual: draft.models[a.id] ?? "", models: offered(a, catalogs, draft.models[a.id]) }])) };
+  const modelsText = JSON.stringify(models);
   for (const [slot, s] of sessions) {
     if (!s.known) continue;
+    if (s.models !== modelsText) (s.models = modelsText), tell(slot, s, models);
     if (s.list !== asText) (s.list = asText), tell(slot, s, list);
     if (!s.open) continue;
     const thread = threads.find((t) => t.id === s.open);

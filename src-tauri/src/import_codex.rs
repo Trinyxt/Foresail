@@ -160,6 +160,55 @@ pub fn read(places: &Places, id: &str) -> Result<Conversation, String> {
     Ok(Conversation { entries: reading.into_entries(), last_reply: None, spent })
 }
 
+/// What a subagent has done so far.
+#[derive(serde::Serialize, Default)]
+pub struct Helper {
+    name: String,
+    state: &'static str,
+    entries: Vec<Entry>,
+}
+
+/// Reads a subagent's own file. Nothing if it hasn't begun, or if the id is that of someone's chat.
+pub fn helper(places: &Places, id: &str) -> Result<Option<Helper>, String> {
+    let files = files(&places.codex);
+    let Some(path) = files.get(id) else { return Ok(None) };
+    let mut helper = Helper { state: "running", ..Default::default() };
+    // Its file begins with a copy of the conversation it was started from.
+    let mut own = false;
+    for (n, line) in open(path)?.split(b'\n').map_while(Result::ok).enumerate() {
+        // The last line can be half written.
+        let Ok(line) = serde_json::from_slice::<Value>(&line) else { continue };
+        let payload = &line["payload"];
+        if n == 0 {
+            let start = &payload["source"]["subagent"];
+            if start.is_null() {
+                return Ok(None);
+            }
+            helper.name = text(&start["thread_spawn"], "agent_path").rsplit('/').next().unwrap_or_default().replace('_', " ");
+        }
+        own |= text(payload, "thread_id") == id;
+        if !own || text(&line, "type") != "event_msg" {
+            continue;
+        }
+        match text(payload, "type") {
+            "task_started" => helper.state = "running",
+            "task_complete" => helper.state = "done",
+            "turn_aborted" => helper.state = "stopped",
+            "item_completed" => {
+                let item = &payload["item"];
+                if text(item, "type") == "SubAgentActivity" && text(item, "kind") == "started" {
+                    let name = text(item, "agent_path").rsplit('/').next().unwrap_or_default().replace('_', " ");
+                    helper.entries.push(Entry { kind: "helper", text: name, id: Some(text(item, "agent_thread_id").into()), ..Default::default() });
+                } else {
+                    helper.entries.extend(step(item).filter(|e| matches!(e.kind, "text" | "tool" | "thinking")));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(Some(helper))
+}
+
 /// A chat that was copied from another only has what came after, and says where the rest is.
 fn follow(files: &HashMap<String, PathBuf>, id: &str, end: u64, depth: usize, reading: &mut Reading) -> Result<(), String> {
     let path = files.get(id).ok_or("Its conversation isn't on this computer any more.")?;
@@ -401,6 +450,42 @@ mod tests {
         ])
         .into_entries();
         assert_eq!(shown(&e), ["user list files", r#"tool Bash {"command":"ls"} -> a.txt"#, "text One file."]);
+    }
+
+    #[test]
+    fn reads_what_a_subagent_did() {
+        let home = std::env::temp_dir().join(format!("foresail-helper-{}", std::process::id()));
+        let day = home.join("sessions/2026/01/02");
+        fs::create_dir_all(&day).unwrap();
+        let [chat, sub, next] = ["00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b", "00000000-0000-0000-0000-00000000000c"];
+        let item = |thread: &str, item: &str| format!(r#"{{"type":"event_msg","payload":{{"type":"item_completed","thread_id":"{thread}","item":{item}}}}}"#);
+        fs::write(day.join(format!("rollout-x-{chat}.jsonl")), r#"{"type":"session_meta","payload":{"source":"exec"}}"#).unwrap();
+        let mut lines = vec![
+            r#"{"type":"session_meta","payload":{"source":{"subagent":{"thread_spawn":{"agent_path":"/root/file_reader"}}}}}"#.to_string(),
+            item(chat, r#"{"type":"AgentMessage","content":[{"type":"Text","text":"Not its own."}]}"#),
+            r#"{"type":"event_msg","payload":{"type":"turn_aborted"}}"#.into(),
+        ];
+        let places = Places { codex: home.clone(), ..Default::default() };
+        let at = |lines: &[String]| {
+            fs::write(day.join(format!("rollout-x-{sub}.jsonl")), lines.join("\n")).unwrap();
+            helper(&places, sub).unwrap().unwrap()
+        };
+        let before = at(&lines);
+        lines.extend([
+            format!(r#"{{"type":"event_msg","payload":{{"type":"thread_settings_applied","thread_id":"{sub}"}}}}"#),
+            item(sub, r#"{"type":"CommandExecution","command":["pwsh.exe","-Command","cat a.txt"],"aggregated_output":"hi","exit_code":0}"#),
+            item(sub, &format!(r#"{{"type":"SubAgentActivity","kind":"started","agent_thread_id":"{next}","agent_path":"/root/file_reader/two"}}"#)),
+            item(sub, r#"{"type":"AgentMessage","content":[{"type":"Text","text":"It says hi."}]}"#),
+            r#"{"type":"event_msg","payload":{"type":"task_complete"}}"#.into(),
+            r#"{"type":"event_msg","payload":{"type":"item_comp"#.into(),
+        ]);
+        let after = at(&lines);
+        let others = (helper(&places, chat).unwrap().is_none(), helper(&places, next).unwrap().is_none());
+        fs::remove_dir_all(&home).unwrap();
+        assert_eq!((before.state, before.entries.len()), ("running", 0));
+        assert_eq!((after.name.as_str(), after.state), ("file reader", "done"));
+        assert_eq!(shown(&after.entries), [r#"tool Bash {"command":"cat a.txt"} -> hi"#, "helper two", "text It says hi."]);
+        assert_eq!(others, (true, true));
     }
 
     #[test]

@@ -31,6 +31,7 @@ const answers = {
   undo_apply: () => rust.undone,
   shell_command: ({ script }) => ["shell", [script]],
   keep_version: () => (Object.assign(rust.files, rust.kept.files.length ? { kept: "x" } : {}), rust.kept),
+  codex_helper: ({ id }) => rust.helpers?.[id] ?? null,
   notify: ({ text }) => void rust.alerts.push(text),
 };
 globalThis.__TAURI_INTERNALS__ = {

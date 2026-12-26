@@ -81,6 +81,8 @@ const real = {
   folderExists: (path: string) => invoke<boolean>("folder_exists", { path }),
   importSessions: (from: ImportFrom) => invoke<DesktopChat[]>("import_sessions", { from }),
   importSession: (from: ImportFrom, id: string) => invoke<{ entries: ImportEntry[]; lastReply: string | null; spent: Tokens | null }>("import_session", { from, id }),
+  /** What one of Codex's subagents has done so far. Nothing until it has begun. */
+  codexHelper: (id: string) => invoke<{ name: string; state: "running" | "done" | "stopped"; entries: ImportEntry[] } | null>("codex_helper", { id }),
   importExportList: (path: string, from: ExportFrom) => invoke<ExportChat[]>("import_export_list", { path, from }),
   importExportRead: (path: string, from: ExportFrom, ids: string[]) => invoke<ExportChat[]>("import_export_read", { path, from, ids }),
   pickExport: () => open({ filters: [{ name: "Chat export", extensions: ["zip", "json"] }] }),

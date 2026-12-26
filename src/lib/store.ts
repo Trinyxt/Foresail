@@ -81,6 +81,8 @@ export interface State {
   panel: boolean;
   /** The thread whose side chat is open. */
   aside: string | null;
+  /** The thread whose subagents are showing, and the one that was picked. */
+  subagents: { threadId: string; helper?: string } | null;
   sidebar: boolean;
   /** Changes whenever a row in the sidebar moves. */
   sidebarOrder: string;
@@ -130,6 +132,7 @@ export const useStore = create<State>(() => ({
   settingsOpen: false,
   panel: false,
   aside: null,
+  subagents: null,
   sidebar: true,
   sidebarOrder: "",
   palette: false,
@@ -224,7 +227,10 @@ export function openBeside(id: string) {
   patchThread(id, () => ({ group, settled: false, unread: false }));
 }
 
-export const togglePanel = () => set((s) => ({ panel: s.aside ? true : !s.panel, aside: null }));
+/* One panel fits on the right, so opening one puts the others away. */
+export const togglePanel = () => set((s) => ({ panel: s.aside || s.subagents ? true : !s.panel, aside: null, subagents: null }));
+/** Shows a thread's subagents, or one of them. `null` for the one goes back to nothing showing. */
+export const showSubagents = (threadId: string | null, helper?: string | null) => set({ subagents: threadId && helper !== null ? { threadId, helper } : null, ...(threadId && { aside: null }) });
 
 export const toggleTerminal = (id: string) => set((s) => ({ terminals: { ...s.terminals, [id]: !s.terminals[id] } }));
 
@@ -269,6 +275,7 @@ export function sortThreads<T extends Head>(threads: T[]) {
 
 export function closeOpenItems(items: Item[], ok = false): Item[] {
   return items.map((i) => {
+    if (i.kind === "helper" && i.state === "running") return { ...i, state: ok ? ("done" as const) : ("stopped" as const), seconds: i.seconds ?? Math.max(0, Math.round((Date.now() - i.startedAt) / 1000)), steps: closeOpenItems(i.steps, ok) };
     if (i.kind === "tool" && i.state === "running") return { ...i, state: ok ? ("done" as const) : ("failed" as const) };
     if ((i.kind === "ask" || i.kind === "question") && i.state === "open") return { ...i, state: "expired" as const };
     if (i.kind === "step" && i.state === "running") return { ...i, state: ok ? ("done" as const) : ("stopped" as const) };

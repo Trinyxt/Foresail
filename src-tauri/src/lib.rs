@@ -53,6 +53,7 @@ pub fn run() {
             import::folder_exists,
             import::import_sessions,
             import::import_session,
+            import::codex_helper,
             import::import_export_list,
             import::import_export_read,
             git::chat_folder,

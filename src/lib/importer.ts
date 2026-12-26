@@ -25,7 +25,7 @@ export interface DesktopChat {
   mode: string;
 }
 export interface ImportEntry {
-  kind: "user" | "text" | "thinking" | "tool" | "summary";
+  kind: "user" | "text" | "thinking" | "tool" | "summary" | "helper";
   text?: string;
   input?: unknown;
   id?: string;

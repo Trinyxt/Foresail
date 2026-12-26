@@ -142,7 +142,10 @@ export type Item =
   | { id: string; kind: "text"; text: string; agentId: string; live?: boolean }
   | { id: string; kind: "thinking"; text: string; live?: boolean }
   | { id: string; kind: "tool"; label: string; detail: string; output?: string; state: "running" | "done" | "failed" }
-  | { id: string; kind: "ask"; tool: string; label: string; detail: string; input: unknown; state: "open" | "allowed" | "denied" | "expired" }
+  /** A subagent, with what it did. `task` is the short name of its work and `type` the kind of agent it is. */
+  | { id: string; kind: "helper"; task: string; type?: string; prompt?: string; steps: Item[]; state: "running" | "done" | "failed" | "stopped"; startedAt: number; seconds?: number; /** The agent carries on while it works. */ background?: boolean; /** What Claude calls it, for stopping it. */ taskId?: string; /** What it reported, if that isn't among its steps. */ reply?: string }
+  /** `helper` is the task of the subagent that wants to know. */
+  | { id: string; kind: "ask"; helper?: string; tool: string; label: string; detail: string; input: unknown; state: "open" | "allowed" | "denied" | "expired" }
   | { id: string; kind: "question"; input: { questions: Question[] }; state: "open" | "answered" | "expired"; answers?: Record<string, string> }
   | { id: string; kind: "error"; text: string }
   /** Files put back to how they were, or a redo of that. */

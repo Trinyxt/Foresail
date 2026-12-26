@@ -1,4 +1,5 @@
 /** The hand-offs when a task goes through three models: one plans, one codes, one checks. */
+import { everyStep } from "./helpers";
 import { isAgy } from "./agy";
 import type { Agent, Item, Team, TeamRole } from "./types";
 
@@ -72,7 +73,7 @@ export function readMark(text: string) {
 
 export const textOf = (items: Item[]) => items.flatMap((i) => (i.kind === "text" ? [i.text] : [])).join("\n\n");
 
-export const changedFiles = (items: Item[]) => [...new Set(items.flatMap((i) => (i.kind === "tool" && i.state === "done" && (i.label === "Edit" || i.label === "Write") ? [i.detail] : [])))];
+export const changedFiles = (items: Item[]) => [...new Set(everyStep(items).flatMap((i) => (i.kind === "tool" && i.state === "done" && (i.label === "Edit" || i.label === "Write") ? [i.detail] : [])))];
 
 /** What the rest of the team said last time, for the agent the next message goes to: they work outside its conversation. */
 export function teamNotes(items: Item[], agentId: string | undefined) {

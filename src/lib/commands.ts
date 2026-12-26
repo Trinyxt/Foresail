@@ -1,6 +1,6 @@
 import { loadCommands } from "./models";
 import { askAside } from "./runner";
-import { go, patchThread, setDraft, useStore } from "./store";
+import { go, patchThread, setDraft, showSubagents, useStore } from "./store";
 import { runInTerminal } from "./terminals";
 import type { Agent, Command, Thread } from "./types";
 
@@ -26,7 +26,8 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
     { name: "clear", hint: "Start fresh in a new chat, keeping this one", run: () => (setDraft({ projectId: thread.projectId, agentIds: [thread.agentId] }), go({ page: "home" })) },
     { name: "rename", hint: "Rename this chat", args: "[name]", run: (name) => (name ? patchThread(id, () => ({ title: name, titled: true })) : useStore.setState({ renaming: { id, place: "title" } })) },
     { name: "terminal", hint: "Open the terminal", run: () => useStore.setState((s) => ({ terminals: { ...s.terminals, [id]: true } })) },
-    { name: "changes", hint: "See what changed in the project", run: () => useStore.setState({ panel: true, aside: null }) },
+    { name: "changes", hint: "See what changed in the project", run: () => useStore.setState({ panel: true, aside: null, subagents: null }) },
+    { name: "subagents", hint: "See what this chat's subagents are doing", run: () => showSubagents(id) },
   ];
   if (document.querySelector(`[data-pane="${id}"] [aria-label="Effort for ${agent?.name}"]`)) list.splice(1, 0, { name: "effort", hint: "Choose how hard it thinks", run: () => press(id, `Effort for ${agent!.name}`) });
   if (agent?.driver === "claude") {

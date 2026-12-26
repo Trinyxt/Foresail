@@ -1,5 +1,14 @@
 # What's new
 
+## 0.10.0 (2026-12-26)
+
+- See what subagents are doing. Click one in the chat, or the new button at the top, to open them in a panel on the side: each one's steps as they happen, and what it reported. Works with Claude and Codex
+- Your phone shows subagents too
+- Stop one of Claude's subagents without stopping the rest
+- When a subagent wants permission, you're told which one is asking
+- A chat stays open until subagents working in the background have finished
+- Pick the model for a new chat on your phone
+
 ## 0.9.0 (2026-12-26)
 
 - Remote control: read and answer your chats, allow commands and start new chats from your phone, while they run on your PC. Switch it on in Settings, under Remote, and scan the code

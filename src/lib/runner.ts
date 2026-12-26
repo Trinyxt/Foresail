@@ -269,7 +269,7 @@ async function takeTurn(threadId: string, { text, files = [] }: Message, past: S
       tokens = addTokens(tokens, t);
       patchThread(threadId, (now) => ({ used: { ...now.used, [actor.id]: addTokens(now.used?.[actor.id], t) } }));
     };
-    const turn = (entry.turn = ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, spent, done }));
+    const turn = (entry.turn = ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, spent, heard: () => void (entry.heard = Date.now()), done: (error) => void (runs.has(now) && done(error)) }));
     await native.start({ run, command: actor.command, cwd: thread.cwd, ...turn.start });
   };
   const planner = roleAgent(settings.team, "plan", agents);
@@ -407,7 +407,7 @@ export async function askAside(threadId: string, question: string) {
   const thread = threadById(threadId);
   const agent = useStore.getState().agents.find((a) => a.id === thread?.agentId);
   if (!thread || !agent) return;
-  useStore.setState({ aside: threadId });
+  useStore.setState({ aside: threadId, subagents: null });
   if (!question) return;
   const id = uid();
   // Each side question is answered from the thread alone, so what was said here before goes along.
