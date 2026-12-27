@@ -3,7 +3,8 @@ import { PRESETS, saveProvider, tidyUrl } from "../lib/providers";
 import { useStore } from "../lib/store";
 import type { Agent, Server } from "../lib/types";
 import { DefaultModel } from "./DefaultModel";
-import { Field, field, WirePicker } from "./AgentsPage";
+import { Field, field } from "./AgentsPage";
+import { WirePicker } from "./WirePicker";
 import { Button } from "./ui";
 
 const KINDS: { id: Server["kind"]; name: string; hint: string }[] = [

@@ -1,5 +1,9 @@
 # What's new
 
+## 0.15.0 (2026-12-27)
+
+- Agent wires can be any colour. Click a wire on the Agents page and mix one, or type its code
+
 ## 0.14.0 (2026-12-27)
 
 - Six looks to pick from in Settings, under General: Mist, Sea glass and Dawn for light, and Slate, Deep sea and Black for dark. Pick one of each, and the System theme switches between them with Windows

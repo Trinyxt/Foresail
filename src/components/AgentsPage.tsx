@@ -6,7 +6,8 @@ import { WIRE_COLORS, type Agent, type Driver } from "../lib/types";
 import { PRESETS, removeProvider } from "../lib/providers";
 import { ProviderAdded } from "./DefaultModel";
 import { ProviderForm } from "./ProviderForm";
-import { Button } from "./ui";
+import { Button, Popover } from "./ui";
+import { WirePanel, WirePicker } from "./WirePicker";
 
 const DRIVERS: { id: Driver; name: string; hint: string }[] = [
   { id: "text", name: "Plain text", hint: "Shows whatever the command prints. Works with almost anything." },
@@ -39,7 +40,7 @@ export function AgentsPage() {
     <div className="min-h-0 flex-1 overflow-y-auto px-8">
       <div className="mx-auto max-w-[720px] pt-10 pb-20">
         <h1 className="text-[2.75rem] leading-none font-light tracking-[-0.04em]">Agents</h1>
-        <p className="mt-4 max-w-[52ch] text-soft">Each one runs on this computer with your own sign-in or API key. Anything you can start from a terminal can be an agent.</p>
+        <p className="mt-4 max-w-[52ch] text-soft">Each one runs on this computer with your own sign-in or API key. Anything you can start from a terminal can be an agent. Click a wire to change its colour.</p>
         <ul className="mt-10">
           {agents.map((a) => (
             <li key={a.id}>
@@ -49,10 +50,21 @@ export function AgentsPage() {
                 <Editor agent={editing} onSave={save} onCancel={() => setEditing(null)} onRemove={agents.length > 1 ? () => remove(a.id) : undefined} />
               ) : (
                 <div className="flex h-[72px] items-center gap-4">
-                  <svg aria-hidden width={72} height={16} className="shrink-0">
-                    <path d="M2 8 H56" className="wire" stroke={a.color} strokeDasharray={problem(a) ? "2 8" : undefined} />
-                    <rect x={56} y={1} width={14} height={14} rx={3.5} fill={problem(a) ? "var(--line)" : "var(--ink)"} />
-                  </svg>
+                  <div className="-mx-2 shrink-0">
+                    <Popover
+                      label={`Wire colour for ${a.name}`}
+                      up={false}
+                      width={272}
+                      trigger={
+                        <svg aria-hidden width={72} height={16}>
+                          <path d="M2 8 H56" className="wire" stroke={a.color} strokeDasharray={problem(a) ? "2 8" : undefined} />
+                          <rect x={56} y={1} width={14} height={14} rx={3.5} fill={problem(a) ? "var(--line)" : "var(--ink)"} />
+                        </svg>
+                      }
+                    >
+                      {() => <WirePanel value={a.color} onPick={(color) => useStore.setState((s) => ({ agents: s.agents.map((x) => (x.id === a.id ? { ...x, color } : x)) }))} />}
+                    </Popover>
+                  </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-[17px] font-semibold tracking-tight">{a.name}</p>
                     <p className="truncate text-sm text-soft">{a.server ? [problem(a), a.server.url.replace(/^https?:\/\//, "")].filter(Boolean).join(". ") : found[a.command] === undefined ? "Checking" : (found[a.command] ?? `Not installed. Looked for "${a.command}" on your PATH.`)}</p>
@@ -96,21 +108,6 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
       {children}
       {hint && <span className="mt-1.5 block text-[13px] leading-snug text-soft">{hint}</span>}
     </label>
-  );
-}
-
-export function WirePicker({ value, onPick }: { value: string; onPick: (color: string) => void }) {
-  return (
-    <fieldset>
-      <legend className="mb-2 text-sm font-medium">Wire colour</legend>
-      <div className="flex gap-2">
-        {WIRE_COLORS.map((c) => (
-          <button key={c} type="button" aria-label={c} aria-pressed={value === c} onClick={() => onPick(c)} className="grid h-8 flex-1 place-items-center rounded-md hover:bg-ink/6 aria-pressed:bg-ink/12">
-            <span className="h-[3px] w-3/4 rounded-full" style={{ background: c }} />
-          </button>
-        ))}
-      </div>
-    </fieldset>
   );
 }
 

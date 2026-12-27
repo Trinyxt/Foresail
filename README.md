@@ -65,7 +65,7 @@ In a version like 0.14.2:
 
 ### Work your way
 
-- **Six looks.** Pick one for light and one for dark in Settings, from soft green to true black.
+- **Six looks.** Pick one for light and one for dark in Settings, from soft green to true black. Each agent's wire can be any colour too.
 - **From your phone.** Read and answer chats, allow commands and start new ones while they run on your PC. Switch it on in Settings, under **Remote**, and scan the code. Your PC has to stay on with Foresail open.
 - **Side questions.** `/btw` asks something in a second chat without interrupting the first.
 - **Terminal.** Every chat has one, already in the right folder.
