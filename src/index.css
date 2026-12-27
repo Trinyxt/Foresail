@@ -5,7 +5,7 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-:root {
+:root, [data-theme="light"] {
   --ground: #dce0e1;
   --raised: #eef1f1;
   --sunk: #d0d5d6;
@@ -13,7 +13,7 @@
   --ink: #14181a;
   --soft: #4c565a;
   --add: #0b6b40;
-  --cut: #b02a1a;
+  --cut: #ac2818;
   --shadow: 0 1px 0 #ffffffb0 inset, 0 10px 30px -14px #1c2a3040;
   --boat-sail: #036ff6;
   --boat-hull: #012369;
@@ -34,6 +34,46 @@
   --boat-hull: #2f7bfa;
   --boat-wave: #8fccfb;
   color-scheme: dark;
+}
+
+/* The other looks, on top of light or dark. Their names are in lib/looks.ts, and a test checks they can be read. */
+[data-look="seaglass"] {
+  --ground: #cfe2dc;
+  --raised: #e9f4f0;
+  --sunk: #c1d7d0;
+  --line: #a9c4bb;
+  --ink: #0d1f1b;
+  --soft: #3d5650;
+  --add: #0a6239;
+  --cut: #a8281a;
+}
+[data-look="dawn"] {
+  --ground: #ebdce2;
+  --raised: #f8eff2;
+  --sunk: #e0ced6;
+  --line: #ceb7c1;
+  --ink: #25141c;
+  --soft: #644f59;
+  --add: #0b6b40;
+  --cut: #ad2618;
+}
+[data-look="deep"] {
+  --ground: #0f1b33;
+  --raised: #1a2947;
+  --sunk: #0a1326;
+  --line: #2f4269;
+  --ink: #e9effb;
+  --soft: #9fb0d0;
+  --add: #5fd0a0;
+  --cut: #ff9280;
+}
+[data-look="black"] {
+  --ground: #000000;
+  --raised: #171a1b;
+  --sunk: #0d0f10;
+  --line: #343a3d;
+  --ink: #f2f4f5;
+  --soft: #a1abaf;
 }
 
 @theme inline {

@@ -12,6 +12,7 @@ import { DeleteDialog, ThreadMenu } from "./components/ThreadMenu";
 import { Panes } from "./components/Panes";
 import { TopBar } from "./components/TopBar";
 import { Voyage } from "./components/Voyage";
+import { lookOf } from "./lib/looks";
 import { native } from "./lib/native";
 import { go, togglePanel, toggleTerminal, usePick, useStore } from "./lib/store";
 
@@ -37,6 +38,7 @@ export default function App() {
 function Main() {
   const { ready, view, theme, sidebar } = usePick("ready", "view", "theme", "sidebar");
   const zoom = useStore((s) => s.settings.zoom);
+  const looks = useStore((s) => s.settings.looks);
 
   useLayoutEffect(measureScrollbar, []);
   useEffect(() => {
@@ -47,13 +49,15 @@ function Main() {
     const system = matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
       const dark = theme === "system" ? system.matches : theme === "dark";
-      document.documentElement.dataset.theme = dark ? "dark" : "light";
-      useStore.setState({ dark });
+      const side = dark ? "dark" : "light";
+      const look = lookOf(side, looks[side]);
+      Object.assign(document.documentElement.dataset, { theme: side, look });
+      useStore.setState({ dark, look });
     };
     apply();
     system.addEventListener("change", apply);
     return () => system.removeEventListener("change", apply);
-  }, [theme]);
+  }, [theme, looks]);
 
   useEffect(() => {
     let narrow = innerWidth < NARROW;

@@ -1,5 +1,10 @@
 # What's new
 
+## 0.14.0 (2026-12-27)
+
+- Six looks to pick from in Settings, under General: Mist, Sea glass and Dawn for light, and Slate, Deep sea and Black for dark. Pick one of each, and the System theme switches between them with Windows
+- Red text is a little darker in light mode, so it's easier to read
+
 ## 0.13.1 (2026-12-27)
 
 - Menus stay inside the window. With lots of projects, the folder menu ran off the bottom, and "Add another folder" couldn't be reached. Now it's always in view

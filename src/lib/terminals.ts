@@ -4,15 +4,21 @@ import { native, openLink } from "./native";
 import { useStore } from "./store";
 
 const LIGHT: ITheme = {
-  background: "#eef1f1", foreground: "#14181a", cursor: "#14181a", cursorAccent: "#eef1f1", selectionBackground: "#14181a2e",
   black: "#14181a", red: "#b02a1a", green: "#0b6b40", yellow: "#805800", blue: "#1a4fd6", magenta: "#7a35d9", cyan: "#0b6a77", white: "#5d686c",
   brightBlack: "#5d686c", brightRed: "#c4311f", brightGreen: "#0a7747", brightYellow: "#8a5f00", brightBlue: "#1f5eff", brightMagenta: "#8a4dff", brightCyan: "#0a7685", brightWhite: "#14181a",
 };
 const DARK: ITheme = {
-  background: "#2a3033", foreground: "#eceff0", cursor: "#eceff0", cursorAccent: "#2a3033", selectionBackground: "#eceff038",
   black: "#161a1c", red: "#ff8d78", green: "#5cc795", yellow: "#f0c050", blue: "#86aaff", magenta: "#c3a0ff", cyan: "#62cfdb", white: "#d5dbdd",
   brightBlack: "#98a3a8", brightRed: "#ffa796", brightGreen: "#7fdcb0", brightYellow: "#ffd573", brightBlue: "#a8c2ff", brightMagenta: "#d6bfff", brightCyan: "#8be2eb", brightWhite: "#ffffff",
 };
+
+/** The terminal sits on a panel, so it takes the panel's colours. */
+function colours(): ITheme {
+  const css = getComputedStyle(document.documentElement);
+  const [raised, ink] = ["--raised", "--ink"].map((v) => css.getPropertyValue(v).trim());
+  const { dark } = useStore.getState();
+  return { ...(dark ? DARK : LIGHT), background: raised, cursorAccent: raised, foreground: ink, cursor: ink, selectionBackground: ink + (dark ? "38" : "2e") };
+}
 
 interface Session {
   term: Terminal;
@@ -53,7 +59,7 @@ export async function showTerminal(id: string, cwd: string, host: HTMLElement) {
     host.append(s.el);
   } else {
     const term = new Terminal({
-      theme: useStore.getState().dark ? DARK : LIGHT,
+      theme: colours(),
       fontFamily: '"Commit Mono", Consolas, monospace', fontSize: useStore.getState().settings.terminalText, lineHeight: 1.35, scrollback: 10_000, cursorBlink: true, minimumContrastRatio: 4.5,
     });
     const fit = new FitAddon();
@@ -128,7 +134,7 @@ export async function connectTerminals() {
         term.options.fontSize = s.settings.terminalText;
         fitTerminal(id);
       });
-    if (s.dark !== prev.dark) sessions.forEach(({ term }) => (term.options.theme = s.dark ? DARK : LIGHT));
+    if (s.look !== prev.look) sessions.forEach(({ term }) => (term.options.theme = colours()));
   });
 }
 

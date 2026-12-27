@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RELEASES } from "../lib/changelog";
 import { allTools, checkTools, loadExtras, toolOn } from "../lib/claude";
 import { NOTES_ROOM } from "../lib/notes";
+import { LOOKS, lookOf } from "../lib/looks";
 import { findAgents } from "../lib/models";
 import { native, openLink } from "../lib/native";
 import { go, patchProject, setInstructions, setSettings, useStore, type Theme, usePick } from "../lib/store";
@@ -107,6 +108,8 @@ function General() {
         <Row name="Theme">
           <Choice label="Theme" value={theme} options={[["system", "System"], ["light", "Light"], ["dark", "Dark"]]} onPick={(t: Theme) => useStore.setState({ theme: t })} />
         </Row>
+        <Row name="Light colours" hint={theme === "system" ? "While Windows is light" : undefined}><Looks side="light" /></Row>
+        <Row name="Dark colours" hint={theme === "system" ? "While Windows is dark" : undefined}><Looks side="dark" /></Row>
         <Row name="Size" hint="Makes everything in the app smaller or larger">
           <Choice label="Size" value={settings.zoom} options={[[0.9, "90%"], [1, "100%"], [1.1, "110%"], [1.25, "125%"]]} onPick={(zoom) => setSettings({ zoom })} />
         </Row>
@@ -146,6 +149,38 @@ function General() {
       </Group>
       <Updates />
     </>
+  );
+}
+
+/** Picks the colours for light or for dark. Each one is shown as a tiny chat in its own colours. */
+function Looks({ side }: { side: "light" | "dark" }) {
+  const { theme, dark, settings } = usePick("theme", "dark", "settings");
+  const picked = lookOf(side, settings.looks[side]);
+  const pick = (id: string) => {
+    setSettings({ looks: { ...settings.looks, [side]: id } });
+    // It should show straight away, unless Windows decides.
+    if (theme !== "system") useStore.setState({ theme: side });
+  };
+  const showing = dark === (side === "dark");
+  return (
+    <div role="radiogroup" aria-label={`${side === "dark" ? "Dark" : "Light"} colours`} className="flex gap-2">
+      {LOOKS[side].map(({ id, name }) => (
+        <label key={id} className="group/look relative w-[92px] text-center text-[13px] text-soft hover:text-ink has-checked:font-medium has-checked:text-ink">
+          <input type="radio" name={`look-${side}`} checked={id === picked} onChange={() => pick(id)} onClick={() => !showing && pick(id)} className="peer absolute inset-0 z-10 appearance-none" />
+          <span data-theme={side} data-look={id} className="block h-14 overflow-hidden rounded-lg bg-ground p-2 ring-1 ring-line ring-inset">
+            <svg viewBox="0 0 76 40" aria-hidden className="size-full">
+              <path d="M6 40V9q0-4 4-4h4" fill="none" stroke="#f0561d" strokeWidth="2" strokeLinecap="round" />
+              <rect x="18" width="40" height="11" rx="3" className="fill-raised" />
+              <path d="M23 5.5h22" strokeWidth="2.5" strokeLinecap="round" className="stroke-ink" />
+              <path d="M18 19h50M18 26h34" strokeWidth="2.5" strokeLinecap="round" className="stroke-soft" />
+              <rect x="18" y="32" width="58" height="8" rx="2.5" className="fill-sunk" />
+            </svg>
+          </span>
+          <span className="pointer-events-none absolute inset-x-0 top-0 h-14 rounded-lg ring-ink peer-checked:ring-2 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-ink" />
+          <span className="mt-1 block">{name}</span>
+        </label>
+      ))}
+    </div>
   );
 }
 

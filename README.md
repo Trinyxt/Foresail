@@ -28,6 +28,14 @@ One Windows app for Claude Code, Codex, Gemini, OpenCode and any other coding ag
 
 New versions download in the background and install when you close the app.
 
+### What the version numbers mean
+
+In a version like 0.14.2:
+
+- **The middle number** goes up when there's something new. It isn't a decimal, so 0.14 comes after 0.13, and 0.100 would come after 0.99.
+- **The last number** goes up when a release only fixes things. It starts again at 0 with the next new feature.
+- **The first number** stays at 0 until Foresail is ready to be called 1.0.
+
 ## What you can do
 
 ### Run several agents
@@ -57,6 +65,7 @@ New versions download in the background and install when you close the app.
 
 ### Work your way
 
+- **Six looks.** Pick one for light and one for dark in Settings, from soft green to true black.
 - **From your phone.** Read and answer chats, allow commands and start new ones while they run on your PC. Switch it on in Settings, under **Remote**, and scan the code. Your PC has to stay on with Foresail open.
 - **Side questions.** `/btw` asks something in a second chat without interrupting the first.
 - **Terminal.** Every chat has one, already in the right folder.

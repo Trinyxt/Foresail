@@ -20,6 +20,8 @@ export const DEFAULT_AGENTS: Agent[] = [
 export interface Settings {
   /** The size of the whole interface, 1 being normal. */
   zoom: number;
+  /** The look used while the app is light, and while it's dark. */
+  looks: { light?: string; dark?: string };
   terminalText: number;
   sendWith: "enter" | "ctrl";
   autoName: boolean;
@@ -65,6 +67,8 @@ export interface State {
   ready: boolean;
   view: View;
   theme: Theme;
+  /** The colours actually showing. */
+  look: string;
   /** The theme actually showing, once "system" is worked out. */
   dark: boolean;
   agents: Agent[];
@@ -128,6 +132,7 @@ export const useStore = create<State>(() => ({
   ready: false,
   view: { page: "home" },
   theme: "system",
+  look: "",
   dark: false,
   agents: DEFAULT_AGENTS,
   projects: [],
@@ -141,7 +146,7 @@ export const useStore = create<State>(() => ({
   commands: {},
   limits: {},
   keys: {},
-  settings: { zoom: 1, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], skills: [] },
