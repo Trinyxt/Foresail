@@ -41,6 +41,7 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   const active = useRef(autoFocus);
   active.current = autoFocus;
   const input = useRef<HTMLTextAreaElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const sendKeys = useStore((s) => (s.settings.sendWith === "enter" ? "Enter" : "Ctrl+Enter"));
   // Read again when a folder's own commands arrive.
   useStore((s) => s.commands);
@@ -159,12 +160,18 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
     });
   };
 
+  // On the home screen the lists open downwards, where there can be less room.
+  const [room, setRoom] = useState<number>();
+  useLayoutEffect(() => {
+    if (large && (listed || pointing)) setRoom(Math.max(96, Math.min(320, innerHeight - frame.current!.getBoundingClientRect().bottom - 24)));
+  }, [large, listed, pointing, text]);
+
   const empty = !text.trim() && !files.length;
   const showStop = onStop && empty;
   return (
-    <div data-composer className="relative rounded-2xl bg-raised shadow-lift ring-1 ring-line transition-shadow focus-within:ring-ink/40">
-      {listed && <CommandList commands={matches} at={chosen} typed={typed} below={large} onPoint={setAt} onChoose={(c) => choose(c, true)} />}
-      {mention && !listed && found && (fitting.length > 0 ? <FileList paths={fitting} at={chosen} below={large} onPoint={setAt} onChoose={point} /> : <p role="status" className={`${LIST} px-4 py-3 text-sm text-soft ${large ? "top-full mt-2" : "bottom-full mb-2"}`}>{looking ? `Nothing in ${looking} fits.` : `No file${mention.typed ? ` called "${mention.typed}"` : "s"} here. Type a path like C:\\ to look anywhere on this PC.`}</p>)}
+    <div ref={frame} data-composer className="relative rounded-2xl bg-raised shadow-lift ring-1 ring-line transition-shadow focus-within:ring-ink/40">
+      {listed && <CommandList most={room} commands={matches} at={chosen} typed={typed} below={large} onPoint={setAt} onChoose={(c) => choose(c, true)} />}
+      {mention && !listed && found && (fitting.length > 0 ? <FileList most={room} paths={fitting} at={chosen} below={large} onPoint={setAt} onChoose={point} /> : <p role="status" className={`${LIST} px-4 py-3 text-sm text-soft ${large ? "top-full mt-2" : "bottom-full mb-2"}`}>{looking ? `Nothing in ${looking} fits.` : `No file${mention.typed ? ` called "${mention.typed}"` : "s"} here. Type a path like C:\\ to look anywhere on this PC.`}</p>)}
       {(files.length > 0 || adding > 0) && (
         <ul aria-label="Attached files" className="flex flex-wrap gap-2 px-4 pt-4">
           {files.map((file) => <li key={file.path}><FileChip file={file} onRemove={() => detach(file)} /></li>)}
@@ -236,13 +243,13 @@ function fits({ looking, inside, project = [], own = [] }: Found, typed: string)
 
 const LIST = "absolute inset-x-0 z-30 max-h-[min(320px,38vh)] overflow-y-auto rounded-xl bg-raised p-1.5 shadow-lift ring-1 ring-line";
 
-function FileList({ paths, at, below, onPoint, onChoose }: { paths: string[]; at: number; below?: boolean; onPoint: (i: number) => void; onChoose: (path: string) => void }) {
+function FileList({ most, paths, at, below, onPoint, onChoose }: { most?: number; paths: string[]; at: number; below?: boolean; onPoint: (i: number) => void; onChoose: (path: string) => void }) {
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     list.current?.children[at]?.scrollIntoView({ block: "nearest" });
   }, [at, paths]);
   return (
-    <ul ref={list} id="files" role="listbox" aria-label="Files" className={`${LIST} ${below ? "top-full mt-2" : "bottom-full mb-2"}`}>
+    <ul ref={list} id="files" style={{ maxHeight: most }} role="listbox" aria-label="Files" className={`${LIST} ${below ? "top-full mt-2" : "bottom-full mb-2"}`}>
       {paths.map((path, i) => {
         const cut = nameFrom(path);
         return (
@@ -256,13 +263,13 @@ function FileList({ paths, at, below, onPoint, onChoose }: { paths: string[]; at
   );
 }
 
-function CommandList({ commands, at, typed, below, onPoint, onChoose }: { commands: AppCommand[]; at: number; typed: string; below?: boolean; onPoint: (i: number) => void; onChoose: (c: AppCommand) => void }) {
+function CommandList({ most, commands, at, typed, below, onPoint, onChoose }: { most?: number; commands: AppCommand[]; at: number; typed: string; below?: boolean; onPoint: (i: number) => void; onChoose: (c: AppCommand) => void }) {
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     list.current?.children[at]?.scrollIntoView({ block: "nearest" });
   }, [at, typed]);
   return (
-    <ul ref={list} id="commands" role="listbox" aria-label="Commands" className={`${LIST} ${below ? "top-full mt-2" : "bottom-full mb-2"}`}>
+    <ul ref={list} id="commands" style={{ maxHeight: most }} role="listbox" aria-label="Commands" className={`${LIST} ${below ? "top-full mt-2" : "bottom-full mb-2"}`}>
       {commands.map((c, i) => (
         <li
           key={c.name}
@@ -294,7 +301,8 @@ export function ProjectPicker({ value, onPick, onAdd }: { value: string | null; 
           {projects.map((p) => (
             <Option key={p.id} checked={p.id === value} hint={<span className="block truncate">{p.path}</span>} onSelect={() => (onPick(p.id), close())}>{p.name}</Option>
           ))}
-          <div className={projects.length ? "mt-1.5 border-t border-line pt-1.5" : ""}>
+          {/* Stays in reach, however many projects there are. */}
+          <div className={projects.length ? "sticky -bottom-1.5 -mb-1.5 mt-1.5 border-t border-line bg-raised py-1.5" : ""}>
             <Option checked={value === ""} hint="Just a chat. Files it makes go in a place of its own." onSelect={() => (onPick(""), close())}>No folder</Option>
             <Option onSelect={() => (close(), onAdd())}>{projects.length ? "Add another folder" : "Choose a folder"}</Option>
           </div>

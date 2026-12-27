@@ -1,5 +1,10 @@
 # What's new
 
+## 0.13.1 (2026-12-27)
+
+- Menus stay inside the window. With lots of projects, the folder menu ran off the bottom, and "Add another folder" couldn't be reached. Now it's always in view
+- The `/` and `@` lists on the home screen fit in small windows too
+
 ## 0.13.0 (2026-12-26)
 
 - `@` now finds files outside the project too: ones in Downloads, Desktop and Documents show up, and typing a path like `C:\` looks anywhere on your PC. It works in chats without a folder, and says so when nothing fits

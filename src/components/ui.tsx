@@ -44,7 +44,7 @@ export function Dot({ color, className = "" }: { color: string; className?: stri
 export const WorkingText = () => <span className="working">Working</span>;
 
 /** A button that opens a small panel next to it. */
-export function Popover({ label, trigger, children, up = true, align = "left", width = 240, onOpen, wide }: {
+export function Popover({ label, trigger, children, up: usual = true, align = "left", width = 240, onOpen, wide }: {
   label: string;
   trigger: ReactNode;
   children: (close: () => void) => ReactNode;
@@ -57,6 +57,7 @@ export function Popover({ label, trigger, children, up = true, align = "left", w
 }) {
   const [open, setOpen] = useState(false);
   const [shift, setShift] = useState(0);
+  const [{ up, most }, setPlace] = useState({ up: usual, most: 0 });
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -79,7 +80,11 @@ export function Popover({ label, trigger, children, up = true, align = "left", w
     };
     addEventListener("pointerdown", outside);
     addEventListener("keydown", keys);
+    // It was measured for the window as it was.
+    const resized = () => setOpen(false);
+    addEventListener("resize", resized);
     return () => {
+      removeEventListener("resize", resized);
       removeEventListener("pointerdown", outside);
       removeEventListener("keydown", keys);
     };
@@ -98,6 +103,13 @@ export function Popover({ label, trigger, children, up = true, align = "left", w
           // Moved sideways when it would run past the edge of the window, or of the chats in split view.
           const box = root.current!.getBoundingClientRect();
           const edge = root.current!.closest("[data-panes]")?.getBoundingClientRect() ?? { left: 0, right: innerWidth };
+          // Never taller than the space there is. With hardly any, it opens the other way.
+          const above = box.top - 16;
+          const below = innerHeight - box.bottom - 16;
+          const room = usual ? above : below;
+          const other = usual ? below : above;
+          const flip = room < 240 && other > room;
+          setPlace({ up: usual !== flip, most: Math.min(innerHeight * 0.6, flip ? other : room) });
           setShift(align === "right" ? Math.max(0, edge.left + 8 - (box.right - width)) : Math.max(0, box.left + width + 8 - edge.right));
           setOpen(!open);
         }}
@@ -114,8 +126,8 @@ export function Popover({ label, trigger, children, up = true, align = "left", w
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, transition: { duration: 0.1 } }}
             transition={{ type: "spring", stiffness: 600, damping: 38 }}
-            style={{ width, [align === "right" ? "marginRight" : "marginLeft"]: -shift, transformOrigin: `${up ? "bottom" : "top"} ${align}` }}
-            className={`absolute z-40 max-h-[60vh] overflow-y-auto rounded-xl bg-raised p-1.5 shadow-lift ring-1 ring-line ${up ? "bottom-full mb-2" : "top-full mt-2"} ${align === "right" ? "right-0" : "left-0"}`}
+            style={{ width, maxHeight: most, [align === "right" ? "marginRight" : "marginLeft"]: -shift, transformOrigin: `${up ? "bottom" : "top"} ${align}` }}
+            className={`absolute z-40 overflow-y-auto rounded-xl bg-raised p-1.5 shadow-lift ring-1 ring-line ${up ? "bottom-full mb-2" : "top-full mt-2"} ${align === "right" ? "right-0" : "left-0"}`}
           >
             {children(close)}
           </motion.div>
