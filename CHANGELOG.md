@@ -1,5 +1,9 @@
 # What's new
 
+## 0.16.0 (2026-12-27)
+
+- The usage panel shows how many usage resets you have saved in Codex and when the next one expires. Claude's show up too if Claude Code reports them
+
 ## 0.15.0 (2026-12-27)
 
 - Agent wires can be any colour. Click a wire on the Agents page and mix one, or type its code

@@ -106,6 +106,13 @@ export interface Limit {
   resetsAt?: number;
 }
 
+/** Resets of its limits an account has saved up, to use whenever it likes. */
+export interface SavedReset {
+  left: number;
+  /** When they're lost if they haven't been used. */
+  expiresAt?: number;
+}
+
 export type TeamRole = "plan" | "code" | "check";
 export type Team = Record<TeamRole, { agentId?: string; model: string; effort: string }> & {
   /** How many times problems go back to the coder. */

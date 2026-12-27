@@ -112,7 +112,7 @@ export const demo: Native = {
       emit(run, { status: "SUCCESS", command: { data: { groups: [{ name: "Gemini Models", buckets: [bucket("weekly", 0.66, 90), bucket("5h", 0.88, 3)] }, { name: "Claude and GPT models", buckets: [bucket("weekly", 0.99, 90), bucket("5h", 1, 5)] }] } } });
       return h.exit(run, 0);
     }
-    if (args.includes("app-server")) emit(run, { id: 1, result: { rateLimits: { primary: { usedPercent: 5, windowDurationMins: 300, resetsAt: Date.parse(later(4)) / 1000 }, secondary: { usedPercent: 26, windowDurationMins: 10_080, resetsAt: Date.parse(later(130)) / 1000 } } } });
+    if (args.includes("app-server")) emit(run, { id: 1, result: { rateLimits: { primary: { usedPercent: 5, windowDurationMins: 300, resetsAt: Date.parse(later(4)) / 1000 }, secondary: { usedPercent: 26, windowDurationMins: 10_080, resetsAt: Date.parse(later(130)) / 1000 } }, rateLimitResetCredits: { availableCount: 2, credits: [70, 400].map((h) => ({ status: "available", expiresAt: Date.parse(later(h)) / 1000 })) } } });
     if (args.includes("--strict-mcp-config")) emit(run, { response: { request_id: "get_usage", response: { rate_limits: { five_hour: { utilization: 40, resets_at: later(2) }, seven_day: { utilization: 80, resets_at: later(60) } } } } });
     if (!args.includes("--strict-mcp-config")) return void pretend(run);
     const model = (value: string, displayName: string, description = "") => ({ value, displayName, description, supportsEffort: !value.includes("sonnet"), supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] });

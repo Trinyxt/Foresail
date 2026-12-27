@@ -1,11 +1,25 @@
 import { Fragment, useEffect } from "react";
 import { useStore, usePick } from "../lib/store";
-import type { Head, Limit } from "../lib/types";
-import { addTokens, count, refreshUsage, totalOf } from "../lib/usage";
+import type { Head, Limit, SavedReset } from "../lib/types";
+import { addTokens, count, refreshUsage, resetsLeft, totalOf } from "../lib/usage";
 import { shrink } from "../lib/workflows";
 import { Button, Dot, Popover } from "./ui";
 
 const when = (at: number) => new Date(at).toLocaleString(undefined, at - Date.now() < 20 * 3_600_000 ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
+
+/** Far enough away, the day of the week could be any week's. */
+const ends = (at: number) => (at - Date.now() < 6 * 86_400_000 ? when(at) : new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }));
+
+function SavedResets({ saved }: { saved: SavedReset[] | undefined }) {
+  const { left, next } = resetsLeft(saved);
+  if (!left) return null;
+  return (
+    <p className="mt-2.5">
+      {left} saved {left === 1 ? "reset" : "resets"}
+      {next && <span className="text-soft">, {left === 1 ? "expires" : "next expires"} {ends(next)}</span>}
+    </p>
+  );
+}
 
 // Once it has reset, the old number no longer means anything.
 const usedOf = (l: Limit) => (l.resetsAt && l.resetsAt < Date.now() ? 0 : Math.min(100, Math.round(l.used)));
@@ -20,7 +34,7 @@ function Bar({ used, color }: { used: number; color: string }) {
 
 /** The limit each account will run into first. All of them are one click away. */
 export function UsageMeters() {
-  const { agents, limits } = usePick("agents", "limits");
+  const { agents, limits, resets } = usePick("agents", "limits", "resets");
   useEffect(() => {
     const timer = setInterval(() => document.visibilityState === "visible" && refreshUsage(), 5 * 60_000);
     return () => clearInterval(timer);
@@ -71,6 +85,7 @@ export function UsageMeters() {
                     );
                   })}
                 </ul>
+                <SavedResets saved={resets[a.id]} />
               </section>
             ))}
           </div>

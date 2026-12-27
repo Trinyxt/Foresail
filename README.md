@@ -52,7 +52,7 @@ In a version like 0.14.2:
 - **Changes.** See what changed in the project and commit it.
 - **Undo.** Put files back to how they were before any message, and redo it if you change your mind. Files you edited too are left alone unless you say otherwise. Needs [Git](https://git-scm.com).
 - **Alerts.** Windows tells you when a chat finishes, fails or needs you.
-- **Usage.** See how many tokens each chat used and how close your accounts are to their limits.
+- **Usage.** See how many tokens each chat used and how close your accounts are to their limits, plus any resets you have saved in Codex.
 - **Runs in the tray.** Turn on "Keep running when closed" in Settings, and agents carry on after you close the window, without using your graphics card.
 - **Free checks.** Give a project its test command in Settings, and Foresail runs it whenever an agent has changed files. A pass costs no tokens, and a failure sends the agent only the errors to fix. `/goal` keeps going until they pass.
 - **Project notes.** Agents write down what they find out about a project, and every new chat there starts with it instead of working it out again. You can read and change them in Settings.

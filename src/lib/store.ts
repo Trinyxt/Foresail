@@ -5,7 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 import { desktop, native } from "./native";
 import { DEFAULT_TEAM } from "./team";
 import type { Drag } from "./folders";
-import type { Attachment, Agent, Catalog, Command, Folder, Head, Item, Limit, Mode, Project, Skill, Team, Thread, Tool } from "./types";
+import type { Attachment, Agent, Catalog, Command, Folder, Head, Item, Limit, SavedReset, Mode, Project, Skill, Team, Thread, Tool } from "./types";
 
 export type View = { page: "home" } | { page: "thread"; id: string } | { page: "agents" };
 export type Theme = "system" | "light" | "dark";
@@ -87,6 +87,8 @@ export interface State {
   commands: Record<string, Command[]>;
   /** Usage limits by agent, read again as the app runs. */
   limits: Record<string, Limit[]>;
+  /** Saved resets by agent. Not kept, so one that's been used elsewhere doesn't linger. */
+  resets: Record<string, SavedReset[]>;
   /** Whether each provider has a key that works. Missing until checked. */
   keys: Record<string, "none" | "refused" | "ready">;
   settings: Settings;
@@ -145,6 +147,7 @@ export const useStore = create<State>(() => ({
   catalogs: {},
   commands: {},
   limits: {},
+  resets: {},
   keys: {},
   settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
