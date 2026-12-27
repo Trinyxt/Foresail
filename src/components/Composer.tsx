@@ -347,7 +347,7 @@ export function Toggle({ on, onChange, icon, children, hint }: { on: boolean; on
   );
 }
 
-export function AgentPicker({ agentId, model, onPick }: { agentId: string; model: string; onPick: (agentId: string, model: string) => void }) {
+export function AgentPicker({ agentId, model, trigger, onPick }: { agentId: string; model: string; /** Said instead of what's picked now. */ trigger?: string; onPick: (agentId: string, model: string) => void }) {
   const { agents, found, catalogs, keys } = usePick("agents", "found", "catalogs", "keys");
   const current = agents.find((a) => a.id === agentId);
   const [seen, setSeen] = useState(agentId);
@@ -355,10 +355,10 @@ export function AgentPicker({ agentId, model, onPick }: { agentId: string; model
   const name = model && modelsOf(current, catalogs).find((m) => m.id === model)?.name;
   return (
     <Popover
-      label="Agent and model"
+      label={trigger ?? "Agent and model"}
       width={320}
       onOpen={() => setSeen(agentId)}
-      trigger={<><Dot color={current?.color ?? "var(--line)"} /><span className="truncate">{current?.name ?? "Pick an agent"}{name && <span className="ml-1.5 text-ink">{name}</span>}</span><Caret /></>}
+      trigger={trigger ? <><span className="truncate">{trigger}</span><Caret /></> : <><Dot color={current?.color ?? "var(--line)"} /><span className="truncate">{current?.name ?? "Pick an agent"}{name && <span className="ml-1.5 text-ink">{name}</span>}</span><Caret /></>}
     >
       {(close) => (
         <>

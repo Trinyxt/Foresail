@@ -43,7 +43,7 @@ const threads: Thread[] = [
     { id: "8", kind: "end", seconds: 19 },
   ] },
   { ...base, id: "t4", title: "Rewrite the quickstart guide", projectId: "p2", agentId: "opencode", status: "idle", updatedAt: now - 130 * min, items: [{ id: "1", kind: "user", text: "Rewrite the quickstart so someone can follow it in five minutes." }] },
-  { ...base, id: "t5", title: "Export notes as CSV", projectId: "p2", agentId: "gemini", status: "failed", updatedAt: now - 300 * min, items: [
+  { ...base, id: "t5", title: "Export notes as CSV", projectId: "p2", agentId: "gemini", status: "idle", limited: { until: now + 31 * 60 * min, agentId: "gemini", message: { text: "Add a CSV export to the notes list." } }, updatedAt: now - 300 * min, items: [
     { id: "1", kind: "user", text: "Add a CSV export to the notes list." },
     { id: "2", kind: "error", text: "Individual quota reached. Resets in 31h0m14s." },
   ] },

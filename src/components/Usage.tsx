@@ -3,9 +3,7 @@ import { useStore, usePick } from "../lib/store";
 import type { Head, Limit, SavedReset } from "../lib/types";
 import { addTokens, count, refreshUsage, resetsLeft, totalOf } from "../lib/usage";
 import { shrink } from "../lib/workflows";
-import { Button, Dot, Popover } from "./ui";
-
-const when = (at: number) => new Date(at).toLocaleString(undefined, at - Date.now() < 20 * 3_600_000 ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
+import { Button, Dot, Popover, when } from "./ui";
 
 /** Far enough away, the day of the week could be any week's. */
 const ends = (at: number) => (at - Date.now() < 6 * 86_400_000 ? when(at) : new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }));

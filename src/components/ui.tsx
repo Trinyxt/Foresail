@@ -169,4 +169,7 @@ export function ago(time: number) {
   if (m < 1440) return `${Math.floor(m / 60)}h`;
   return `${Math.floor(m / 1440)}d`;
 }
+export const when = (at: number) => new Date(at).toLocaleString(undefined, at - Date.now() < 20 * 3_600_000 ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
+/** For in a sentence. */
+export const atWhen = (at: number) => `${at - Date.now() < 20 * 3_600_000 ? "at" : "on"} ${when(at)}`;
 export const duration = (s: number) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`);

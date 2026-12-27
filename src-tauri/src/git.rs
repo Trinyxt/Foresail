@@ -142,11 +142,20 @@ pub fn git_worktree(app: AppHandle, cwd: String, name: String) -> Result<Worktre
         .join(".foresail")
         .join("worktrees")
         .join(repo);
-    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
-    let path = base.join(&safe).display().to_string();
-    let branch = format!("foresail/{safe}");
-    git(&cwd, &["worktree", "add", "-b", &branch, &path])?;
-    Ok(Worktree { path, branch })
+    copy_into(&cwd, &base, &safe)
+}
+
+fn copy_into(cwd: &str, base: &Path, name: &str) -> Result<Worktree, String> {
+    std::fs::create_dir_all(base).map_err(|e| e.to_string())?;
+    // A project can be one folder of a bigger repository. The copy has all of it, and the chat works in that same folder.
+    let inside = git(cwd, &["rev-parse", "--show-prefix"])?;
+    let root = base.join(name);
+    let branch = format!("foresail/{name}");
+    git(cwd, &["worktree", "add", "-b", &branch, &root.display().to_string()])?;
+    let place = inside.trim_end_matches(['\r', '\n', '/']).split('/').filter(|p| !p.is_empty()).fold(root, |at, part| at.join(part));
+    // Git leaves out a folder that nothing was committed in.
+    std::fs::create_dir_all(&place).map_err(|e| e.to_string())?;
+    Ok(Worktree { path: place.display().to_string(), branch })
 }
 
 #[tauri::command(async)]
@@ -154,4 +163,45 @@ pub fn git_commit(cwd: String, message: String) -> Result<(), String> {
     let root = git(&cwd, &["rev-parse", "--show-toplevel"])?.trim().to_string();
     git(&root, &["add", "-A"])?;
     git(&root, &["commit", "-m", &message]).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::versions::{keep_version, version_changes};
+    use std::fs;
+
+    #[test]
+    fn a_copy_of_a_folder_in_a_bigger_repository_starts_in_that_folder() {
+        let base = std::env::temp_dir().join(format!("foresail-git-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let repo = base.join("big repo");
+        let app = repo.join("packages").join("my app");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join("a.txt"), "one\n").unwrap();
+        fs::write(repo.join("top.txt"), "top\n").unwrap();
+        let at = |p: &Path| p.display().to_string();
+        for args in [&["init", "-q", "-b", "main"][..], &["config", "user.name", "t"], &["config", "user.email", "t@example.com"], &["config", "core.autocrlf", "false"], &["add", "-A"], &["commit", "-qm", "x"]] {
+            git(&at(&repo), args).unwrap();
+        }
+        let copies = base.join("copies");
+        let whole = copy_into(&at(&repo), &copies, "whole").unwrap();
+        assert_eq!((whole.path, whole.branch.as_str()), (at(&copies.join("whole")), "foresail/whole"));
+        let part = copy_into(&at(&app), &copies, "part").unwrap();
+        assert_eq!(part.path, at(&copies.join("part").join("packages").join("my app")));
+        assert_eq!(fs::read_to_string(Path::new(&part.path).join("a.txt")).unwrap(), "one\n");
+
+        // What's done there still compares, and still comes back to the right place. So does work elsewhere in the repository.
+        fs::write(Path::new(&part.path).join("a.txt"), "two\n").unwrap();
+        fs::write(copies.join("part").join("top.txt"), "changed\n").unwrap();
+        assert_eq!(version_changes(part.path.clone(), at(&app)).unwrap().iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["packages/my app/a.txt", "top.txt"]);
+        keep_version(part.path, at(&app)).unwrap();
+        assert_eq!((fs::read_to_string(app.join("a.txt")).unwrap().as_str(), fs::read_to_string(repo.join("top.txt")).unwrap().as_str()), ("two\n", "changed\n"));
+
+        // One with nothing committed in it yet.
+        let new = repo.join("new");
+        fs::create_dir_all(&new).unwrap();
+        assert!(Path::new(&copy_into(&at(&new), &copies, "new").unwrap().path).is_dir());
+        fs::remove_dir_all(&base).unwrap();
+    }
 }

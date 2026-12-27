@@ -75,6 +75,8 @@ export interface Message {
   /** Asks again by itself until the agent says this is done. `most` is how many rounds, 0 for no limit. */
   goal?: { task: string; round: number; most: number };
   files?: Attachment[];
+  /** The message this carries on with, after a usage limit. */
+  resumes?: Message;
 }
 
 export interface Catalog {
@@ -234,6 +236,8 @@ export interface Thread {
   /** Kept at the top of the open threads. */
   pinned?: boolean;
   queue: Message[];
+  /** Stopped at a usage limit, and carries on by itself at this time. `agentId` is whose limit it was. */
+  limited?: { until: number; agentId: string; message: Message };
   /** Works in a separate copy that still has to be made ready. */
   unready?: boolean;
   updatedAt: number;

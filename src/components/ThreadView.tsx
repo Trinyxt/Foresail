@@ -5,8 +5,9 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { canSendNow, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stop, stopShell } from "../lib/runner";
+import { canSendNow, carryOnNow, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayStopped, stop, stopShell } from "../lib/runner";
 import { doing, lastAsk, type Helper } from "../lib/helpers";
+import { isStale } from "../lib/limits";
 import { removeNote } from "../lib/notes";
 import { patchThread, showSubagents, threadById, useHead, useStore } from "../lib/store";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
@@ -22,7 +23,7 @@ import { TeamPicker } from "./TeamPicker";
 import { TerminalDrawer } from "./TerminalDrawer";
 import { EffortPicker } from "./EffortPicker";
 import { AgentPicker, Composer, ModePicker, Toggle } from "./Composer";
-import { Button, CopyButton, duration, IconButton, sends, WorkingText } from "./ui";
+import { atWhen, Button, CopyButton, duration, IconButton, sends, WorkingText } from "./ui";
 
 export function ThreadView({ id, active, split }: { id: string; split: boolean; /** The one in use, when several are open. */ active: boolean }) {
   const thread = useHead(id);
@@ -51,7 +52,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
           </AnimatePresence>
         </div>
         <div className="mx-auto w-full max-w-[760px] pb-5">
-          {agent && !busy && <LongChat thread={thread} agent={agent} />}
+          {thread.limited ? <Limited thread={thread} limited={thread.limited} team={team} /> : agent && !busy && <LongChat thread={thread} agent={agent} />}
           <Composer
             id={id}
             autoFocus={active}
@@ -74,6 +75,21 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
         </div>
       </section>
       <AnimatePresence initial={false}>{terminal && <TerminalDrawer key="terminal" thread={thread} />}</AnimatePresence>
+      </div>
+    </div>
+  );
+}
+
+/** A usage limit cut this chat short, and it carries on once that resets. */
+function Limited({ thread, limited, team }: { thread: Head; limited: NonNullable<Head["limited"]>; team: boolean }) {
+  const name = useStore((s) => s.agents.find((a) => a.id === limited.agentId)?.name ?? "The agent");
+  return (
+    <div role="status" className="relative z-10 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 pr-1.5 pl-13 text-sm">
+      <p className="min-w-56 flex-1 leading-snug">{isStale(limited) ? `${name}'s usage limit has reset, so this chat can carry on.` : <>{name} reached its usage limit. This chat carries on by itself <span className="font-medium whitespace-nowrap">{atWhen(limited.until)}</span>.</>}</p>
+      <div className="-ml-2 flex items-center gap-2">
+        {!team && <AgentPicker trigger="Use another agent" agentId={thread.agentId} model={thread.model} onPick={(agentId, model) => (patchThread(thread.id, () => ({ agentId, model })), carryOnNow(thread.id))} />}
+        <Button onClick={() => carryOnNow(thread.id)}>Carry on now</Button>
+        <IconButton label="Don't carry on" onClick={() => stayStopped(thread.id)}><X size={15} /></IconButton>
       </div>
     </div>
   );

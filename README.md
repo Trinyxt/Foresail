@@ -60,6 +60,7 @@ In a version like 0.14.2:
 - **Send now.** Correct an agent while it works, instead of waiting until it's done.
 - **Point at files.** Type `@` and part of a name to show an agent which file you mean, in the project or anywhere on your PC.
 - **Comment on changes.** Point at a changed line, say what's wrong, and send all your comments together.
+- **Carry on after limits.** A chat that hits a usage limit waits, and carries on by itself when the limit resets. You can also cancel, or hand it to another agent straight away.
 - **No going in circles.** When the same thing keeps failing in the same way, Foresail tells Claude to try something else, or warns you with other agents.
 - **Shorter chats.** Long chats use more tokens for every message. Foresail offers to shrink one to a summary the agent carries on from, and you can still read all of it.
 

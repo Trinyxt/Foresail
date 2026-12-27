@@ -12,7 +12,8 @@ import { SLIDE } from "./LeadWire";
 import { openSettings } from "./Settings";
 import { FolderNameInput, RenameInput } from "./ThreadMenu";
 import { UsageMeters } from "./Usage";
-import { ago, Button, IconButton, WorkingText } from "./ui";
+import { isStale } from "../lib/limits";
+import { ago, Button, IconButton, when, WorkingText } from "./ui";
 
 /** Where wires plug in. Chats in a folder sit a step further in, and their wires reach that much further. */
 const PLUG = 38;
@@ -25,6 +26,7 @@ const edge = (inset?: boolean) => PLUG + (inset ? STEP : 0) + 4;
 export function Status({ thread }: { thread: Head }) {
   if (thread.status === "working") return <WorkingText />;
   if (thread.status === "waiting") return <span className="rounded bg-ink px-1.5 py-px font-medium text-ground">Needs you</span>;
+  if (thread.limited) return <span className="font-medium text-ink" title="Reached a usage limit">{isStale(thread.limited) ? "Limit reset" : `Waits until ${when(thread.limited.until)}`}</span>;
   if (thread.status === "failed") return <span className="font-medium text-cut">Failed</span>;
   if (thread.unread) return <span className="font-medium text-ink">New reply</span>;
   return <span className="text-soft">{ago(thread.updatedAt)}</span>;

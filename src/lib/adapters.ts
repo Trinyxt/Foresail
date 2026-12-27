@@ -35,6 +35,8 @@ export interface TurnContext {
   spent(tokens: Tokens): void;
   /** Something happened that it didn't print. */
   heard(): void;
+  /** When the usage limit it ran into resets. Nothing when it can carry on after all. */
+  limited(at?: number): void;
   /** The agent says the turn is over. */
   done(error?: string): void;
 }
@@ -162,7 +164,7 @@ const WAKE = 60_000;
 /** How long it gets to start on something it was told at the very end. */
 const READS = 8000;
 
-function claude({ run, thread, agent, prompt, files, images, role, helperModel, spent, done }: TurnContext): Turn {
+function claude({ run, thread, agent, prompt, files, images, role, helperModel, spent, limited, done }: TurnContext): Turn {
   /** Replies the CLI writes itself: a command's result, or what went wrong. Which one shows at the end. */
   let said = "";
   const { id, cwd } = thread;
@@ -309,7 +311,10 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
         clearTimeout(timer);
       }
 
-      if (m.type === "system" && m.subtype === "init") {
+      if (m.type === "rate_limit_event") {
+        const info = m.rate_limit_info;
+        limited(info?.status === "rejected" && !info.isUsingOverage && info.resetsAt ? info.resetsAt * 1000 : undefined);
+      } else if (m.type === "system" && m.subtype === "init") {
         if (!fresh) patchThread(id, (t) => ({ sessions: { ...t.sessions, [agent.id]: m.session_id } }));
       } else if (m.type === "system" && m.subtype === "api_retry" && m.error_status === 401) {
         // It would retry for minutes, but a rejected sign-in won't fix itself.

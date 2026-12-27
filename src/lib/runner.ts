@@ -3,6 +3,7 @@ import { chatArgs, claudeArgs } from "./claude";
 import { brief, checksNote, checksOf, checksResult, failedNote, fixChecks, lastCheck, mistyped, type Check } from "./checks";
 import { forgetImages } from "./files";
 import { lastAsk } from "./helpers";
+import { afterLimit, isDue, limitEnds } from "./limits";
 import { nudge, stuckOn } from "./stuck";
 import { keepNotes, notesFor } from "./notes";
 import { native, type Handlers, type StartOptions } from "./native";
@@ -37,6 +38,9 @@ interface Run {
   skip?(): void;
   /** Something it did just ended. */
   ended?(): void;
+  /** The agent at work, and when the limit it ran into resets. */
+  actorId?: string;
+  limitEnds?: number;
 }
 const runs = new Map<string, Run>();
 
@@ -118,7 +122,16 @@ export function stopQuiet(now = Date.now()) {
     else if (settings.quietLimit && now - r.heard >= settings.quietLimit * 60_000) r.finish(`It was stopped, because it hadn't done anything for ${settings.quietLimit >= 60 ? `${settings.quietLimit / 60} ${settings.quietLimit === 60 ? "hour" : "hours"}` : `${settings.quietLimit} minutes`}. You can change how long it gets in Settings.`);
   }
 }
-export const watchQuiet = () => setInterval(stopQuiet, TICK);
+
+let swept = 0;
+/** Carries on with the chats whose usage limit has reset. */
+export function carryOnDue(now = Date.now()) {
+  // Right after waking up, the computer may not be online yet.
+  const woke = now - swept > TICK * 4;
+  swept = now;
+  if (!woke) for (const t of useStore.getState().threads) if (isDue(t, now)) carryOnNow(t.id);
+}
+export const watchChats = () => setInterval(() => (stopQuiet(), carryOnDue()), TICK);
 
 /** Starts an agent just to ask it something, and stops it once `read` recognises the answer. */
 export function probe<T>(start: Omit<StartOptions, "run">, read: (message: unknown, write: (line: string) => void) => T | undefined, limit = 30_000): Promise<T | undefined> {
@@ -270,7 +283,7 @@ function shrunk(threadId: string, asked: string, agentId: string) {
 const readImages = async (files: Attachment[]): Promise<Record<string, string>> => Object.fromEntries(await Promise.all(files.filter((f) => f.image).map(async (f) => [f.path, await native.readUpload(f.path)])));
 
 /** `past` holds the snapshots of the messages this one replaces. */
-async function takeTurn(threadId: string, { text, display = text, goal, files = [] }: Message, past: Save[] = []) {
+async function takeTurn(threadId: string, { text, display = text, goal, files = [], resumes }: Message, past: Save[] = []) {
   const { agents, settings } = useStore.getState();
   const agent = agents.find((a) => a.id === threadById(threadId)?.agentId);
   // A swarm splits the work its own way.
@@ -287,7 +300,7 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
   const asked = uid();
   addItem(threadId, { id: asked, kind: "user", text: display, ...(display !== text && { sent: text }), ...(goal && { goal }), ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
   const startedAt = Date.now();
-  patchThread(threadId, () => ({ status: "working", startedAt, updatedAt: startedAt, settled: false }));
+  patchThread(threadId, () => ({ status: "working", startedAt, updatedAt: startedAt, settled: false, limited: undefined }));
 
   // A team starts a new process for each step, so this changes along the way.
   let run = uid();
@@ -303,11 +316,18 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
       native.stop(run);
       addItem(threadId, { id: uid(), kind: "error", text: error });
     }
-    const failed = !!error || threadById(threadId)?.items.at(-1)?.kind === "error";
-    const { view, threads } = useStore.getState();
+    const last = threadById(threadId)?.items.at(-1);
+    const failed = !!error || last?.kind === "error";
+    const { view, threads, limits, agents } = useStore.getState();
+    const whose = entry.actorId;
+    // One that only prints text may have said why there.
+    const printed = agents.find((a) => a.id === whose)?.driver === "text" ? threadById(threadId)?.items.findLast((i) => i.kind === "text" || i.kind === "user") : undefined;
+    const why = [error, last?.kind === "error" && last.text, printed?.kind === "text" && printed.text].filter(Boolean).join("\n");
+    const until = failed && !stopped && whose ? limitEnds(why, entry.limitEnds, limits[whose]) : undefined;
     const looking = view.page === "thread" && panesOf(view.id, threads).some((t) => t.id === threadId) && document.hasFocus();
     patchThread(threadId, (t) => ({
-      status: failed ? "failed" : "idle",
+      status: failed && !until ? "failed" : "idle",
+      limited: until ? { until, agentId: whose!, message: resumes ?? { text, display, goal: entry.goal, files } } : undefined,
       unread: !looking,
       updatedAt: Date.now(),
       items: [...closeOpenItems(t.items, !failed && !stopped), { id: uid(), kind: "end", seconds: Math.round((Date.now() - startedAt) / 1000), stopped, tokens }],
@@ -418,11 +438,13 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
     const thread = threadById(threadId)!;
     const { settings, agents } = useStore.getState();
     const actor = role ? roleAgent(settings.team, role, agents)! : agent;
+    entry.actorId = actor.id;
+    entry.limitEnds = undefined;
     const spent = (t: Tokens) => {
       tokens = addTokens(tokens, t);
       patchThread(threadId, (now) => ({ used: { ...now.used, [actor.id]: addTokens(now.used?.[actor.id], t) } }));
     };
-    const turn = (entry.turn = { agent: true, ...ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !attach ? [] : !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, helperModel: swarm ? settings.swarmModels[actor.id] : undefined, spent, heard: () => void (entry.heard = Date.now()), done: (error) => void (runs.has(now) && done(error)) }) });
+    const turn = (entry.turn = { agent: true, ...ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !attach ? [] : !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, helperModel: swarm ? settings.swarmModels[actor.id] : undefined, spent, heard: () => void (entry.heard = Date.now()), limited: (at) => void (runs.has(now) && (entry.limitEnds = at)), done: (error) => void (runs.has(now) && done(error)) }) });
     await native.start({ run, command: actor.command, cwd: thread.cwd, ...turn.start });
   };
   const planner = roleAgent(settings.team, "plan", agents);
@@ -522,7 +544,8 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
       const replied = () => actor.driver === "text" && threadById(threadId)!.items.slice(threadById(threadId)!.items.findIndex((i) => i.id === stepId)).some((i) => i.kind === "text" && i.text.trim());
       entry.exit = (error) => (ended || (!error && replied()) ? over() : finish(error ?? `${actor.name} stopped before finishing.`));
       const done = (error?: string) => {
-        if (error) return finish(error);
+        // What went wrong may be in the chat already. The next one can't build on that.
+        if (error || threadById(threadId)?.items.at(-1)?.kind === "error") return finish(error);
         ended = true;
         // Something it left running in the background can keep it open.
         const now = run;
@@ -644,6 +667,17 @@ export function sendQueued(threadId: string) {
   takeTurn(threadId, next);
 }
 
+/** Carries on with what a usage limit cut short, with whoever is picked now. */
+export function carryOnNow(threadId: string) {
+  const thread = threadById(threadId);
+  if (!thread?.limited || runOf(threadId)) return;
+  const driver = useStore.getState().agents.find((a) => a.id === thread.agentId)?.driver;
+  takeTurn(threadId, afterLimit({ ...thread, limited: thread.limited }, driver !== "text" && !!thread.sessions[thread.agentId]));
+}
+
+/** Leaves it where the limit stopped it. */
+export const stayStopped = (threadId: string) => patchThread(threadId, () => ({ limited: undefined, status: "failed" }));
+
 /** Replaces an earlier message and carries on from there. Everything after it goes. */
 export function editMessage(threadId: string, itemId: string, text: string) {
   stop(threadId);
@@ -657,7 +691,7 @@ export function editMessage(threadId: string, itemId: string, text: string) {
   // Sessions that can't go back are dropped, and the agent is told the conversation so far instead.
   const back = item.before?.at ?? {};
   const sessions = Object.fromEntries(Object.entries(item.before?.sessions ?? {}).filter(([agent]) => back[agent]));
-  patchThread(threadId, () => ({ items: [...thread.items.slice(0, at), ...thread.items.slice(at).filter((i) => i.kind === "aside")], queue: [], sessions, at: back, rewind: back, filled: undefined, longIsFine: undefined }));
+  patchThread(threadId, () => ({ items: [...thread.items.slice(0, at), ...thread.items.slice(at).filter((i) => i.kind === "aside")], queue: [], sessions, at: back, rewind: back, filled: undefined, longIsFine: undefined, limited: undefined }));
   // A command that was really a longer message still is one.
   const again = item.sent === undefined ? null : text === item.text ? { text: item.sent, display: text, goal: item.goal } : expand(text, useStore.getState().settings.goalMaxRounds);
   send(threadId, again?.text ?? text, item.files, past, again ?? {});
@@ -716,7 +750,7 @@ export function deleteThreads(ids: string[]) {
     endTerminal(id);
     unsent.delete(id);
   }
-  useStore.setState((s) => ({ threads: s.threads.filter((t) => !gone.has(t.id)), selecting: null }));
+  useStore.setState((s) => ({ threads: s.threads.filter((t) => !gone.has(t.id)), comments: Object.fromEntries(Object.entries(s.comments).filter(([id]) => !gone.has(id))), selecting: null }));
   for (const t of going) if (!t.projectId && !threads.some((o) => !gone.has(o.id) && o.cwd === t.cwd)) native.tidyChatFolder(t.cwd);
   // Their pictures go too, unless another thread started from the same message.
   const kept = new Set(useStore.getState().threads.flatMap(filesOf).map((f) => f.path));

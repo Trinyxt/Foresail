@@ -1,4 +1,4 @@
-import { duration } from "../components/ui";
+import { atWhen, duration } from "../components/ui";
 import { lastCheck } from "./checks";
 import { native } from "./native";
 import { go, threadById, useStore } from "./store";
@@ -20,6 +20,7 @@ function wants({ items }: Thread) {
 /** What to say about a chat that just stopped working, if anything. */
 function news(thread: Thread) {
   if (thread.status === "waiting") return wants(thread);
+  if (thread.limited) return `Reached a usage limit. It carries on by itself ${atWhen(thread.limited.until)}`;
   const end = thread.items.findLast((i) => i.kind === "end");
   if (thread.status === "failed") {
     const error = thread.items.findLast((i) => i.kind === "error");

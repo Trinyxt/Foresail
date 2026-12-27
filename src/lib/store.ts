@@ -371,6 +371,8 @@ export async function restore() {
         settings: { ...now.settings, ...(hadFix && { ownAccount: true }), ...s.settings },
         tools: s.tools ?? now.tools,
         folders: s.folders ?? now.folders,
+        // Ones that were opened but never written aren't worth bringing back.
+        comments: Object.fromEntries(Object.entries(s.comments ?? {}).flatMap(([id, all]) => (saved.some((t) => t.id === id) && all.some((c) => c.words.trim()) ? [[id, all.filter((c) => c.words.trim())]] : []))),
         threads,
       }));
       for (const t of threads) if (chats[t.id] && chats[t.id] === t.items) written.set(t.id, t.items);
@@ -394,8 +396,8 @@ export async function restore() {
     clearTimeout(timer);
     timer = 0;
     const start = performance.now();
-    const { theme, agents, projects, threads, folders, draft, catalogs, limits, settings, tools } = get();
-    const state = JSON.stringify({ filed: true, theme, agents, projects, threads: headsOf(threads), folders, draft, catalogs, limits, settings, tools });
+    const { theme, agents, projects, threads, folders, draft, catalogs, limits, settings, tools, comments } = get();
+    const state = JSON.stringify({ filed: true, theme, agents, projects, threads: headsOf(threads), folders, draft, catalogs, limits, settings, tools, comments });
     const changed = threads.filter((t) => written.get(t.id) !== t.items);
     const chats = Object.fromEntries(changed.map((t) => [t.id, JSON.stringify(t.items)]));
     const here = new Set(threads.map((t) => t.id));
@@ -423,7 +425,7 @@ export async function restore() {
     await saving;
   };
   useStore.subscribe((s, prev) => {
-    if (s.theme === prev.theme && s.agents === prev.agents && s.projects === prev.projects && s.threads === prev.threads && s.folders === prev.folders && s.draft === prev.draft && s.catalogs === prev.catalogs && s.limits === prev.limits && s.settings === prev.settings && s.tools === prev.tools) return;
+    if (s.theme === prev.theme && s.agents === prev.agents && s.projects === prev.projects && s.threads === prev.threads && s.folders === prev.folders && s.draft === prev.draft && s.catalogs === prev.catalogs && s.limits === prev.limits && s.settings === prev.settings && s.tools === prev.tools && s.comments === prev.comments) return;
     // Straight away, but only every so often while text is streaming in. New and deleted threads never wait,
     // so closing the app right after deleting one can't bring it back.
     if (s.threads.length !== prev.threads.length || Date.now() - last > wait) save();

@@ -1,5 +1,12 @@
 # What's new
 
+## 0.17.0 (2026-12-27)
+
+- Chats that hit a usage limit wait, and carry on by themselves when it resets, as long as Foresail is open. You can also carry on straight away, use another agent, or cancel
+- Comments on changed lines that you haven't sent are still there after you close Foresail
+- When a project is a folder inside a bigger repository, separate copies start in that folder, so the setup command runs in the right place
+- A team stops when Claude runs into an error, instead of going on to the next step
+
 ## 0.16.0 (2026-12-27)
 
 - The usage panel shows how many usage resets you have saved in Codex and when the next one expires. Claude's show up too if Claude Code reports them

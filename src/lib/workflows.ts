@@ -47,8 +47,8 @@ export function runLoop(threadId: string, rest: string) {
     threadId,
     window.setInterval(() => {
       if (!threadById(threadId)) return void stopLoop(threadId);
-      // Still busy with the last one, so this one is skipped instead of piling up.
-      if (!runOf(threadId)) send(threadId, prompt);
+      // Still busy with the last one, or waiting for a limit to reset, so this one is skipped instead of piling up.
+      if (!runOf(threadId) && !threadById(threadId)!.limited) send(threadId, prompt);
     }, ms),
   );
   note(threadId, `This will be sent every ${first}: ${prompt}\n\nType \`/loop stop\` to end it. It also ends when Foresail closes.`);
@@ -74,7 +74,7 @@ export function forkThread(threadId: string, title: string) {
   const id = uid();
   const copy: Thread = {
     ...thread, id, title: title.trim() || `${thread.title} (fork)`.slice(0, 80), titled: true, group: undefined, importedFrom: undefined, pinned: false, settled: false,
-    sessions, at, rewind: at, used: undefined, counted: undefined, filled: undefined, longIsFine: undefined, queue: [], status: "idle", unread: false, startedAt: undefined, updatedAt: Date.now(),
+    sessions, at, rewind: at, used: undefined, counted: undefined, filled: undefined, longIsFine: undefined, queue: [], limited: undefined, status: "idle", unread: false, startedAt: undefined, updatedAt: Date.now(),
     items: closeOpenItems(thread.items).filter((i) => i.kind !== "aside"),
   };
   useStore.setState((s) => ({ threads: [copy, ...s.threads] }));
