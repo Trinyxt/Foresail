@@ -1,5 +1,12 @@
 # What's new
 
+## 0.22.0 (2026-12-28)
+
+- Agents look at the page they're building. They see a picture of it, read its errors, click around and type, then fix what's wrong, without you asking. They only get to pages on your computer, in a browser without your sign-ins, and you see each picture in the chat. You can switch it off under General
+- When GitHub's checks fail on a pull request a chat opened, the errors go back to the agent, which fixes them and pushes again. The chat shows how the checks are doing. It tries twice, which you can change under Checks, and never merges anything
+- See what uses a chat's tokens, such as skills, tools or long command output, and where to switch it off. Click the token count at the top of a chat
+- Pick Automatic as the model, and small work goes to a cheap model and hard work to a strong one. A chat that gets stuck moves up. Choose which models it uses under Models in Settings
+
 ## 0.21.0 (2026-12-28)
 
 - See what an agent is doing while it works, such as "Running a command" or "Writing to a file", and how long it's been at it. It used to only say "Working"

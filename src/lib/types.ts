@@ -34,6 +34,8 @@ export interface Model {
   name: string;
   hint?: string;
   older?: boolean;
+  /** Whether it can look at pictures, when that's known. */
+  sees?: boolean;
   /** Effort levels it allows, lowest first. */
   efforts?: string[];
 }
@@ -103,6 +105,8 @@ export interface Message {
   resumes?: Message;
   /** Which chat's agent wrote this, when it wasn't you. */
   from?: Sender;
+  /** Asks to fix what GitHub's checks found. */
+  fixes?: boolean;
   /** More from other chats that came in while the agent was busy, read together with this one. */
   along?: Message[];
 }
@@ -206,7 +210,7 @@ export type Item =
   | { id: string; kind: "thinking"; text: string; live?: boolean }
   /** It kept failing in the same way. `told` is whether the app has said so to the agent. */
   | { id: string; kind: "stuck"; what: string; times: number; told: boolean }
-  | { id: string; kind: "tool"; label: string; detail: string; output?: string; state: "running" | "done" | "failed"; startedAt?: number }
+  | { id: string; kind: "tool"; label: string; detail: string; output?: string; state: "running" | "done" | "failed"; startedAt?: number; /** The page an agent looked at. */ picture?: Attachment }
   /** A subagent, with what it did. `task` is the short name of its work and `type` the kind of agent it is. */
   | { id: string; kind: "helper"; task: string; type?: string; prompt?: string; steps: Item[]; state: "running" | "done" | "failed" | "stopped"; startedAt: number; seconds?: number; /** The agent carries on while it works. */ background?: boolean; /** What Claude calls it, for stopping it. */ taskId?: string; /** What it reported, if that isn't among its steps. */ reply?: string }
   /** `helper` is the task of the subagent that wants to know. */
@@ -220,6 +224,24 @@ export type Item =
   /** Where one of the team takes over. */
   | { id: string; kind: "step"; role: TeamRole; agentId?: string; model: string; fixing?: boolean; answered?: boolean; state: "running" | "done" | "stopped"; verdict?: "pass" | "problems" | "unclear"; /** What the checker changed, though it was asked not to. */ changed?: string[]; saves?: Save[] }
   | { id: string; kind: "end"; seconds: number; stopped?: boolean; /** Its token limit stopped it. */ capped?: boolean; tokens?: Tokens };
+
+/** A pull request a chat opened, and how GitHub's checks on its last commit went. */
+export interface PullRequest {
+  url: string;
+  number: number;
+  sha: string;
+  /** When this commit was first seen. */
+  since: number;
+  state: "running" | "passed" | "failed" | "none" | "closed";
+  failed: { name: string; link: string }[];
+  going: number;
+  /** How often the agent was asked to fix them by itself, since you last said something. */
+  tries: number;
+  /** The commit whose failures the agent knows about. */
+  told?: string;
+  /** What it was when its line above the message box was put away. */
+  hidden?: PullRequest["state"];
+}
 
 /** A folder of threads in the sidebar. */
 export interface Folder {
@@ -241,6 +263,9 @@ export interface Thread {
   branch?: string;
   agentId: string;
   model: string;
+  /** The model was picked for it, by how hard the work looked. While it's empty, that's still to come. */
+  auto?: boolean;
+  work?: "easy" | "medium" | "hard";
   /** Missing or empty means the model's own default. */
   effort?: string;
   mode: Mode;
@@ -289,6 +314,7 @@ export interface Thread {
   budget?: number;
   /** Stopped because it used as many tokens as it may. `begun` is whether the agent had started on the message. */
   capped?: { goal?: boolean; most: number; used: number; begun: boolean; agentId: string; message: Message };
+  pr?: PullRequest;
   /** Where it worked before it moved. The agent is told, since files it knew may not be here. */
   movedFrom?: string;
   /** Works in a separate copy that still has to be made ready. */

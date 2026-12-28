@@ -177,6 +177,11 @@ const real = {
   previewWindows: (cwd: string) => invoke<{ id: string; title: string; own: boolean }[]>("preview_windows", { cwd }),
   /** The inside of a window, or of this app's own: width, height, then its pixels. */
   previewPicture: (id: string | null) => invoke<ArrayBuffer>("preview_picture", { id }),
+  /** Opens a browser nobody sees, for one run of an agent. It only shows pages on this PC. */
+  pageOpen: (id: string) => invoke<void>("page_open", { id }),
+  /** Tells it something in the language of browser developer tools. */
+  pageAsk: async (id: string, method: string, params: object = {}) => JSON.parse((await invoke<string>("page_ask", { id, method, params: JSON.stringify(params) })) || "{}"),
+  pageClose: (id: string) => invoke<void>("page_close", { id }),
   /** Names from the person's own SSH settings. */
   sshHosts: () => invoke<string[]>("ssh_hosts"),
   sshCheck: (host: string, commands: string[]) => invoke<{ asks: SshAsk | null; home: string; found: Record<string, string | null> }>("ssh_check", { host, commands }),

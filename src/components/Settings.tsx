@@ -1,3 +1,4 @@
+import { canAuto, modelFor, WORK } from "../lib/auto";
 import { modelsOf, problemWith } from "../lib/catalog";
 import { X } from "@phosphor-icons/react";
 import { version } from "../../package.json";
@@ -43,7 +44,7 @@ export function Settings() {
   return open ? <Panel /> : null;
 }
 
-const PAGES = ["General", "Instructions", "Profiles", "Team", "Checks", "Notes", "Copies", "Tools", "Skills", "Remote", "Import", "Shortcuts", "What's new"] as const;
+const PAGES = ["General", "Instructions", "Profiles", "Models", "Team", "Checks", "Notes", "Copies", "Tools", "Skills", "Remote", "Import", "Shortcuts", "What's new"] as const;
 /** Opens settings on one page. */
 export const openSettings = (page: (typeof PAGES)[number]) => ((lastPage = page), useStore.setState({ settingsOpen: true, palette: false }));
 
@@ -85,6 +86,7 @@ function Panel() {
             {page === "General" && <General />}
             {page === "Instructions" && <Instructions />}
             {page === "Profiles" && <ProfilesPage />}
+            {page === "Models" && <ModelsPage />}
             {page === "Team" && <TeamPage />}
             {page === "Checks" && <ChecksPage />}
             {page === "Notes" && <NotesPage />}
@@ -142,6 +144,9 @@ function General() {
         </Row>
         <Row name="Let chats work together" hint="Agents can start subchats, look up your other chats and message them. They never get to do more than the chat they're in. Adds a few hundred tokens to each chat. Works with Claude, Codex and OpenCode.">
           <Switch label="Let chats work together" on={settings.chatTools} onChange={(chatTools) => setSettings({ chatTools })} />
+        </Row>
+        <Row name="Let agents look at pages" hint="Agents open the page they're building, see how it looks, read its errors and try it out. They only get to pages on this computer, in a browser without your sign-ins. Each picture costs about a thousand tokens.">
+          <Switch label="Let agents look at pages" on={settings.pageTools} onChange={(pageTools) => setSettings({ pageTools })} />
         </Row>
         <Row name="Longest goal" hint="How many rounds /goal carries on for by itself. Each round uses more of your limit.">
           <Choice label="Longest goal" value={settings.goalMaxRounds} options={[[5, "5"], [20, "20"], [50, "50"], [0, "No limit"]]} onPick={(goalMaxRounds) => setSettings({ goalMaxRounds })} />
@@ -378,6 +383,30 @@ function CopiesPage() {
 }
 
 /** The command that checks each project, which the app runs itself when an agent has changed files. */
+/** Which model does what, for chats set to Automatic. */
+function ModelsPage() {
+  const { agents, catalogs, settings } = usePick("agents", "catalogs", "settings");
+  const able = agents.filter((a) => canAuto(a, catalogs));
+  return (
+    <>
+      <p className="mb-4 text-sm text-soft">Pick Automatic as a chat's model, and the agent's cheapest model first reads your message to see how hard the work is. The chat then stays on the model for that, and moves up to a stronger one if it gets stuck or the checks keep failing.</p>
+      {!able.length && <p className="text-sm">None of your agents has enough models to choose from yet.</p>}
+      {able.map((a) => {
+        const models = modelsOf(a, catalogs).filter((m) => m.id);
+        return (
+          <Group key={a.id} title={a.name}>
+            {WORK.map((w) => (
+              <Row key={w.id} name={w.name} hint={w.hint}>
+                <Select className="w-56" label={`${a.name}'s model for ${w.name.toLowerCase()} work`} value={modelFor(a, w.id, catalogs)} choices={models.map((m) => ({ value: m.id, name: m.name, group: m.group ?? (m.older ? "More models" : undefined) }))} onPick={(id) => setSettings({ autoModels: { ...settings.autoModels, [a.id]: { ...settings.autoModels[a.id], [w.id]: id } } })} />
+              </Row>
+            ))}
+          </Group>
+        );
+      })}
+    </>
+  );
+}
+
 function ChecksPage() {
   const settings = useStore((s) => s.settings);
   const [project, picker] = useProject((p) => (p.checks?.trim() ? " (has checks)" : ""));
@@ -419,6 +448,15 @@ function ChecksPage() {
             value={settings.checkFixes}
             choices={[{ value: 0, name: "Just tell me" }, { value: 1, name: "Fix once" }, { value: 2, name: "Fix up to twice" }, { value: 3, name: "Fix up to 3 times" }]}
             onPick={(checkFixes) => setSettings({ checkFixes })}
+          />
+        </Row>
+        <Row name="If GitHub's checks fail" hint="On a pull request a chat opened. The agent gets the errors, fixes them and pushes again. Nothing is ever merged. Needs GitHub's own program, gh.">
+          <Select
+            className="w-42"
+            label="If GitHub's checks fail"
+            value={settings.prFixes}
+            choices={[{ value: 0, name: "Just tell me" }, { value: 1, name: "Fix once" }, { value: 2, name: "Fix up to twice" }, { value: 3, name: "Fix up to 3 times" }]}
+            onPick={(prFixes) => setSettings({ prFixes })}
           />
         </Row>
       </div>

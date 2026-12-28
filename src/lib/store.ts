@@ -40,6 +40,10 @@ export interface Settings {
   goalMaxTokens: number;
   /** How often an agent is asked to fix a project's checks before it's left to you. */
   checkFixes: number;
+  /** The same, for GitHub's checks on a pull request. */
+  prFixes: number;
+  /** Which model does which kind of work when it's picked automatically, by agent. */
+  autoModels: Record<string, { easy?: string; medium?: string; hard?: string }>;
   /** Agents keep notes about each project for later chats. */
   notes: boolean;
   /** The model for a swarm's subagents, by the agent leading it. Missing means the same as the chat's. */
@@ -57,6 +61,8 @@ export interface Settings {
   profiles: Profile[];
   /** Agents can start subchats, and message other chats. */
   chatTools: boolean;
+  /** Agents can look at the page they're working on, and try it. */
+  pageTools: boolean;
   /** Tools switched on or off by hand. */
   tools: Record<string, boolean>;
   skillsOff: string[];
@@ -182,7 +188,7 @@ export const useStore = create<State>(() => ({
   limits: {},
   resets: {},
   keys: {},
-  settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], codex: [], skills: [] },
@@ -363,7 +369,7 @@ export async function addProject() {
 }
 
 /** Everything attached in a thread, sent or waiting. */
-export const filesOf = (t: Thread) => [...t.items, ...t.queue].flatMap((i) => ("files" in i && !("kind" in i && (i.kind === "undo" || i.kind === "kept")) && (i.files as Attachment[] | undefined)) || []);
+export const filesOf = (t: Thread) => [...t.items, ...t.queue].flatMap((i) => ("files" in i && !("kind" in i && (i.kind === "undo" || i.kind === "kept")) && (i.files as Attachment[] | undefined)) || ("picture" in i && i.picture ? [i.picture] : []));
 
 /** Threads in sidebar order: pinned, then open ones newest first, then archived ones. */
 export function sortThreads<T extends Head>(threads: T[]) {

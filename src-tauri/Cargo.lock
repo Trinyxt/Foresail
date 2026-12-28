@@ -1065,6 +1065,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "ureq",
+ "webview2-com",
  "which",
  "windows",
  "winreg 0.56.0",

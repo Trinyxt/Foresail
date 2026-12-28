@@ -1,4 +1,5 @@
 /** Agents set up for one kind of job, picked with one click. */
+import { chosen } from "./auto";
 import { setDraft, setSettings, patchThread, useStore } from "./store";
 import type { Agent, Profile, Thread } from "./types";
 
@@ -21,7 +22,7 @@ export const pickProfile = (p: Profile) =>
   setDraft({ profileId: p.id, agentIds: [p.agentId], team: false, models: { ...useStore.getState().draft.models, [p.agentId]: p.model }, efforts: { ...useStore.getState().draft.efforts, [p.agentId]: p.effort } });
 
 /** Uses it for a chat from here on. */
-export const useProfileIn = (threadId: string, p: Profile) => patchThread(threadId, () => ({ profileId: p.id, agentId: p.agentId, model: p.model, effort: p.effort, team: false }));
+export const useProfileIn = (threadId: string, p: Profile) => patchThread(threadId, () => ({ profileId: p.id, agentId: p.agentId, ...chosen(p.model), effort: p.effort, team: false }));
 
 export function saveProfile(p: Profile) {
   const { profiles } = useStore.getState().settings;

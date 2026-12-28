@@ -54,12 +54,14 @@ In a version like 0.14.2:
 - **Permissions.** Choose whether an agent asks first, edits freely, decides for itself or never asks. Or have it agree on a plan with you before it starts.
 - **Changes.** See what changed in the project and commit it.
 - **Previews.** Watch the page or app you're building next to the chat, and attach a picture of it to your message with one click.
+- **Agents see their work.** Agents open the page they're building, look at it, try it and fix what's wrong. They only get to pages on your computer.
 - **Token limits.** `/limit 2M` makes a chat stop and ask you when it gets there. Goals can have a limit too, in Settings.
 - **Undo.** Put files back to how they were before any message, and redo it if you change your mind. Files you edited too are left alone unless you say otherwise. Needs [Git](https://git-scm.com).
 - **Alerts.** Windows tells you when a chat finishes, fails or needs you.
 - **Usage.** See how many tokens each chat used and how close your accounts are to their limits, plus any resets you have saved in Codex.
 - **Runs in the tray.** Turn on "Keep running when closed" in Settings, and agents carry on after you close the window, without using your graphics card.
 - **Free checks.** Give a project its test command in Settings, and Foresail runs it whenever an agent has changed files. A pass costs no tokens, and a failure sends the agent only the errors to fix. `/goal` keeps going until they pass.
+- **GitHub's checks.** When they fail on a pull request a chat opened, the agent gets the errors, fixes them and pushes again. Nothing is ever merged. This needs GitHub's own program, `gh`.
 - **Project notes.** Agents write down what they find out about a project, and every new chat there starts with it instead of working it out again. You can read and change them in Settings.
 - **Copies ready to run.** Choose a setup command and the files a separate copy of your project needs, like `.env`, and Foresail gets it ready before the agent starts.
 - **Send now.** Correct an agent while it works, instead of waiting until it's done.
@@ -68,6 +70,8 @@ In a version like 0.14.2:
 - **Carry on after limits.** A chat that hits a usage limit waits, and carries on by itself when the limit resets. You can also cancel, or hand it to another agent straight away.
 - **No going in circles.** When the same thing keeps failing in the same way, Foresail tells Claude to try something else, or warns you with other agents.
 - **Shorter chats.** Long chats use more tokens for every message. Foresail offers to shrink one to a summary the agent carries on from, and you can still read all of it.
+- **What uses your tokens.** Click a chat's token count to see what fills it, and where to switch off what you don't need.
+- **Automatic models.** Small work goes to a cheap model and hard work to a strong one. A chat that gets stuck moves up.
 
 ### Work your way
 

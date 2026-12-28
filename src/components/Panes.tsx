@@ -1,5 +1,6 @@
 import { X } from "@phosphor-icons/react";
 import { AnimatePresence } from "motion/react";
+import { autoName } from "../lib/auto";
 import { modelsOf } from "../lib/catalog";
 import { usualModel } from "../lib/providers";
 import { focusPane, leaveSplit, panesOf, useStore, useHeads, usePick } from "../lib/store";
@@ -51,7 +52,7 @@ function PaneBar({ thread, active }: { thread: Head; active: boolean }) {
   const { agents, catalogs, projects } = usePick("agents", "catalogs", "projects");
   const agent = agents.find((a) => a.id === thread.agentId);
   const id = thread.model || (agent?.server && usualModel(agent, catalogs));
-  const model = id && (modelsOf(agent, catalogs).find((m) => m.id === id)?.name ?? id);
+  const model = thread.auto ? autoName(thread.model, agent, catalogs) : id && (modelsOf(agent, catalogs).find((m) => m.id === id)?.name ?? id);
   return (
     <div className="shrink-0 px-6">
       <div className="mx-auto flex h-10 max-w-[760px] items-center gap-2 pl-[52px] text-sm">

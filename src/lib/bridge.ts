@@ -2,8 +2,10 @@
 import { native } from "./native";
 import { afarNote, AFAR, isAfar, stopAfar } from "./afar";
 import { patchItem, patchThread, addItem, threadById, uid, useStore } from "./store";
+import { closePage, hasPageTools, LOOK, lookNote } from "./look";
 import { hasChatTools, TALK, talkNote } from "./talk";
-import type { Agent, Item, TeamRole } from "./types";
+import { pagesOf } from "./preview";
+import type { Agent, Item, TeamRole, Thread } from "./types";
 
 type Json = any;
 
@@ -16,7 +18,12 @@ export interface Caller {
   threadId: string;
   agent: Agent;
   role?: TeamRole;
+  /** The model that answers, once it has. */
+  model?: string;
 }
+
+/** What a tool has to say, and to show. */
+export type Answer = string | { text: string; picture?: { data: string; type: string } };
 
 export interface OwnTool {
   name: string;
@@ -27,7 +34,7 @@ export interface OwnTool {
   /** Changes nothing, so it's always fine. */
   reads?: boolean;
   /** Throws when it can't be done, with words the agent can use. `call` tells one request from another. */
-  run(args: Json, by: Caller, call: string): Promise<string> | string;
+  run(args: Json, by: Caller, call: string): Promise<Answer> | Answer;
 }
 
 const callers = new Map<string, Caller>();
@@ -39,18 +46,21 @@ export async function connectBridge() {
   await native.onBridge((call, run, line) => void hear(call, run, line));
 }
 
+/** Planning needs no page. Chats without a folder only get to see one once there is one. */
+const seesPages = (thread: Thread, role?: TeamRole) => hasPageTools() && role !== "plan" && (!!thread.projectId || !!useStore.getState().served[thread.id]?.length || pagesOf(thread.items).length > 0);
+
 /** The tools one agent gets. */
 export function toolsOf({ threadId, agent, role }: Pick<Caller, "threadId" | "agent" | "role">): OwnTool[] {
   const thread = threadById(threadId);
   if (!thread) return [];
-  return [...(isAfar(thread.cwd) ? AFAR.filter((t) => t.reads || !(role ? role === "plan" : thread.plan) || agent.driver === "claude") : []), ...(!role && hasChatTools() ? TALK : [])];
+  return [...(isAfar(thread.cwd) ? AFAR.filter((t) => t.reads || !(role ? role === "plan" : thread.plan) || agent.driver === "claude") : []), ...(seesPages(thread, role) ? LOOK.filter((t) => t.reads || !(role ? role !== "code" : thread.plan)) : []), ...(!role && hasChatTools() ? TALK : [])];
 }
 
 /** What an agent has to know about where it is and what it can reach. */
 export function noteFor({ threadId, role }: Pick<Caller, "threadId" | "role">) {
   const thread = threadById(threadId);
   if (!thread) return "";
-  return [isAfar(thread.cwd) && afarNote(thread.cwd), !role && hasChatTools() && talkNote(!!threadById(thread.parentId ?? ""))].filter(Boolean).join("\n\n");
+  return [isAfar(thread.cwd) && afarNote(thread.cwd), seesPages(thread, role) && lookNote, !role && hasChatTools() && talkNote(!!threadById(thread.parentId ?? ""))].filter(Boolean).join("\n\n");
 }
 
 /** Gives one run of an agent its tools. Nothing when there are none for it. */
@@ -64,6 +74,7 @@ export type BridgeWay = NonNullable<ReturnType<typeof openBridge>>;
 /** Its run is over, so nothing it asked for matters any more. */
 export function closeBridge(run: string) {
   if (!callers.delete(run)) return;
+  closePage(run);
   stopAfar(run);
   for (const [id, ask] of asks) if (ask.run === run) (asks.delete(id), ask.say(false));
 }
@@ -94,9 +105,11 @@ async function hear(call: number, run: string, line: string) {
       if (!tool) return say({ error: { code: -32602, message: "There's no such tool." } });
       try {
         const args = m.params.arguments ?? {};
-        const missing = tool.needs?.find((n) => typeof args[n] !== "string" || (!args[n].trim() && n !== "new_text" && n !== "content"));
+        const missing = tool.needs?.find((n) => (tool.takes[n].type === "string" ? typeof args[n] !== "string" : args[n] === undefined) || (typeof args[n] === "string" && !args[n].trim() && n !== "new_text" && n !== "content"));
         if (missing) throw new Error(`"${missing}" is missing.`);
-        return say({ result: { content: [{ type: "text", text: await tool.run(args, by, `${call} ${m.id}`) }] } });
+        const answer = await allowed(tool, args, by, `${call} ${m.id}`);
+        const { text, picture } = typeof answer === "string" ? { text: answer } : answer;
+        return say({ result: { content: [{ type: "text", text }, ...(picture ? [{ type: "image", data: picture.data, mimeType: picture.type }] : [])] } });
       } catch (e) {
         return say({ result: { content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }], isError: true } });
       }
@@ -104,6 +117,15 @@ async function hear(call: number, run: string, line: string) {
     default:
       return say({ error: { code: -32601, message: "Not supported." } });
   }
+}
+
+/** Using a page can change things, so "Ask first" covers that too. */
+async function allowed(tool: OwnTool, args: Json, by: Caller, call: string) {
+  if (tool.name === "use_page" && !asksItself(by.agent) && threadById(by.threadId)?.mode === "ask") {
+    const { label, detail } = describeOwn(tool.name, args);
+    if (!(await mayI(by, tool.name, label, detail, args))) throw new Error("The user said no to this. Ask what they would prefer.");
+  }
+  return tool.run(args, by, call);
 }
 
 /* ---- Asking the person, for agents that can't ask by themselves ---- */
@@ -141,6 +163,8 @@ export function describeOwn(name: string, input: Json): { label: string; detail:
     case "write_file": return { label: "Write", detail: text(input?.path) };
     case "edit_file": return { label: "Edit", detail: text(input?.path) };
     case "search_files": return { label: "Search", detail: text(input?.pattern) };
+    case "see_page": return { label: "Look at the page", detail: [text(input?.url), text(input?.size)].filter(Boolean).join(", ") };
+    case "use_page": return { label: "Try the page", detail: (Array.isArray(input?.steps) ? input.steps : []).map((s: Json) => [s?.do, s?.target, s?.text].filter((v) => v !== undefined && v !== "").join(" ")).join(", ") };
     case "list_chats": return { label: "List chats", detail: text(input?.search) };
     case "read_chat": return { label: "Read chat", detail: chat() };
     case "send_message": return { label: "Message chat", detail: chat() };

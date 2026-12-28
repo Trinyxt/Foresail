@@ -35,6 +35,7 @@ function read(body: string): Catalog {
         hint: cost.every((c) => c >= 0) ? `${price(cost[0])} in, ${price(cost[1])} out per million tokens` : undefined,
         efforts: /claude-(opus|sonnet|fable|haiku)|gpt-[5-9]/.test(m.id) ? LEVELS.slice(0, 3) : undefined,
         room: m.context_length ?? m.max_input_tokens,
+        sees: Array.isArray(m.architecture?.input_modalities) ? m.architecture.input_modalities.includes("image") : undefined,
       };
     });
   const groups = [...new Set(models.map((m) => m.group))];

@@ -1,8 +1,10 @@
 import { Fragment, useEffect, useState } from "react";
 import { useStore, usePick } from "../lib/store";
 import type { Head, Limit, SavedReset } from "../lib/types";
+import { whatFills, type Filling } from "../lib/filling";
 import { addTokens, count, refreshUsage, resetsLeft, totalOf } from "../lib/usage";
 import { setBudget, shrink, tokensIn } from "../lib/workflows";
+import { openSettings } from "./Settings";
 import { Button, Dot, Popover, when } from "./ui";
 
 /** Far enough away, the day of the week could be any week's. */
@@ -111,6 +113,33 @@ function Budget({ thread }: { thread: Head }) {
   );
 }
 
+/** What takes up the room, largest first, and where to do something about it. */
+function Fills({ thread, color, close }: { thread: Head; color: string; close: () => void }) {
+  const [it, setIt] = useState<Filling | "looking" | "failed">();
+  if (!it) return <Button className="mt-2.5" onClick={() => (setIt("looking"), whatFills(thread.id).then(setIt, () => setIt("failed")))}>See what uses them</Button>;
+  if (typeof it === "string") return <p role="status" className="mt-2.5 text-[13px] text-soft">{it === "looking" ? "Counting…" : "This couldn't be counted. Try again after the next message."}</p>;
+  const most = it.parts[0]?.tokens ?? 1;
+  return (
+    <div className="mt-3">
+      <ul className="space-y-2 text-[13px]">
+        {it.parts.map((p) => (
+          <li key={p.id}>
+            <span className="grid grid-cols-[1fr_5rem_3.25rem] items-center gap-3"><span className="truncate">{p.name}</span><span className="flex"><Bar used={Math.min(89, (p.tokens / most) * 89)} color={color} /></span><span className="text-right tabular-nums">{count(p.tokens)}</span></span>
+            {p.tip && p.page && <button type="button" onClick={() => (close(), openSettings(p.page!))} className="mt-0.5 block text-left leading-snug text-soft underline decoration-ink/25 underline-offset-2 hover:text-ink">{p.tip}</button>}
+          </li>
+        ))}
+      </ul>
+      {it.biggest.length > 0 && (
+        <>
+          <p className="mt-3 text-[13px] text-soft">Longest steps</p>
+          <ul className="mt-1 space-y-1 text-[13px]">{it.biggest.map((s) => <li key={s.id} className="flex justify-between gap-3"><span className="truncate" title={s.name}>{s.name}</span><span className="tabular-nums">{count(s.tokens)}</span></li>)}</ul>
+        </>
+      )}
+      {!it.exact && <p className="mt-2.5 text-[13px] leading-snug text-soft">Worked out from the chat, so these are close and not exact.</p>}
+    </div>
+  );
+}
+
 /** Tokens used in one thread, by agent. */
 export function TokenCounter({ thread }: { thread: Head }) {
   const agents = useStore((s) => s.agents);
@@ -143,6 +172,7 @@ export function TokenCounter({ thread }: { thread: Head }) {
             <div className="mt-3 border-t border-line pt-3">
               <p className="flex justify-between gap-3 text-sm"><span>{now.name} now reads</span><span className="tabular-nums">{count(filled.size)}{filled.room ? ` of ${count(filled.room)}` : ""} tokens</span></p>
               {!!filled.room && <span className="mt-1.5 flex"><Bar used={Math.min(100, (filled.size / filled.room) * 100)} color={now.color} /></span>}
+              <Fills thread={thread} color={now.color} close={close} />
               <div className="mt-2.5 flex items-center gap-3">
                 <p className="flex-1 text-[13px] leading-snug text-soft">Shrinking keeps a short summary in its place. You can still read the whole chat here.</p>
                 <Button onClick={() => (close(), shrink(thread.id))}>Shrink chat</Button>

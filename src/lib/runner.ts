@@ -3,6 +3,8 @@ import { chatArgs, claudeArgs } from "./claude";
 import { brief, checksNote, checksOf, checksResult, failedNote, fixChecks, lastCheck, mistyped, type Check } from "./checks";
 import { forgetImages } from "./files";
 import { lastAsk } from "./helpers";
+import { chosen, pickModel, stepUp } from "./auto";
+import { lookAtPr } from "./github";
 import { afterLimit, isDue, limitEnds, RAISED } from "./limits";
 import { nudge, stuckOn } from "./stuck";
 import { keepNotes, notesFor } from "./notes";
@@ -174,7 +176,7 @@ export function probe<T>(start: Omit<StartOptions, "run">, read: (message: unkno
 }
 
 /** Runs a command to the end. Returns what it printed, and what went wrong if something did. */
-function runThrough(start: Omit<StartOptions, "run" | "keepOpen">, limit: number): Promise<{ said: string; error?: string }> {
+export function runThrough(start: Omit<StartOptions, "run" | "keepOpen">, limit: number): Promise<{ said: string; error?: string }> {
   const run = uid();
   return new Promise((resolve) => {
     let said = "";
@@ -192,6 +194,12 @@ function runThrough(start: Omit<StartOptions, "run" | "keepOpen">, limit: number
 /** The same, for when only what it printed matters. Nothing if it failed. */
 export const capture = async (command: string, args: string[], cwd: string, limit = 45_000) => {
   const { said, error } = await runThrough({ command, args, cwd, input: null }, limit);
+  return error ? "" : said;
+};
+
+/** The same, on this PC and nowhere in particular. */
+export const captureHere = async (command: string, args: string[], limit = 45_000) => {
+  const { said, error } = await runThrough({ command, args, cwd: await native.dataDir(), input: null, env: { GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } }, limit);
   return error ? "" : said;
 };
 
@@ -299,7 +307,7 @@ function shrunk(threadId: string, asked: string, agentId: string) {
   const last = items.slice(items.findIndex((i) => i.id === asked)).findLast((i) => i.kind === "text" && !!i.text.trim());
   if (!last) return;
   const drop = <T,>(all: Record<string, T> = {}) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== agentId));
-  patchThread(threadId, (t) => ({ sessions: drop(t.sessions), at: drop(t.at), rewind: drop(t.rewind), filled: drop(t.filled), longIsFine: undefined, items: t.items.map((i) => (i.id === last.id && i.kind === "text" ? { ...i, summary: true } : i)) }));
+  patchThread(threadId, (t) => ({ sessions: drop(t.sessions), at: drop(t.at), rewind: drop(t.rewind), filled: drop(t.filled), longIsFine: undefined, ...(t.auto && chosen("auto")), items: t.items.map((i) => (i.id === last.id && i.kind === "text" ? { ...i, summary: true } : i)) }));
 }
 
 const readImages = async (files: Attachment[]): Promise<Record<string, string>> => Object.fromEntries(await Promise.all(files.filter((f) => f.image).map(async (f) => [f.path, await native.readUpload(f.path)])));
@@ -363,6 +371,8 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
   addItem(threadId, { id: asked, kind: "user", text: display, ...(display !== message.text && { sent: message.text }), ...(from && { from }), ...(goal && { goal }), ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
   for (const m of along) addItem(threadId, { id: uid(), kind: "user", text: m.display ?? m.text, sent: m.text, steer: true, from: m.from });
   for (const m of [message, ...along]) owe(threadId, m);
+  // You had a say, so it may try again as often as before.
+  if (!message.fixes && !from && !(goal && goal.round > 1)) patchThread(threadId, (t) => (t.pr?.tries ? { pr: { ...t.pr, tries: 0 } } : {}));
   const startedAt = Date.now();
   patchThread(threadId, () => ({ status: "working", startedAt, updatedAt: startedAt, settled: false, limited: undefined, capped: undefined }));
 
@@ -412,6 +422,7 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     refreshUsage();
     if (goalNow && !failed && !stopped) carryOn(threadId, asked, goalNow, failing);
     const next = failed || stopped ? undefined : nextUp(threadId);
+    if (!next) lookAtPr(threadId).catch(() => {});
     if (next) takeTurn(threadId, next);
     // One that's waiting for a limit isn't done yet.
     else if (!until && !entry.capped) reportBack(threadId, { stopped, hops: entry.hops ?? 0, ...(failed && !stopped && { error: why }) });
@@ -454,6 +465,8 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     const say = ofTurn().some((i) => i.kind === "stuck") ? undefined : entry.turn.say;
     const id = uid();
     addItem(threadId, { id, kind: "stuck", what, times: stuck.times, told: !!say });
+    // From the next message on. The agent that's running keeps the model it has.
+    stepUp(threadId, "the same thing kept failing");
     if (say) say(id, nudge(what, stuck.times), [], {}).catch(() => {});
     else if (!document.hasFocus()) native.notify(threadId, threadById(threadId)!.title.slice(0, 160), `May be stuck. The same thing has failed ${stuck.times} times.`).catch(() => {});
   };
@@ -517,6 +530,12 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     // One that's stopped halfway starts over with the next message.
     patchThread(threadId, () => ({ unready: undefined }));
   }
+  const undecided = threadById(threadId)!;
+  if (undecided.auto && !undecided.model && !inTeam && !text.startsWith("/")) {
+    const taken = await pickModel(threadId, agent, display);
+    if (taken) spend(agent.id, taken);
+    if (!runs.has(run)) return;
+  }
   watch = watchFiles(threadId, asked, threadById(threadId)!.cwd);
   const start = async (prompt: string, done: Run["finish"], role?: TeamRole, attach = true) => {
     const now = run;
@@ -571,6 +590,8 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
       if (!runs.has(run)) return;
       const { id } = result;
       patchItem(threadId, (i) => i.id === id, (i) => ({ ...i, sentTo: who }) as Item);
+      // It had its go, so a stronger one gets the next.
+      if (n) stepUp(threadId, "the checks still fail");
       await fix(fixChecks(result));
       const did = await changedBetween(was && { root: was.root, before: was.id }, await look(cwd));
       if (!runs.has(run)) return;
@@ -700,11 +721,11 @@ export function decidePlan(threadId: string, go: boolean) {
 export const shellOf = (text: string) => (text.startsWith("!") ? text.slice(1).trim() : "");
 
 /** Sends now, or right after the current turn when the agent is busy. */
-export function send(threadId: string, text: string, files: Attachment[] = [], past?: Save[], { display, goal, from }: Partial<Message> = {}) {
+export function send(threadId: string, text: string, files: Attachment[] = [], past?: Save[], { display, goal, from, fixes }: Partial<Message> = {}) {
   const command = shellOf(text);
   if (command) runShell(threadId, command);
-  else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, display, goal, files, from }] }));
-  else takeTurn(threadId, { text, display, goal, files, from }, past);
+  else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, display, goal, files, from, fixes }] }));
+  else takeTurn(threadId, { text, display, goal, files, from, fixes }, past);
 }
 
 /** Whether a chat's last turn was stopped by the person, with nothing said since. */
@@ -831,7 +852,7 @@ export function editMessage(threadId: string, itemId: string, text: string) {
   // Sessions that can't go back are dropped, and the agent is told the conversation so far instead.
   const back = item.before?.at ?? {};
   const sessions = Object.fromEntries(Object.entries(item.before?.sessions ?? {}).filter(([agent]) => back[agent]));
-  patchThread(threadId, () => ({ items: [...thread.items.slice(0, at), ...thread.items.slice(at).filter((i) => i.kind === "aside")], queue: [], sessions, at: back, rewind: back, filled: undefined, longIsFine: undefined, limited: undefined, capped: undefined }));
+  patchThread(threadId, () => ({ items: [...thread.items.slice(0, at), ...thread.items.slice(at).filter((i) => i.kind === "aside")], ...(thread.auto && !at && chosen("auto")), queue: [], sessions, at: back, rewind: back, filled: undefined, longIsFine: undefined, limited: undefined, capped: undefined }));
   // A command that was really a longer message still is one.
   const again = item.sent === undefined ? null : text === item.text ? { text: item.sent, display: text, goal: item.goal } : expand(text, useStore.getState().settings.goalMaxRounds);
   send(threadId, again?.text ?? text, item.files, past, again ?? {});
@@ -936,7 +957,7 @@ export async function startThreads(prompt: string, files: Attachment[] = [], ins
     created.push({
       ...(separate && (project!.setup?.trim() || project!.copies?.length) && { unready: true }),
       id, group, title, titled: false, folder, projectId: project?.id ?? "", cwd: place.path, branch: "branch" in place ? place.branch : undefined,
-      agentId, model: draft.models[agentId] ?? "", effort: draft.efforts[agentId] ?? "", mode: draft.mode, plan: draft.plan, team: !!lead,
+      agentId, ...chosen(draft.models[agentId] ?? ""), effort: draft.efforts[agentId] ?? "", mode: draft.mode, plan: draft.plan, team: !!lead,
       ...(!instead && !lead && settings.profiles.some((p) => p.id === draft.profileId && p.agentId === agentId) && { profileId: draft.profileId }),
       sessions: {}, items: [], status: "idle", unread: false, settled: false, queue: [], updatedAt: Date.now(),
     });

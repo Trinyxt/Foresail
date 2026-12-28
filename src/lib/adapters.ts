@@ -1,5 +1,5 @@
 import { startsWriting, stopsWriting } from "./doing";
-import { answerHere, describeOwn, noteFor, openBridge, OURS, toolsOf } from "./bridge";
+import { answerHere, describeOwn, noteFor, openBridge, OURS, toolsOf, type Caller } from "./bridge";
 import { insideOf, isRemote, placeName } from "./places";
 import { agyArgs, agyCoderArgs, isAgy } from "./agy";
 import { chatArgs } from "./claude";
@@ -196,7 +196,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   const session = fresh ? undefined : thread.sessions[agent.id];
   const mode = (role ? role === "plan" : thread.plan) ? "plan" : { ask: "manual", edits: "acceptEdits", auto: "auto", full: "bypassPermissions" }[thread.mode];
 
-  const by = { run, threadId: id, agent, role };
+  const by: Caller = { run, threadId: id, agent, role };
   const way = openBridge(by);
   const tools = toolsFor(agent, way);
   const away = isRemote(cwd);
@@ -215,7 +215,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   if (!fresh) patchThread(id, (t) => ({ at: without(t.at, agent.id), rewind: without(t.rewind, agent.id), ...(from && { sessions: without(t.sessions, agent.id) }) }));
 
   // What only looks is always fine, and so are edits once those are. The rest it asks about by itself.
-  const own = tools.bridge ? toolsOf(by).filter((t) => t.reads || (mode === "acceptEdits" && /^(write|edit)_file$/.test(t.name))).map((t) => `mcp__${OURS}__${t.name}`) : [];
+  const own = tools.bridge ? toolsOf(by).filter((t) => t.reads || (mode === "acceptEdits" && /^((write|edit)_file|use_page)$/.test(t.name))).map((t) => `mcp__${OURS}__${t.name}`) : [];
   const rules = [...readRules(thread), ...own];
   if (rules.length) args.push("--allowedTools", ...rules);
 
@@ -378,7 +378,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
         const read = m.message.usage;
         if (read) {
           size = (read.input_tokens ?? 0) + (read.cache_creation_input_tokens ?? 0) + (read.cache_read_input_tokens ?? 0);
-          reader = m.message.model ?? "";
+          reader = by.model = m.message.model ?? "";
         }
         for (const block of m.message.content) {
           if (block.type === "text") text.settle(block.text);
@@ -531,7 +531,7 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
   const effort = effortFor(thread, agent);
   if (effort) args.push("-c", `model_reasoning_effort=${effort}`);
   if (helperModel) args.push("-c", `agents.default_subagent_model=${helperModel}`);
-  const way = openBridge({ run, threadId: id, agent, role });
+  const way = openBridge({ run, threadId: id, agent, role, model: model || undefined });
   const tools = toolsFor(agent, way);
   args.push(...tools.args);
   if (away) args.push("-c", "features.shell_tool=false");
@@ -592,7 +592,7 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
       if (!it || !/^item\./.test(m.type)) return;
       const finished = m.type === "item.completed";
       const upsert = (item: Extract<Item, { kind: "tool" }>) => {
-        if (threadById(id)?.items.some((i) => i.id === item.id)) patchItem(id, (i) => i.id === item.id, (i) => ({ ...item, startedAt: i.kind === "tool" ? i.startedAt : undefined }));
+        if (threadById(id)?.items.some((i) => i.id === item.id)) patchItem(id, (i) => i.id === item.id, (i) => ({ ...item, ...(i.kind === "tool" && { startedAt: i.startedAt, ...(i.picture && { picture: i.picture }) }) }));
         else addItem(id, { ...item, startedAt: Date.now() });
       };
       // Codex numbers items from zero on every turn, so the item count keeps the ids unique.

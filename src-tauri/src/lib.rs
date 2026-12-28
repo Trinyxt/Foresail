@@ -9,6 +9,7 @@ mod import_agy;
 mod import_codex;
 mod import_droid;
 mod notify;
+mod page;
 mod preview;
 mod project;
 mod providers;
@@ -28,6 +29,17 @@ use tauri::{Manager, RunEvent, WindowEvent};
 pub use ssh::answer as answer_ssh;
 /// Whether an agent started this for its tools, and how to end if so.
 pub use bridge::serve as serve_tools;
+
+/// Turns away anything that isn't the app's own window. Pages that agents look at must never get to start one.
+fn only_ours(handle: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    move |call| {
+        if call.message.webview_ref().label() == "main" {
+            return handle(call);
+        }
+        call.resolver.reject("Not allowed.");
+        true
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -50,7 +62,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(only_ours(tauri::generate_handler![
             saved::load_state,
             saved::save_state,
             agents::find_commands,
@@ -101,6 +113,9 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_end,
+            page::page_ask,
+            page::page_close,
+            page::page_open,
             preview::preview_picture,
             preview::preview_ready,
             preview::preview_suggest,
@@ -130,15 +145,22 @@ pub fn run() {
             updates::update_relaunch,
             versions::keep_version,
             versions::version_changes,
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("error while building the app")
         .run(|app, event| match event {
+            // An agent's page isn't one of the app's own windows.
+            RunEvent::WindowEvent { label, .. } if page::is_page(&label) => {}
             RunEvent::WindowEvent { event: WindowEvent::CloseRequested { api, .. }, .. } if tray::stays(app) => {
                 api.prevent_close();
                 tray::hide(app);
             }
-            RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } | RunEvent::ExitRequested { .. } => updates::leave_soon(),
+            RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => {
+                // Or they'd keep the app open with nothing to see.
+                page::close_all(app);
+                updates::leave_soon();
+            }
+            RunEvent::ExitRequested { .. } => updates::leave_soon(),
             RunEvent::WindowEvent { event: WindowEvent::Focused(true), .. } => notify::clear(app),
             RunEvent::Exit => {
                 notify::clear(app);

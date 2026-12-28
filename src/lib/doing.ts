@@ -26,6 +26,9 @@ export function busyWith(thread: Pick<Thread, "id" | "items">, now = Date.now())
   const written = writing.get(thread.id);
   const helpers = steps.filter((i) => i.kind === "helper");
   const first = steps.length ? Math.min(...steps.map((i) => i.startedAt!)) : 0;
+  const { auto, model, team, startedAt } = useStore.getState().threads.find((t) => t.id === thread.id) ?? {};
+  // Asking which model to use is the first thing that happens.
+  if (auto && !model && !team) return { what: "Picking a model", since: startedAt };
   const [what, since] =
     written && written.run === run ? [written.what, written.since]
     : !steps.length ? ["Working"]

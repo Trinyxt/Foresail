@@ -10,6 +10,7 @@ import { connectTray, watchAway } from "./lib/away";
 import { connect } from "./lib/native";
 import { connectRunner, watchChats } from "./lib/runner";
 import { findAgents } from "./lib/models";
+import { connectGithub } from "./lib/github";
 import { connectRemote } from "./lib/remote";
 import { restore } from "./lib/store";
 import { connectTerminals } from "./lib/terminals";
@@ -24,7 +25,7 @@ connect()
   .then(giveKeys)
   .then(connectAlerts)
   .then(connectTray)
-  .then(() => (keepUpdated(), findAgents(), watchChats(), connectRemote()));
+  .then(() => (keepUpdated(), findAgents(), watchChats(), connectGithub(), connectRemote()));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -7,6 +7,7 @@ import { folderIn, matchFiles, mentionAt, nameFrom, putMention } from "../lib/me
 import { native } from "../lib/native";
 import { unsent } from "../lib/runner";
 import { go, useStore, usePick } from "../lib/store";
+import { AUTO, autoName } from "../lib/auto";
 import { modelsOf, problemWith, readyAt } from "../lib/catalog";
 import { MODES, type Agent, type Attachment, type Message, type Mode, type Profile } from "../lib/types";
 import { FileChip } from "./FileChip";
@@ -362,14 +363,14 @@ export function Toggle({ on, onChange, icon, children, hint }: { on: boolean; on
   );
 }
 
-export function AgentPicker({ folder, agentId, model, trigger, profileId, onProfile, onPick }: { folder?: string; profileId?: string; onProfile?: (p: Profile | null) => void; agentId: string; model: string; /** Said instead of what's picked now. */ trigger?: string; onPick: (agentId: string, model: string) => void }) {
+export function AgentPicker({ folder, agentId, model, trigger, profileId, onProfile, onPick, auto }: { folder?: string; /** The model is picked for it. */ auto?: boolean; profileId?: string; onProfile?: (p: Profile | null) => void; agentId: string; model: string; /** Said instead of what's picked now. */ trigger?: string; onPick: (agentId: string, model: string) => void }) {
   const { agents, found, catalogs, keys, settings } = usePick("agents", "found", "catalogs", "keys", "settings");
   const ready = readyAt({ found, keys }, folder);
   const profile = settings.profiles.find((p) => p.id === profileId && p.agentId === agentId);
   const current = agents.find((a) => a.id === agentId);
   const [seen, setSeen] = useState(agentId);
   const showing = agents.find((a) => a.id === seen) ?? current ?? agents[0];
-  const name = model && modelsOf(current, catalogs).find((m) => m.id === model)?.name;
+  const name = auto ? autoName(model, current, catalogs) : model && modelsOf(current, catalogs).find((m) => m.id === model)?.name;
   return (
     <Popover
       label={trigger ?? "Agent and model"}
@@ -390,7 +391,7 @@ export function AgentPicker({ folder, agentId, model, trigger, profileId, onProf
               );
             })}
           </div>
-          <ModelList key={showing.id} agent={showing} value={showing.id === agentId ? model : "-"} onPick={(m) => (onPick(showing.id, m), close())} />
+          <ModelList key={showing.id} agent={showing} value={showing.id === agentId ? (auto ? AUTO : model) : "-"} onPick={(m) => (onPick(showing.id, m), close())} />
           <div className="mt-1.5 border-t border-line pt-1.5"><Option onSelect={() => go({ page: "agents" })}>Manage agents</Option></div>
         </>
       )}

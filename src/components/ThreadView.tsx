@@ -16,10 +16,14 @@ import { mark } from "../lib/search";
 import { useProfileIn } from "../lib/profiles";
 import { canUndo } from "../lib/undo";
 import { count, isLong, totalOf } from "../lib/usage";
+import { openLink } from "../lib/native";
 import { shrink } from "../lib/workflows";
 import { checkHost } from "../lib/hosts";
 import { placeOf } from "../lib/places";
-import type { Agent, Head, Item, Sender } from "../lib/types";
+import { AUTO, chosen } from "../lib/auto";
+import { imageUrl } from "../lib/files";
+import { fixPr, hidePr, lookAtPr, names } from "../lib/github";
+import type { Agent, Attachment, Head, Item, Sender } from "../lib/types";
 import GradualBlur from "./bits/GradualBlur";
 import { FileChip } from "./FileChip";
 import { Prose } from "./Prose";
@@ -66,6 +70,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
         </div>
         <div className="mx-auto w-full max-w-[760px] pb-5">
           {thread.capped && !busy ? <Capped thread={thread} capped={thread.capped} /> : thread.limited ? <Limited thread={thread} limited={thread.limited} team={team} /> : agent && !busy && <LongChat thread={thread} agent={agent} />}
+          {thread.pr && <PullLine thread={thread} pr={thread.pr} agent={agent} busy={busy} />}
           <Composer
             id={id}
             autoFocus={active}
@@ -79,8 +84,8 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             controls={
               <>
                 <ChatRunsOn thread={thread} busy={busy} />
-                {!team && <AgentPicker agentId={thread.agentId} model={thread.model} folder={thread.cwd} profileId={thread.profileId} onProfile={(p) => (p ? useProfileIn(id, p) : patchThread(id, () => ({ profileId: undefined })))} onPick={(agentId, model) => patchThread(id, () => ({ agentId, model }))} />}
-                {!team && <EffortPicker agent={agent} model={thread.model} value={thread.effort} onPick={(effort) => patchThread(id, () => ({ effort }))} />}
+                {!team && <AgentPicker auto={thread.auto} agentId={thread.agentId} model={thread.model} folder={thread.cwd} profileId={thread.profileId} onProfile={(p) => (p ? useProfileIn(id, p) : patchThread(id, () => ({ profileId: undefined })))} onPick={(agentId, model) => patchThread(id, () => ({ agentId, ...chosen(model) }))} />}
+                {!team && <EffortPicker agent={agent} model={thread.auto && !thread.model ? AUTO : thread.model} value={thread.effort} onPick={(effort) => patchThread(id, () => ({ effort }))} />}
                 {agent && canTeam(agent) && <TeamPicker on={team} onChange={(team) => patchThread(id, () => ({ team }))} />}
                 <ModePicker value={thread.mode} agents={team ? ROLES.flatMap((r) => roleAgent(settings.team, r.id, agents) ?? []) : agent ? [agent] : []} onPick={(mode) => patchThread(id, () => ({ mode }))} />
                 <Toggle icon="plan" on={thread.plan} onChange={(plan) => patchThread(id, () => ({ plan }))} hint="Agree on a plan before anything is changed">Plan first</Toggle>
@@ -102,7 +107,7 @@ function Limited({ thread, limited, team }: { thread: Head; limited: NonNullable
     <div role="status" className="relative z-10 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 pr-1.5 pl-13 text-sm">
       <p className="min-w-56 flex-1 leading-snug">{isStale(limited) ? `${name}'s usage limit has reset, so this chat can carry on.` : <>{name} reached its usage limit. This chat carries on by itself <span className="font-medium whitespace-nowrap">{atWhen(limited.until)}</span>.</>}</p>
       <div className="-ml-2 flex items-center gap-2">
-        {!team && <AgentPicker trigger="Use another agent" agentId={thread.agentId} model={thread.model} onPick={(agentId, model) => (patchThread(thread.id, () => ({ agentId, model })), carryOnNow(thread.id))} />}
+        {!team && <AgentPicker trigger="Use another agent" auto={thread.auto} agentId={thread.agentId} model={thread.model} onPick={(agentId, model) => (patchThread(thread.id, () => ({ agentId, ...chosen(model) })), carryOnNow(thread.id))} />}
         <Button onClick={() => carryOnNow(thread.id)}>Carry on now</Button>
         <IconButton label="Don't carry on" onClick={() => stayStopped(thread.id)}><X size={15} /></IconButton>
       </div>
@@ -136,6 +141,22 @@ function LongChat({ thread, agent }: { thread: Head; agent: Agent }) {
       <p className="min-w-0 flex-1 leading-snug">This chat is long. {agent.name} reads {count(filled.size)} tokens again for every step.</p>
       <Button onClick={() => shrink(thread.id)}>Shrink it</Button>
       <IconButton label="Not now" onClick={() => patchThread(thread.id, () => ({ longIsFine: filled.size }))}><X size={15} /></IconButton>
+    </div>
+  );
+}
+
+/** How GitHub's checks on this chat's pull request are doing. */
+function PullLine({ thread, pr, agent, busy }: { thread: Head; pr: NonNullable<Head["pr"]>; agent: Agent | undefined; busy: boolean }) {
+  const [looking, setLooking] = useState(false);
+  if (pr.state === "closed" || pr.state === "none" || pr.hidden === pr.state) return null;
+  const fixing = busy && pr.told === pr.sha;
+  const said = pr.state === "running" ? "GitHub is running its checks." : pr.state === "passed" ? "GitHub's checks passed." : fixing ? `${agent?.name ?? "The agent"} is looking at what GitHub's checks found.` : `GitHub's checks failed: ${names(pr.failed)}.`;
+  return (
+    <div role="status" className="relative z-10 mb-2 flex min-h-9 items-center gap-2 pr-1.5 pl-13 text-sm">
+      <p className="min-w-0 flex-1 leading-snug"><a href={pr.url} onClick={(e) => (e.preventDefault(), openLink(pr.url))} className="font-medium underline decoration-ink/30 underline-offset-2 hover:decoration-ink">Pull request #{pr.number}</a>. {said}</p>
+      {pr.state === "failed" && !fixing && agent && <Button onClick={() => fixPr(thread.id)}>Fix them</Button>}
+      {!fixing && <IconButton label="Check again" disabled={looking} onClick={() => (setLooking(true), lookAtPr(thread.id).catch(() => {}).finally(() => setLooking(false)))}><ArrowClockwise size={15} className={looking ? "animate-spin motion-reduce:animate-none" : ""} /></IconButton>}
+      <IconButton label="Hide this" onClick={() => hidePr(thread.id)}><X size={15} /></IconButton>
     </div>
   );
 }
@@ -364,6 +385,23 @@ function OpenChat({ said = "" }: { said?: string }) {
   return to ? <button type="button" onClick={() => go({ page: "thread", id: to })} className="mt-1 text-[13px] font-medium text-ink underline decoration-line decoration-2 underline-offset-2 hover:decoration-ink">Open chat</button> : null;
 }
 
+/** What an agent saw when it looked at a page. Small, until it's clicked. */
+function Seen({ file }: { file: Attachment }) {
+  const [url, setUrl] = useState("");
+  const [large, setLarge] = useState(false);
+  useEffect(() => {
+    let here = true;
+    imageUrl(file).then((u) => here && setUrl(u), () => {});
+    return () => void (here = false);
+  }, [file.path]);
+  if (!url) return null;
+  return (
+    <button type="button" aria-expanded={large} aria-label={large ? "Make the picture smaller" : "Make the picture larger"} onClick={() => setLarge(!large)} className="mt-2 block rounded-lg">
+      <img src={url} alt="The page as the agent saw it" draggable={false} className={`rounded-lg bg-sunk ring-1 ring-line ${large ? "max-h-[70vh] max-w-full object-contain" : "h-28 w-auto max-w-64 object-cover object-top"}`} />
+    </button>
+  );
+}
+
 function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
   const [open, setOpen] = useState(false);
   const failed = item.state === "failed";
@@ -379,6 +417,7 @@ function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
         <span className="min-w-0 truncate font-mono text-[13px]">{item.detail}</span>
         {more && <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
       </button>
+      {item.picture && <Seen file={item.picture} />}
       {/^(Start a subchat|Message chat)$/.test(item.label) && <OpenChat said={item.output} />}
       {open && more && (
         <div className="mt-2 max-h-72 divide-y divide-line overflow-auto rounded-lg bg-sunk px-4 font-mono text-[13px] leading-relaxed select-text">

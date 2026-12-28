@@ -1,5 +1,6 @@
 import { MagnifyingGlass } from "@phosphor-icons/react";
 import { Fragment, useState } from "react";
+import { AUTO, canAuto } from "../lib/auto";
 import { modelsOf } from "../lib/catalog";
 import { useStore } from "../lib/store";
 import type { Agent, Model } from "../lib/types";
@@ -36,6 +37,7 @@ export function ModelList({ agent, value, automatic, onPick }: { agent: Agent; v
   return (
     <>
       {search}
+      {!automatic && canAuto(agent, catalogs) && <Option checked={value === AUTO} hint="The cheapest one that can do the job" onSelect={() => onPick(AUTO)}>Automatic</Option>}
       {rows(models.filter((m) => !m.older), true)}
       {older.length > 0 && <Submenu label="More models" note={older.find((m) => m.id === value)?.name}>{rows(older, false)}</Submenu>}
     </>

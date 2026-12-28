@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commandsFor, refreshCommands, type Launch } from "../lib/commands";
 import { greeting } from "../lib/greeting";
 import { startThreads } from "../lib/runner";
+import { AUTO } from "../lib/auto";
 import { modelsOf, problemWith, readyAt } from "../lib/catalog";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { addProject, go, setDraft, useStore, usePick } from "../lib/store";
@@ -158,7 +159,7 @@ export function Home() {
                   label={`Model for ${a.name}`}
                   width={290}
                   align={i > shown.length / 2 ? "right" : "left"}
-                  trigger={<><span className="truncate" title={modelsOf(a, catalogs).find((m) => m.id === draft.models[a.id])?.name}>{modelsOf(a, catalogs).find((m) => m.id === (draft.models[a.id] ?? ""))?.name ?? draft.models[a.id]}</span><CaretDown size={11} className="shrink-0" /></>}
+                  trigger={<><span className="truncate" title={modelsOf(a, catalogs).find((m) => m.id === draft.models[a.id])?.name}>{modelsOf(a, catalogs).find((m) => m.id === (draft.models[a.id] ?? ""))?.name ?? (draft.models[a.id] === AUTO ? "Automatic" : draft.models[a.id])}</span><CaretDown size={11} className="shrink-0" /></>}
                 >
                   {(close) => <ModelList agent={a} value={draft.models[a.id] ?? ""} onPick={(m) => (setDraft({ models: { ...draft.models, [a.id]: m } }), close())} />}
                 </Popover>

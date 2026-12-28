@@ -1,6 +1,7 @@
 /** Chats that know about each other: subchats, and messages from one chat's agent to another's. */
 import type { Caller, OwnTool } from "./bridge";
 import { isRemote } from "./places";
+import { chosen, pickedOf } from "./auto";
 import { problemWith, readyAt } from "./catalog";
 import { native } from "./native";
 import { deliver, hopsOf, runOf, stop } from "./runner";
@@ -66,7 +67,7 @@ async function under(parent: Thread, more: Partial<Thread>, separate = false): P
   const thread: Thread = {
     id, parentId: parent.id, title: "New subchat", titled: false, folder: parent.folder, projectId: parent.projectId, cwd: copy?.path ?? parent.cwd, branch: copy?.branch ?? parent.branch,
     ...(copy && (project!.setup?.trim() || project!.copies?.length) && { unready: true }),
-    agentId: parent.agentId, model: parent.model, effort: parent.effort, mode: parent.mode, plan: parent.plan, profileId: parent.profileId,
+    agentId: parent.agentId, ...chosen(pickedOf(parent)), effort: parent.effort, mode: parent.mode, plan: parent.plan, profileId: parent.profileId,
     sessions: {}, items: [], status: "idle", unread: false, settled: false, queue: [], updatedAt: Date.now(), ...more,
   };
   useStore.setState((s) => ({ threads: [thread, ...s.threads.map((t) => (t.id === parent.id && t.folded ? { ...t, folded: false } : t))] }));
@@ -80,7 +81,7 @@ const topOf = (t: Thread) => threadById(t.parentId ?? "") ?? t;
 export async function newSubchat(of: string) {
   const from = threadById(of);
   if (!from) return;
-  const made = await under(topOf(from), { agentId: from.agentId, model: from.model, effort: from.effort, mode: from.mode, plan: from.plan, cwd: from.cwd, branch: from.branch });
+  const made = await under(topOf(from), { agentId: from.agentId, ...chosen(pickedOf(from)), effort: from.effort, mode: from.mode, plan: from.plan, cwd: from.cwd, branch: from.branch });
   go({ page: "thread", id: made.id });
 }
 
@@ -199,7 +200,7 @@ export const TALK: OwnTool[] = [
       if (agent.id !== by.agent.id && reach(mine, agent) > reach(mine, by.agent)) throw new Error(`${agent.name} doesn't ask before it does things, and this chat has to. Use another agent, or ask the user to start it.`);
       const hops = nextHop(by);
       const same = agent.id === mine.agentId;
-      const made = await under(mine, { title: title.trim().split("\n")[0].slice(0, 80), titled: true, agentId: agent.id, model: model ? String(model) : same ? mine.model : "", effort: same && !model ? mine.effort : "", ...(!same && { profileId: undefined }) }, !!separate_copy);
+      const made = await under(mine, { title: title.trim().split("\n")[0].slice(0, 80), titled: true, agentId: agent.id, ...chosen(model ? String(model) : same ? pickedOf(mine) : ""), effort: same && !model ? mine.effort : "", ...(!same && { profileId: undefined }) }, !!separate_copy);
       deliver(made.id, {
         text: `You're a subchat of ${called(mine)}. Its agent gave you the task below. ${NOTE} What you write last goes back to that chat by itself, so end with what it needs to know, and keep that short.\n\n${task}`,
         display: task,

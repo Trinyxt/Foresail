@@ -209,6 +209,9 @@ export const demo: Native = {
     new Uint32Array(data.buffer, 0, 2).set([480, 300]);
     return data.buffer;
   },
+  pageOpen: async () => {},
+  pageAsk: async () => ({}),
+  pageClose: async () => {},
   sshHosts: async () => ["studio", "me@192.168.1.20"],
   sshCheck: async (_, commands) => ({ asks: null, home: "/home/me", found: Object.fromEntries(commands.map((c) => [c, ["claude", "codex"].includes(c) ? `/usr/bin/${c}` : null])) }),
   sshKeys: async () => ["C:/Users/me/.ssh/id_ed25519", "C:/Users/me/.ssh/studio"],

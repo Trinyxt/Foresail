@@ -2,6 +2,7 @@
 import { stuckText } from "./stuck";
 import { create } from "zustand";
 import { answerAsk, answerQuestion, stopHelper } from "./adapters";
+import { AUTO } from "./auto";
 import { modelsOf, problemWith, readyAt } from "./catalog";
 import { findHelper } from "./helpers";
 import { native } from "./native";
@@ -271,7 +272,7 @@ async function carryOut(m: Extract<FromPhone, { n: string }>): Promise<string | 
 /** The models to pick from, always with the usual one. */
 function offered(agent: Agent, catalogs: Record<string, Catalog>, usual = ""): ModelRow[] {
   const all = modelsOf(agent, catalogs).slice(0, 600).map(({ id, name, group, older }) => ({ id, name, group, older }));
-  return all.some((m) => m.id === usual) ? all : [{ id: usual, name: usual || "Default" }, ...all];
+  return all.some((m) => m.id === usual) ? all : [{ id: usual, name: usual === AUTO ? "Automatic" : usual || "Default" }, ...all];
 }
 
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);

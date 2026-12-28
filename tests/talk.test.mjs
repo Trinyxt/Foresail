@@ -43,7 +43,7 @@ test("an agent starts a subchat, and gets its reply as a message", async () => {
   rust.agent = async ({ run, input, say, exit }) => {
     said.push(input);
     if (input.includes("go on")) {
-      assert.deepEqual(await given(run), ["list_chats", "read_chat", "send_message", "start_subchat", "stop_subchat"]);
+      assert.deepEqual(await given(run), ["see_page", "use_page", "list_chats", "read_chat", "send_message", "start_subchat", "stop_subchat"]);
       said.push(await use(run, "start_subchat", { title: "Look at tests", task: "Count the tests." }));
       return claudeSays(say, "Started it."), exit();
     }
@@ -143,12 +143,12 @@ test("replies that come in together are read together, and a stopped chat stays 
 
 test("the switch takes the tools away", async () => {
   fresh();
-  store.setSettings({ chatTools: false });
+  store.setSettings({ chatTools: false, pageTools: false });
   rust.agent = ({ say, exit }) => (claudeSays(say, "ok"), exit());
   runner.send("c", "hi");
   await until(() => starts().length && idle());
   assert.ok(!starts()[0].bridge && !/foresail/i.test(starts()[0].args.join()));
-  store.setSettings({ chatTools: true });
+  store.setSettings({ chatTools: true, pageTools: true });
 });
 
 test("over SSH an agent works with the app's tools, and asks when it has to", async () => {

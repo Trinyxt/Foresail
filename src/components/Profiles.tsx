@@ -1,5 +1,6 @@
 import { CaretDown, IdentificationCard } from "@phosphor-icons/react";
 import { useState } from "react";
+import { AUTO, canAuto } from "../lib/auto";
 import { allowedEffort, effortName, effortsOf, modelsOf, problemWith, readyAt } from "../lib/catalog";
 import { pickProfile, removeProfile, saveProfile } from "../lib/profiles";
 import { setDraft, uid, usePick, useStore } from "../lib/store";
@@ -14,7 +15,7 @@ function useSummary() {
   const { agents, catalogs } = usePick("agents", "catalogs");
   return (p: Profile) => {
     const agent = agents.find((a) => a.id === p.agentId);
-    const model = p.model && (modelsOf(agent, catalogs).find((m) => m.id === p.model)?.name ?? p.model);
+    const model = p.model === AUTO ? "Automatic" : p.model && (modelsOf(agent, catalogs).find((m) => m.id === p.model)?.name ?? p.model);
     const effort = allowedEffort(p.effort, agent, p.model, catalogs);
     return [agent ? agent.name : "Its agent was removed", model, effort && `${effortName(effort)} effort`].filter(Boolean).join(", ");
   };
@@ -111,7 +112,7 @@ function Editor({ profile, isNew, onDone }: { profile: Profile; isNew?: boolean;
         <p className="mb-1.5 text-sm font-medium">Runs on</p>
         <div className="flex gap-2">
           <Select className="w-36" label="Agent" value={p.agentId} choices={[...(agent ? [] : [{ value: p.agentId, name: "Removed agent" }]), ...agents.map((a) => ({ value: a.id, name: a.name }))]} onPick={(agentId) => change({ agentId, model: "", effort: "" })} />
-          <Select className="min-w-0 flex-1" label="Model" value={p.model} choices={[...(models.some((m) => m.id === p.model) ? [] : [{ value: p.model, name: p.model || "Default" }]), ...models.map((m) => ({ value: m.id, name: m.name, group: m.group ?? (m.older ? "More models" : undefined) }))]} onPick={(model) => change({ model })} />
+          <Select className="min-w-0 flex-1" label="Model" value={p.model} choices={[...(canAuto(agent, catalogs) ? [{ value: AUTO, name: "Automatic" }] : []), ...(models.some((m) => m.id === p.model) || (p.model === AUTO && canAuto(agent, catalogs)) ? [] : [{ value: p.model, name: p.model || "Default" }]), ...models.map((m) => ({ value: m.id, name: m.name, group: m.group ?? (m.older ? "More models" : undefined) }))]} onPick={(model) => change({ model })} />
           {levels.length > 0 && <Select className="w-36" label="Effort" value={allowedEffort(p.effort, agent, p.model, catalogs)} choices={[{ value: "", name: "Default effort" }, ...levels.map((l) => ({ value: l, name: effortName(l) }))]} onPick={(effort) => change({ effort })} />}
         </div>
       </div>
