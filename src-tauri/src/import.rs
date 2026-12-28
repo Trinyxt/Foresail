@@ -1,6 +1,6 @@
 //! Reads chats from other apps so they can be copied into Foresail. Nothing here writes anything.
 //!
-//! Codex and agy have files of their own. The rest of this one is about Claude Desktop, and exports.
+//! Codex, agy and Droid have files of their own. The rest of this one is about Claude Desktop, and exports.
 //!
 //! Chats from its Code tab are on this computer: a small file about each one in Claude Desktop's own folder,
 //! and the conversation itself where Claude Code keeps it. Ordinary chats live on claude.ai, and come from

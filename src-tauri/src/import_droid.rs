@@ -45,10 +45,9 @@ fn modified_ms(path: &Path) -> u64 {
     fs::metadata(path).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
 }
 
-fn user_prompt(content: &Value) -> String {
-    let raw = text_of(content);
-    raw.replace("<system-reminder>", "\n<system-reminder>")
-        .split("<system-reminder>")
+/// What the person wrote, without the notes Droid adds for its agent.
+fn user_prompt(raw: &str) -> String {
+    raw.split("<system-reminder>")
         .enumerate()
         .map(|(i, part)| if i == 0 { part } else { part.split_once("</system-reminder>").map_or("", |(_, rest)| rest) })
         .collect::<Vec<_>>()
@@ -77,7 +76,7 @@ fn summarize_file(path: &Path) -> Option<Session> {
                     }
                 }
                 "message" if text(&line["message"], "role") == "user" => {
-                    let words = user_prompt(&line["message"]["content"]);
+                    let words = user_prompt(&text_of(&line["message"]["content"]));
                     if !words.is_empty() {
                         has_user = true;
                         if fallback_title.is_empty() {
@@ -180,7 +179,7 @@ pub fn read(places: &Places, id: &str) -> Result<Conversation, String> {
                                         }
                                     }
                                     "text" => {
-                                        let t = text(part, "text");
+                                        let t = user_prompt(text(part, "text"));
                                         if !t.is_empty() {
                                             texts.push(t);
                                         }
@@ -194,8 +193,9 @@ pub fn read(places: &Places, id: &str) -> Result<Conversation, String> {
                                 entries.push(Entry { kind: "user", text: joined, pictures, ..Default::default() });
                             }
                         } else if let Some(s) = content.as_str() {
-                            if !s.trim().is_empty() {
-                                entries.push(Entry { kind: "user", text: cut(s, MAX_TEXT), ..Default::default() });
+                            let words = user_prompt(s);
+                            if !words.is_empty() {
+                                entries.push(Entry { kind: "user", text: cut(&words, MAX_TEXT), ..Default::default() });
                             }
                         }
                     }
@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(
             shown,
             [
-                "user <system-reminder>hidden</system-reminder>\n\nplease fix it",
+                "user please fix it",
                 "thinking hm",
                 "text Checking.",
                 "tool Bash -> 1 failed",

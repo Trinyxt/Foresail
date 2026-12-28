@@ -1,5 +1,9 @@
 # What's new
 
+## 0.20.0 (2026-12-28)
+
+- Import chats from Factory Droid. Pick Droid under Import, and carry on with any of your agents. Thanks to Trinyxt for adding this
+
 ## 0.19.0 (2026-12-28)
 
 - Subchats. Start a chat under another one from its menu, or put one there that you already have. They're tucked in below it in the sidebar, and archived or deleted together with it
