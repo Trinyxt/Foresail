@@ -4,7 +4,7 @@ import { isRemote } from "./places";
 import { AUTO, canAuto, chosen, pickedOf } from "./auto";
 import { problemWith, readyAt } from "./catalog";
 import { native } from "./native";
-import { deliver, hopsOf, runOf, stop } from "./runner";
+import { deliver, hopsOf, runOf, stop, swarming } from "./runner";
 import { bossOf, familyOf, go, kidsOf, patchThread, sortThreads, threadById, uid, useStore } from "./store";
 import type { Agent, Message, Thread } from "./types";
 import { hasCopy, keepVersion } from "./versions";
@@ -17,7 +17,7 @@ export const talkNote = (sub: boolean) =>
 ${
   sub
     ? "- This chat was started from another one. If you're stuck on something only that chat knows, ask it with send_message."
-    : `- When a request has two or more parts that can each be done alone and take real work, start a subchat for each part except the one you do yourself, all in one go, before you begin on yours. The user can follow and steer subchats, so for parts like these use start_subchat rather than subagents of your own. Set separate_copy when more than one of you changes files in a Git project.
+    : `- When a request has two or more parts that can each be done alone and take real work, start a subchat for each part except the one you do yourself, all in one go, before you begin on yours. The user can follow and steer subchats, so for parts like these use start_subchat rather than subagents of your own. The exception is when the user asks for a swarm or for subagents: then use your own subagents, and no subchats. Set separate_copy when more than one of you changes files in a Git project.
 - Do small or quick things yourself, and anything where one step needs the result of another. A subchat costs tokens too.`
 }
 - When the user mentions work, a decision or a finding that isn't in this conversation, look for it with list_chats and read_chat before you ask them about it.
@@ -215,6 +215,7 @@ export const TALK: OwnTool[] = [
     needs: ["title", "task"],
     async run({ title, task, agent: wanted, model, separate_copy }, by) {
       const mine = me(by);
+      if (swarming(by.run)) throw new Error("The user asked for a swarm, which runs on subagents inside this chat. Use your own tool for starting subagents instead. If you don't have one, do the parts yourself and tell the user.");
       if (mine.parentId && threadById(mine.parentId)) throw new Error("This is a subchat, so it can't start more of them. Do it here, or tell the chat you're under.");
       const working = (kidsOf(useStore.getState().threads).get(mine.id) ?? []).filter((t) => runOf(t.id)).length;
       if (working >= MOST_AT_ONCE) throw new Error(`${MOST_AT_ONCE} subchats are working already, which is the most allowed. Wait until one of them reports back.`);

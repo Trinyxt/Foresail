@@ -27,7 +27,7 @@ export function expand(text: string, rounds = 20): Message | null {
             text: `Run this as a swarm: lots of subagents working at the same time, with you leading them.
 
 1. Look around just enough to split the task into many small parts that don't need each other's results.
-2. Start one subagent for each part, as many at once as you can, in one go. Use 10 to 30 when there are that many parts, or however many the task below asks for. Don't make up work just to use more.
+2. Start one subagent for each part, as many at once as you can, in one go. Use your own tool for starting subagents, never start_subchat, even if you were told to prefer subchats: the user asked for subagents inside this chat, not more chats. Use 10 to 30 when there are that many parts, or however many the task below asks for. Don't make up work just to use more.
 3. Tell each one everything it needs, since it may not have seen this conversation: its part, the files that are its own, and what to report. Two subagents must never change the same file. If your tool for starting them would give each one a copy of this conversation, turn that off (set fork_turns to "none"), since it costs a lot and they don't need it.
 4. If only so many can run at once, start the next as soon as one finishes. Parts that build on others come in a later round.
 5. When the parts are in, have more subagents check the work, and fix what they find.

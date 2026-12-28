@@ -51,6 +51,8 @@ interface Run {
   limitEnds?: number;
   /** How many messages between chats led up to this. */
   hops?: number;
+  /** It's leading a swarm, so it starts subagents and no subchats. */
+  swarm?: boolean;
   /** It used as many tokens as it may. */
   capped?: Pick<NonNullable<Thread["capped"]>, "goal" | "boss" | "most" | "used">;
 }
@@ -61,6 +63,9 @@ const NOISE = /MCP server blocked by enterprise policy|codex_mcp_startup|rmcp::/
 
 /** How far a run is from the last thing a person said. */
 export const hopsOf = (run: string) => runs.get(run)?.hops ?? 0;
+
+/** Whether a run is leading a swarm. */
+export const swarming = (run: string) => !!runs.get(run)?.swarm;
 
 export const runOf = (threadId: string) => [...runs].find(([, r]) => r.threadId === threadId)?.[0];
 
@@ -473,7 +478,7 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
   };
 
   // Taken from here on, so a message sent while pictures load waits its turn.
-  const entry: Run = { threadId, goal, hops: Math.max(0, ...[message, ...along].map((m) => m.from?.hops ?? 0)), turn: { start: { args: [], input: null, keepOpen: false }, line() {} }, errors: [], finish };
+  const entry: Run = { threadId, goal, swarm, hops: Math.max(0, ...[message, ...along].map((m) => m.from?.hops ?? 0)), turn: { start: { args: [], input: null, keepOpen: false }, line() {} }, errors: [], finish };
   runs.set(run, entry);
   entry.ended = () => {
     if (!useStore.getState().settings.nudge) return;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
-import { chat, claudeSays, commands, fresh, runner, rust, server, sleep, store, team, until, workflows } from "./app.mjs";
+import { chat, claudeSays, commands, fresh, runner, rust, server, sleep, store, team, until, use, workflows } from "./app.mjs";
 
 after(() => server.close());
 const idle = () => !["working", "waiting"].includes(chat("c").status);
@@ -574,6 +574,29 @@ test("a swarm is one chat with lots of subagents, whoever is in its team", async
   assert.deepEqual([kinds("user")[0].text, kinds("helper").length, new Set(kinds("helper").map((h) => h.state)).size], ["/swarm add dark mode with 25 subagents", 25, 1]);
   const agy = { ...store.useStore.getState().agents[0], driver: "text" };
   assert.ok(!commands.commandsFor(agy, "C:/p", chat("c")).some((c) => c.name === "swarm"));
+});
+
+test("a swarm uses subagents and never subchats, even in a boss chat", async () => {
+  for (const boss of [undefined, true]) {
+    fresh({ boss });
+    store.setSettings({ chatTools: true });
+    const said = [];
+    rust.agent = async ({ run, say, exit }) => {
+      if (said.length < 2) said.push(await use(run, "start_subchat", { title: "One", task: "Do one" }));
+      claudeSays(say, "Done.");
+      exit();
+    };
+    type("/swarm tidy up");
+    await until(() => idle() && said.length === 1);
+    assert.match(asked(starts()[0]), /never start_subchat/);
+    assert.match(said[0], /^ERROR The user asked for a swarm/);
+    assert.equal(store.useStore.getState().threads.length, 1);
+    // Only that turn is a swarm.
+    runner.send("c", "now something else");
+    await until(() => said.length > 1);
+    assert.match(said[1], /^Started/);
+    await until(() => store.useStore.getState().threads.every((t) => t.status === "idle" && !t.queue.length));
+  }
 });
 
 test("shrinking a Codex chat leaves only the summary", async () => {

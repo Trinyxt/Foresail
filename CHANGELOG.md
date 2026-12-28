@@ -1,5 +1,9 @@
 # What's new
 
+## 0.23.2 (2026-12-28)
+
+- `/swarm` uses subagents inside the chat again. Agents had started opening a separate subchat for each part instead
+
 ## 0.23.1 (2026-12-28)
 
 - Foresail keeps your chats and settings in `%APPDATA%\Foresail` now, instead of a folder with its old name. Everything moves there by itself the first time you open this version, along with your saved keys, SSH passwords and phone link
