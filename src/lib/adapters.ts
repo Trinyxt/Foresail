@@ -215,7 +215,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   if (!fresh) patchThread(id, (t) => ({ at: without(t.at, agent.id), rewind: without(t.rewind, agent.id), ...(from && { sessions: without(t.sessions, agent.id) }) }));
 
   // What only looks is always fine, and so are edits once those are. The rest it asks about by itself.
-  const own = tools.bridge ? toolsOf(by).filter((t) => t.reads || (mode === "acceptEdits" && /^((write|edit)_file|use_page)$/.test(t.name))).map((t) => `mcp__${OURS}__${t.name}`) : [];
+  const own = tools.bridge ? toolsOf(by).filter((t) => t.reads || (mode === "acceptEdits" && /^((write|edit)_file|use_page|keep_work)$/.test(t.name))).map((t) => `mcp__${OURS}__${t.name}`) : [];
   const rules = [...readRules(thread), ...own];
   if (rules.length) args.push("--allowedTools", ...rules);
 

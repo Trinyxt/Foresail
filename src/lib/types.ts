@@ -312,8 +312,12 @@ export interface Thread {
   briefed?: Record<string, string>;
   /** How many tokens it may use before it stops to ask. */
   budget?: number;
+  /** Hands work out to chats of its own, checks it and puts it together. */
+  boss?: boolean;
+  /** How many tokens it and its chats may use together, when that was changed for this one. Zero is as many as it takes. */
+  bossCap?: number;
   /** Stopped because it used as many tokens as it may. `begun` is whether the agent had started on the message. */
-  capped?: { goal?: boolean; most: number; used: number; begun: boolean; agentId: string; message: Message };
+  capped?: { goal?: boolean; /** The limit it shares with its boss. */ boss?: boolean; most: number; used: number; begun: boolean; agentId: string; message: Message };
   pr?: PullRequest;
   /** Where it worked before it moved. The agent is told, since files it knew may not be here. */
   movedFrom?: string;

@@ -1,5 +1,5 @@
 import { isRemote, placeOf } from "../lib/places";
-import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, Play, ShieldCheck, Stop } from "@phosphor-icons/react";
+import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, Play, ShieldCheck, Stop, TreeStructure } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppCommand } from "../lib/commands";
 import { attachFile, attachPath } from "../lib/files";
@@ -348,8 +348,8 @@ export function ModePicker({ value, onPick, agents, up = true }: { value: Mode; 
   );
 }
 
-export function Toggle({ on, onChange, icon, children, hint }: { on: boolean; onChange: (on: boolean) => void; icon: "plan" | "branch"; children: ReactNode; hint: string }) {
-  const Icon = icon === "plan" ? ListChecks : GitBranch;
+export function Toggle({ on, onChange, icon, children, hint }: { on: boolean; onChange: (on: boolean) => void; icon: "plan" | "branch" | "boss"; children: ReactNode; hint: string }) {
+  const Icon = { plan: ListChecks, branch: GitBranch, boss: TreeStructure }[icon];
   return (
     <button
       type="button"

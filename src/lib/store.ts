@@ -38,6 +38,8 @@ export interface Settings {
   goalMaxRounds: number;
   /** How many tokens a goal may use before it stops to ask. 0 means no limit. */
   goalMaxTokens: number;
+  /** The most tokens a boss chat and the chats it starts may use together. Zero is as many as it takes. */
+  bossTokens: number;
   /** How often an agent is asked to fix a project's checks before it's left to you. */
   checkFixes: number;
   /** The same, for GitHub's checks on a pull request. */
@@ -79,6 +81,7 @@ export interface Draft {
   plan: boolean;
   worktree: boolean;
   team: boolean;
+  boss?: boolean;
   /** The profile that was picked, until something else is. */
   profileId?: string;
 }
@@ -188,7 +191,7 @@ export const useStore = create<State>(() => ({
   limits: {},
   resets: {},
   keys: {},
-  settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { bossTokens: 20_000_000, zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], codex: [], skills: [] },
@@ -276,6 +279,12 @@ export function kidsOf<T extends Head>(threads: T[]) {
   for (const t of threads.toReversed()) if (!t.settled && t.parentId && open.has(t.parentId)) kids.set(t.parentId, [...(kids.get(t.parentId) ?? []), t]);
   return kids;
 }
+
+/** The boss a chat works for, which can be itself. */
+export const bossOf = (t: Pick<Head, "boss" | "parentId" | "id"> | undefined) => {
+  const top = t?.parentId ? get().threads.find((x) => x.id === t.parentId) : t && get().threads.find((x) => x.id === t.id);
+  return top?.boss ? top : undefined;
+};
 
 /** A chat and its subchats. */
 export const familyOf = (id: string) => get().threads.filter((t) => t.id === id || t.parentId === id).map((t) => t.id);

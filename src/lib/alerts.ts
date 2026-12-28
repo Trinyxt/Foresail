@@ -1,7 +1,7 @@
 import { atWhen, duration } from "../components/ui";
 import { lastCheck } from "./checks";
 import { native } from "./native";
-import { go, threadById, useStore } from "./store";
+import { familyOf, go, threadById, useStore } from "./store";
 import type { Thread } from "./types";
 
 const short = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 160);
@@ -21,6 +21,7 @@ function wants({ items }: Thread) {
 function news(thread: Thread) {
   if (thread.status === "waiting") return wants(thread);
   if (thread.limited) return `Reached a usage limit. It carries on by itself ${atWhen(thread.limited.until)}`;
+  if (thread.capped?.boss && thread.parentId) return "";
   if (thread.capped) return "Reached its token limit. Open the chat to let it carry on";
   const end = thread.items.findLast((i) => i.kind === "end");
   if (thread.status === "failed") {
@@ -31,6 +32,8 @@ function news(thread: Thread) {
   // The chat it did this for has heard, and says so itself when it's all done.
   const asked = thread.items.findLast((i) => i.kind === "user" && !i.steer);
   if (thread.status === "idle" && asked?.kind === "user" && asked.from && !asked.from.report) return "";
+  // A boss isn't done while others are still at work for it.
+  if (thread.boss && thread.status === "idle" && familyOf(thread.id).some((id) => id !== thread.id && /working|waiting/.test(threadById(id)!.status))) return "";
   if (thread.status !== "idle" || end?.kind !== "end" || end.stopped) return "";
   const step = thread.items.findLast((i) => i.kind === "step" || i.kind === "user");
   return `Finished in ${duration(end.seconds)}${step?.kind === "step" && step.verdict === "unclear" ? ", but the checker couldn't tell if it's right" : lastCheck(thread.items)?.state === "failed" ? ", but the project's checks fail" : ""}`;

@@ -1,13 +1,15 @@
-import { ArrowClockwise, ArrowSquareOut, Camera, CaretDown, DeviceMobile, DeviceTablet, Monitor, X } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowSquareOut, Camera, CaretDown, CursorClick, DeviceMobile, DeviceTablet, Monitor, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { native, openLink } from "../lib/native";
 import { isRemote } from "../lib/places";
 import { drawPicture, localPage, offerFile, pagesOf, portOf, reach, toFile } from "../lib/preview";
+import { pointMessage, pointName, readPoint, unsentPoints, type Point } from "../lib/point";
+import { send } from "../lib/runner";
 import { threadById, useStore } from "../lib/store";
 import { runInTerminal } from "../lib/terminals";
 import type { Head } from "../lib/types";
-import { Button, IconButton, Option, Popover } from "./ui";
+import { Button, IconButton, Option, Popover, sends } from "./ui";
 
 const SIZES = [
   { id: "full", name: "As wide as the panel", Icon: Monitor },
@@ -94,6 +96,38 @@ function Page({ thread, url, dragging, onUrl }: { thread: Head; url?: string; dr
   const [box, setBox] = useState({ width: 0, height: 0 });
   const stage = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
+  const [pointing, setPointing] = useState(!!unsentPoints.get(thread.id)?.length);
+  const [points, setPoints] = useState<Point[]>(() => unsentPoints.get(thread.id) ?? []);
+  const change = (fn: (all: Point[]) => Point[]) =>
+    setPoints((all) => {
+      const next = fn(all);
+      if (next.length) unsentPoints.set(thread.id, next);
+      else unsentPoints.delete(thread.id);
+      return next;
+    });
+  const marks = points.map((p) => p.selector).join("\n");
+  const tell = () => at && frame.current?.contentWindow?.postMessage({ foresail: "point", on: pointing, marks: marks ? marks.split("\n") : [] }, new URL(at).origin);
+  useEffect(() => void tell(), [pointing, marks, at]);
+  useEffect(() => {
+    if (!pointing) return;
+    const hear = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow || e.data?.foresail !== "point") return;
+      if (e.data.done) return setPointing(false);
+      const point = readPoint(e.data.picked);
+      // Clicking the same thing twice is still one.
+      if (point) change((all) => (all.length >= 20 || all.some((p) => p.selector === point.selector && p.path === point.path) ? all : [...all, point]));
+    };
+    addEventListener("message", hear);
+    return () => removeEventListener("message", hear);
+  }, [pointing]);
+  const sendPoints = () => {
+    const said = points.filter((p) => p.words.trim());
+    if (!said.length) return;
+    const { text, display } = pointMessage(said, now!);
+    send(thread.id, text, [], undefined, { display });
+    change(() => []);
+    setPointing(false);
+  };
 
   useEffect(() => setTyped(now ?? ""), [now]);
   // A server the project starts next takes over from the page that was showing.
@@ -162,6 +196,7 @@ function Page({ thread, url, dragging, onUrl }: { thread: Head; url?: string; dr
           </Popover>
         )}
         {SIZES.map((s) => <IconButton key={s.id} label={s.name} aria-pressed={size === s} onClick={() => setSize(s)}><s.Icon size={17} /></IconButton>)}
+        <IconButton label="Point at what to change" aria-pressed={pointing} disabled={!at} onClick={() => setPointing(!pointing)}><CursorClick size={17} /></IconButton>
         <IconButton label="Attach a picture of it to your message" disabled={!at} onClick={show}><Camera size={17} /></IconButton>
         <IconButton label="Open in your browser" disabled={!at} onClick={() => at && openLink(at)}><ArrowSquareOut size={17} /></IconButton>
       </form>
@@ -173,6 +208,7 @@ function Page({ thread, url, dragging, onUrl }: { thread: Head; url?: string; dr
             key={`${at} ${turn}`}
             title="The project's page"
             src={at}
+            onLoad={tell}
             // It can do what a page does, but not take this app's window over.
             sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
             className={`absolute bg-white ${dragging ? "pointer-events-none" : ""} ${fixed ? "rounded-lg shadow-lift" : "inset-0 size-full"}`}
@@ -185,7 +221,50 @@ function Page({ thread, url, dragging, onUrl }: { thread: Head; url?: string; dr
           </div>
         )}
       </div>
+      {pointing && at && <Points points={points} busy={busy} onChange={change} onSend={sendPoints} onClose={() => (change(() => []), setPointing(false))} />}
     </>
+  );
+}
+
+/** What was pointed at, with room to say what should change. */
+function Points({ points, busy, onChange, onSend, onClose }: { points: Point[]; busy: boolean; onChange: (fn: (all: Point[]) => Point[]) => void; onSend: () => void; onClose: () => void }) {
+  const list = useRef<HTMLOListElement>(null);
+  // Ready to type as soon as something is clicked.
+  useEffect(() => void [...(list.current?.querySelectorAll("textarea") ?? [])].at(-1)?.focus(), [points.length]);
+  if (!points.length) {
+    return (
+      <div className="flex items-center gap-3 border-t border-line py-3 pr-3 pl-5">
+        <p role="status" className="flex-1 text-sm">Click what you want changed. <span className="text-soft">You can pick more than one.</span></p>
+        <Button onClick={onClose}>Cancel</Button>
+      </div>
+    );
+  }
+  const ready = points.some((p) => p.words.trim());
+  return (
+    <div className="flex max-h-[50%] shrink-0 flex-col border-t border-line">
+      <ol ref={list} className="min-h-0 flex-1 space-y-3 overflow-y-auto py-3 pr-3 pl-5">
+        {points.map((p, i) => (
+          <li key={p.id}>
+            <div className="flex items-center gap-2 text-sm">
+              <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-md bg-[#1f5eff] text-xs font-semibold text-white tabular-nums">{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate font-medium" title={p.selector}>{pointName(p)}</span>
+              <IconButton label={`Leave out ${pointName(p)}`} className="size-7!" onClick={() => onChange((all) => all.filter((x) => x.id !== p.id))}><X size={14} /></IconButton>
+            </div>
+            <textarea
+              rows={2} maxLength={4000} aria-label={`What should change about ${pointName(p)}`} placeholder="What should change?" value={p.words}
+              onChange={(e) => onChange((all) => all.map((x) => (x.id === p.id ? { ...x, words: e.target.value } : x)))}
+              onKeyDown={(e) => sends(e) && (e.preventDefault(), onSend())}
+              className="mt-1.5 w-full resize-none rounded-lg bg-ground px-3 py-2 text-sm leading-relaxed ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink/50"
+            />
+          </li>
+        ))}
+      </ol>
+      <div className="flex items-center gap-2 py-3 pr-3 pl-5">
+        <p className="flex-1 text-[13px] leading-snug text-soft">{busy ? "Sent when the agent is done." : "Click more of the page to add to this."}</p>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button solid disabled={!ready} onClick={onSend}>Send</Button>
+      </div>
+    </div>
   );
 }
 

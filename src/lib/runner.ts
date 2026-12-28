@@ -11,12 +11,12 @@ import { keepNotes, notesFor } from "./notes";
 import { native, type Handlers, type StartOptions } from "./native";
 import { modelsOf } from "./catalog";
 import { expand, nextRound, reached, withoutMark } from "./prompts";
-import { addItem, closeOpenItems, filesOf, go, patchItem, folderFor, panesOf, patchThread, threadById, uid, useStore, type Draft } from "./store";
+import { addItem, bossOf, closeOpenItems, familyOf, filesOf, go, patchItem, folderFor, panesOf, patchThread, threadById, uid, useStore, type Draft } from "./store";
 import { endTerminal } from "./terminals";
 import { canTeam, changedFiles, checkPrompt, CODE_PROMPT, fixPrompt, handOver, planPrompt, readMark, roleAgent, teamNotes, textOf } from "./team";
 import { closeBridge } from "./bridge";
 import { serverFor } from "./providers";
-import { reportBack } from "./talk";
+import { canBoss, reportBack } from "./talk";
 import { addTokens, refreshUsage, totalOf } from "./usage";
 import { briefing } from "./profiles";
 import { countTools } from "./tools";
@@ -52,7 +52,7 @@ interface Run {
   /** How many messages between chats led up to this. */
   hops?: number;
   /** It used as many tokens as it may. */
-  capped?: Pick<NonNullable<Thread["capped"]>, "goal" | "most" | "used">;
+  capped?: Pick<NonNullable<Thread["capped"]>, "goal" | "boss" | "most" | "used">;
 }
 const runs = new Map<string, Run>();
 
@@ -323,21 +323,40 @@ async function bringAlong(threadId: string, itemId: string, files: Attachment[])
 
 const usedIn = (thread: Thread) => Object.values(thread.used ?? {}).reduce((sum, t) => sum + totalOf(t), 0);
 
+/** What a chat and its subchats have used. */
+export const usedTogether = (id: string) => familyOf(id).reduce((sum, t) => sum + usedIn(threadById(t)!), 0);
+
 /** Whether a chat has used as many tokens as it or its goal may. `more` is what hasn't been added to it yet. */
-function capOf(thread: Thread, goal: Message["goal"], more = 0) {
+function capOf(thread: Thread, goal: Message["goal"], more = 0): Run["capped"] {
   const used = usedIn(thread) + more;
   if (thread.budget && used >= thread.budget) return { most: thread.budget, used };
+  const boss = bossOf(thread);
+  const together = boss && (boss.bossCap ?? useStore.getState().settings.bossTokens);
+  if (together) {
+    const all = usedTogether(boss.id) + more;
+    if (all >= together) return { boss: true, most: together, used: all };
+  }
   if (goal?.cap && (goal.spent ?? 0) >= goal.cap) return { goal: true, most: goal.cap, used: goal.spent! };
 }
 
 /** Lets a chat that stopped at its token limit go on, with this many more. Without a number, there's no limit any more. */
 export function allowMore(threadId: string, more?: number) {
   const thread = threadById(threadId);
+  const boss = thread?.capped?.boss && bossOf(thread);
+  if (boss) {
+    // They share it, so they all go on.
+    patchThread(boss.id, () => ({ bossCap: more ? Math.max(usedTogether(boss.id), thread.capped!.used) + more : 0 }));
+    for (const id of familyOf(boss.id)) if (threadById(id)?.capped?.boss) goOn(id);
+  } else goOn(threadId, more);
+}
+
+function goOn(threadId: string, more?: number) {
+  const thread = threadById(threadId);
   if (!thread?.capped || runOf(threadId)) return;
   const { goal, used, begun, agentId } = thread.capped;
   const most = more ? used + more : 0;
   const message = goal ? { ...thread.capped.message, goal: { ...thread.capped.message.goal!, cap: most } } : thread.capped.message;
-  if (!goal) patchThread(threadId, () => ({ budget: most || undefined }));
+  if (!goal && !thread.capped.boss) patchThread(threadId, () => ({ budget: most || undefined }));
   const driver = useStore.getState().agents.find((a) => a.id === thread.agentId)?.driver;
   takeTurn(threadId, begun ? afterLimit({ ...thread, limited: { until: 0, agentId, message } }, driver !== "text" && !!thread.sessions[thread.agentId], RAISED) : message);
 }
@@ -957,7 +976,7 @@ export async function startThreads(prompt: string, files: Attachment[] = [], ins
     created.push({
       ...(separate && (project!.setup?.trim() || project!.copies?.length) && { unready: true }),
       id, group, title, titled: false, folder, projectId: project?.id ?? "", cwd: place.path, branch: "branch" in place ? place.branch : undefined,
-      agentId, ...chosen(draft.models[agentId] ?? ""), effort: draft.efforts[agentId] ?? "", mode: draft.mode, plan: draft.plan, team: !!lead,
+      agentId, ...chosen(draft.models[agentId] ?? ""), effort: draft.efforts[agentId] ?? "", mode: draft.mode, plan: draft.plan, team: !!lead, ...(!instead && !lead && !command && draft.boss && agentIds.length === 1 && canBoss(agents.find((a) => a.id === agentId)) && { boss: true }),
       ...(!instead && !lead && settings.profiles.some((p) => p.id === draft.profileId && p.agentId === agentId) && { profileId: draft.profileId }),
       sessions: {}, items: [], status: "idle", unread: false, settled: false, queue: [], updatedAt: Date.now(),
     });

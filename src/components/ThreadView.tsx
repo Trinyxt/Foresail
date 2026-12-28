@@ -5,12 +5,12 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopShell } from "../lib/runner";
+import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopShell, usedTogether } from "../lib/runner";
 import { doing, lastAsk, type Helper } from "../lib/helpers";
 import { isStale } from "../lib/limits";
 import { removeNote } from "../lib/notes";
 import { busyWith } from "../lib/doing";
-import { go, patchThread, showSubagents, threadById, useHead, useStore } from "../lib/store";
+import { go, patchThread, showSubagents, threadById, useHead, useHeads, useStore } from "../lib/store";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { mark } from "../lib/search";
 import { useProfileIn } from "../lib/profiles";
@@ -28,6 +28,7 @@ import GradualBlur from "./bits/GradualBlur";
 import { FileChip } from "./FileChip";
 import { Prose } from "./Prose";
 import { ChatRunsOn } from "./RunsOn";
+import { canBoss, stopAll } from "../lib/talk";
 import { TeamPicker } from "./TeamPicker";
 import { TerminalDrawer } from "./TerminalDrawer";
 import { EffortPicker } from "./EffortPicker";
@@ -70,6 +71,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
         </div>
         <div className="mx-auto w-full max-w-[760px] pb-5">
           {thread.capped && !busy ? <Capped thread={thread} capped={thread.capped} /> : thread.limited ? <Limited thread={thread} limited={thread.limited} team={team} /> : agent && !busy && <LongChat thread={thread} agent={agent} />}
+          {thread.boss && <Crew boss={thread} />}
           {thread.pr && <PullLine thread={thread} pr={thread.pr} agent={agent} busy={busy} />}
           <Composer
             id={id}
@@ -86,7 +88,8 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
                 <ChatRunsOn thread={thread} busy={busy} />
                 {!team && <AgentPicker auto={thread.auto} agentId={thread.agentId} model={thread.model} folder={thread.cwd} profileId={thread.profileId} onProfile={(p) => (p ? useProfileIn(id, p) : patchThread(id, () => ({ profileId: undefined })))} onPick={(agentId, model) => patchThread(id, () => ({ agentId, ...chosen(model) }))} />}
                 {!team && <EffortPicker agent={agent} model={thread.auto && !thread.model ? AUTO : thread.model} value={thread.effort} onPick={(effort) => patchThread(id, () => ({ effort }))} />}
-                {agent && canTeam(agent) && <TeamPicker on={team} onChange={(team) => patchThread(id, () => ({ team }))} />}
+                {agent && canTeam(agent) && <TeamPicker on={team} onChange={(team) => patchThread(id, () => ({ team, ...(team && { boss: undefined }) }))} />}
+                {!team && !thread.parentId && canBoss(agent) && <Toggle icon="boss" on={!!thread.boss} onChange={(boss) => patchThread(id, () => ({ boss: boss || undefined }))} hint="Splits a big job between other chats, checks their work, and only asks you what it has to">Boss</Toggle>}
                 <ModePicker value={thread.mode} agents={team ? ROLES.flatMap((r) => roleAgent(settings.team, r.id, agents) ?? []) : agent ? [agent] : []} onPick={(mode) => patchThread(id, () => ({ mode }))} />
                 <Toggle icon="plan" on={thread.plan} onChange={(plan) => patchThread(id, () => ({ plan }))} hint="Agree on a plan before anything is changed">Plan first</Toggle>
               </>
@@ -122,7 +125,7 @@ function Capped({ thread, capped }: { thread: Head; capped: NonNullable<Head["ca
   const [more] = useState(most);
   return (
     <div role="status" className="relative z-10 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 pr-1.5 pl-13 text-sm">
-      <p className="min-w-56 flex-1 leading-snug">{goal ? "The goal" : "This chat"} has used {count(used)} tokens, and its limit is {count(most)}.{begun ? "" : goal ? " It still has more to do." : " Your message is waiting."}</p>
+      <p className="min-w-56 flex-1 leading-snug">{capped.boss ? "The boss and its chats have" : goal ? "The goal has" : "This chat has"} used {count(used)} tokens, and {capped.boss ? "their" : "its"} limit is {count(most)}.{begun ? "" : goal ? " It still has more to do." : " Your message is waiting."}</p>
       <div className="flex items-center gap-2">
         <Button onClick={() => allowMore(thread.id, more)}>Allow {count(more)} more</Button>
         <Button onClick={() => allowMore(thread.id)}>No limit</Button>
@@ -142,6 +145,30 @@ function LongChat({ thread, agent }: { thread: Head; agent: Agent }) {
       <Button onClick={() => shrink(thread.id)}>Shrink it</Button>
       <IconButton label="Not now" onClick={() => patchThread(thread.id, () => ({ longIsFine: filled.size }))}><X size={15} /></IconButton>
     </div>
+  );
+}
+
+/** How the chats that work for this one are doing. */
+function Crew({ boss }: { boss: Head }) {
+  const all = useHeads();
+  const kids = all.filter((t) => t.parentId === boss.id);
+  if (!kids.length) return null;
+  const needs = kids.find((t) => t.status === "waiting" || t.status === "failed");
+  const [working, waiting, failed] = ["working", "waiting", "failed"].map((s) => kids.filter((t) => t.status === s).length);
+  // The boss itself says so when it's the one that stopped.
+  const held = !boss.capped && kids.find((t) => t.capped?.boss);
+  const done = kids.length - working - waiting - failed - kids.filter((t) => t.capped).length;
+  const said = [working && `${working} working`, waiting && `${waiting} ${waiting === 1 ? "needs" : "need"} you`, failed && `${failed} failed`, done && `${done} done`].filter(Boolean).join(", ");
+  const most = boss.bossCap ?? useStore.getState().settings.bossTokens;
+  return (
+    <>
+      {held && <Capped thread={held} capped={held.capped!} />}
+      <div role="status" className="relative z-10 mb-2 flex min-h-9 items-center gap-2 pr-1.5 pl-13 text-sm">
+        <p className="min-w-0 flex-1 leading-snug">{kids.length === 1 ? "1 chat" : `${kids.length} chats`} for this boss: {said || "stopped"}. <span className="whitespace-nowrap text-soft tabular-nums">{count(usedTogether(boss.id))}{most ? ` of ${count(most)}` : ""} tokens</span></p>
+        {needs && <Button onClick={() => go({ page: "thread", id: needs.id })}>{needs.status === "failed" ? "See what failed" : "Answer it"}</Button>}
+        {working + waiting > 0 && <Button onClick={() => stopAll(boss.id)}>Stop all</Button>}
+      </div>
+    </>
   );
 }
 

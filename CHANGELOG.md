@@ -1,5 +1,10 @@
 # What's new
 
+## 0.23.0 (2026-12-28)
+
+- Point at what to change. In the preview, press the new pointer button, click a part of your page and say what should be different. You can pick several parts and send them together. The agent gets the exact part, and the file it's in where the page's framework says so
+- Boss chats. Switch on Boss and give it something big. It splits the work between other chats, checks what comes back, puts it together, and only comes to you for what you have to decide. The boss and its chats share a token limit, which you can change under General
+
 ## 0.22.0 (2026-12-28)
 
 - Agents look at the page they're building. They see a picture of it, read its errors, click around and type, then fix what's wrong, without you asking. They only get to pages on your computer, in a browser without your sign-ins, and you see each picture in the chat. You can switch it off under General

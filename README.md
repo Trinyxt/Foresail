@@ -45,6 +45,7 @@ In a version like 0.14.2:
 - **Teams.** One model plans, another writes the code and a third checks it. They can be from different companies.
 - **Subagents.** `/swarm` splits a big task between lots of subagents. A panel on the side shows what each is doing, step by step. They can use a cheaper model than the chat, which you pick in Settings.
 - **Subchats.** Start a chat under another one, and they stay together in the sidebar. Agents can start them too, for work that can happen at the same time, and hear back when it's done.
+- **Boss chats.** Give one chat a big job. It splits it between other chats, checks their work and puts it together, and only asks you what it has to. They share a token limit.
 - **Chats that talk to each other.** An agent can look up your other chats, read them and send them messages, whichever agent they use. It can't get another chat to do something it isn't allowed to do itself. There's a switch for it in Settings.
 - **On another computer.** Pick a folder on a Linux or macOS computer you can reach over SSH, and agents work on its files, terminal and Git. Nothing has to be installed there, because the agents stay on your PC. Everything goes through one connection that stays open, so firewalls that limit how often you connect aren't a problem. Pick it under "Runs on", for a new chat or one you've already started. Keys, passphrases and passwords all work.
 - **Goals.** `/goal` keeps an agent going until the task is done and checked, for as many rounds as you allow.
@@ -54,6 +55,7 @@ In a version like 0.14.2:
 - **Permissions.** Choose whether an agent asks first, edits freely, decides for itself or never asks. Or have it agree on a plan with you before it starts.
 - **Changes.** See what changed in the project and commit it.
 - **Previews.** Watch the page or app you're building next to the chat, and attach a picture of it to your message with one click.
+- **Point and change.** Click a part of the page in the preview and say what should be different. The agent gets the exact part, so it doesn't have to look for it.
 - **Agents see their work.** Agents open the page they're building, look at it, try it and fix what's wrong. They only get to pages on your computer.
 - **Token limits.** `/limit 2M` makes a chat stop and ask you when it gets there. Goals can have a limit too, in Settings.
 - **Undo.** Put files back to how they were before any message, and redo it if you change your mind. Files you edited too are left alone unless you say otherwise. Needs [Git](https://git-scm.com).
@@ -99,7 +101,7 @@ Foresail can only do what each agent's command allows.
 | Account limits | Yes | Yes | Yes | No |
 | `/btw`, profiles | Yes | Yes | Yes | Yes |
 | Tools set up in Foresail | Yes | Yes | No | OpenCode only |
-| Start subchats, message other chats | Yes | Yes | No | OpenCode only |
+| Start subchats, message other chats, boss chats | Yes | Yes | No | OpenCode only |
 | Work on another computer | Yes | Yes | No | OpenCode only |
 | Your own instructions and skills | Yes | No | No | No |
 

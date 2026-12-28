@@ -10,7 +10,7 @@ export const startsWriting = (threadId: string, run: string, kind: "text" | "thi
   void writing.set(threadId, { run, since: Date.now(), what: kind === "text" ? "Writing" : kind === "thinking" ? "Thinking" : label === "Run" ? "Writing a command" : /^(Write|Edit)$/.test(label) ? "Writing to a file" : label === "Start a subagent" ? "Writing a task for a subagent" : "Getting the next step ready" });
 export const stopsWriting = (threadId: string) => void writing.delete(threadId);
 
-const RUNNING: Record<string, string> = { Run: "Running a command", Read: "Reading a file", Write: "Changing a file", Edit: "Changing a file", Search: "Searching files", "Open page": "Opening a page", "Search the web": "Searching the web" };
+const RUNNING: Record<string, string> = { Run: "Running a command", Read: "Reading a file", Write: "Changing a file", Edit: "Changing a file", Search: "Searching files", "Open page": "Opening a page", "Search the web": "Searching the web", "Look at the page": "Looking at the page", "Try the page": "Trying the page", "Start a subchat": "Starting a subchat", "Bring in finished work": "Bringing in finished work" };
 
 /** Steps go by quickly. Ones shorter than this would only flicker. */
 const SETTLED = 2_000;

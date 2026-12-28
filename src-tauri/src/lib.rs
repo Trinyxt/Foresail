@@ -48,6 +48,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // In every frame, because the page in the preview is one. It does nothing anywhere else.
+        .plugin(tauri::plugin::Builder::<_, ()>::new("point").js_init_script_on_all_frames(include_str!("point.js")).build())
         .manage(agents::Agents::default())
         .manage(terminal::Terminals::default())
         .manage(bridge::Bridge::default())

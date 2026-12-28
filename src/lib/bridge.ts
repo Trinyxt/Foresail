@@ -1,9 +1,9 @@
 /** Foresail's own tools, for the agents it starts. They speak MCP, one JSON message to a line. */
 import { native } from "./native";
 import { afarNote, AFAR, isAfar, stopAfar } from "./afar";
-import { patchItem, patchThread, addItem, threadById, uid, useStore } from "./store";
+import { bossOf, patchItem, patchThread, addItem, threadById, uid, useStore } from "./store";
 import { closePage, hasPageTools, LOOK, lookNote } from "./look";
-import { hasChatTools, TALK, talkNote } from "./talk";
+import { bossNote, canKeep, hasChatTools, KEEP, TALK, talkNote } from "./talk";
 import { pagesOf } from "./preview";
 import type { Agent, Item, TeamRole, Thread } from "./types";
 
@@ -53,14 +53,14 @@ const seesPages = (thread: Thread, role?: TeamRole) => hasPageTools() && role !=
 export function toolsOf({ threadId, agent, role }: Pick<Caller, "threadId" | "agent" | "role">): OwnTool[] {
   const thread = threadById(threadId);
   if (!thread) return [];
-  return [...(isAfar(thread.cwd) ? AFAR.filter((t) => t.reads || !(role ? role === "plan" : thread.plan) || agent.driver === "claude") : []), ...(seesPages(thread, role) ? LOOK.filter((t) => t.reads || !(role ? role !== "code" : thread.plan)) : []), ...(!role && hasChatTools() ? TALK : [])];
+  return [...(isAfar(thread.cwd) ? AFAR.filter((t) => t.reads || !(role ? role === "plan" : thread.plan) || agent.driver === "claude") : []), ...(seesPages(thread, role) ? LOOK.filter((t) => t.reads || !(role ? role !== "code" : thread.plan)) : []), ...(!role && (hasChatTools() || bossOf(thread)) ? TALK.filter((t) => t.name !== KEEP || canKeep(thread)) : [])];
 }
 
 /** What an agent has to know about where it is and what it can reach. */
 export function noteFor({ threadId, role }: Pick<Caller, "threadId" | "role">) {
   const thread = threadById(threadId);
   if (!thread) return "";
-  return [isAfar(thread.cwd) && afarNote(thread.cwd), seesPages(thread, role) && lookNote, !role && hasChatTools() && talkNote(!!threadById(thread.parentId ?? ""))].filter(Boolean).join("\n\n");
+  return [isAfar(thread.cwd) && afarNote(thread.cwd), seesPages(thread, role) && lookNote, !role && (thread.boss ? bossNote(canKeep(thread)) : (hasChatTools() || bossOf(thread)) && talkNote(!!threadById(thread.parentId ?? "")))].filter(Boolean).join("\n\n");
 }
 
 /** Gives one run of an agent its tools. Nothing when there are none for it. */
@@ -121,7 +121,7 @@ async function hear(call: number, run: string, line: string) {
 
 /** Using a page can change things, so "Ask first" covers that too. */
 async function allowed(tool: OwnTool, args: Json, by: Caller, call: string) {
-  if (tool.name === "use_page" && !asksItself(by.agent) && threadById(by.threadId)?.mode === "ask") {
+  if ((tool.name === "use_page" || tool.name === KEEP) && !asksItself(by.agent) && threadById(by.threadId)?.mode === "ask") {
     const { label, detail } = describeOwn(tool.name, args);
     if (!(await mayI(by, tool.name, label, detail, args))) throw new Error("The user said no to this. Ask what they would prefer.");
   }
@@ -169,6 +169,7 @@ export function describeOwn(name: string, input: Json): { label: string; detail:
     case "read_chat": return { label: "Read chat", detail: chat() };
     case "send_message": return { label: "Message chat", detail: chat() };
     case "start_subchat": return { label: "Start a subchat", detail: text(input?.title) };
+    case "keep_work": return { label: "Bring in finished work", detail: chat() };
     case "stop_subchat": return { label: "Stop subchat", detail: chat() };
     default: return { label: name.replaceAll("_", " "), detail: "" };
   }

@@ -154,6 +154,9 @@ function General() {
         <Row name="Goal token limit" hint="A goal stops and asks you once it has used this many, counted like the number at the top of a chat. One chat can have a limit too, with /limit.">
           <Choice label="Goal token limit" value={settings.goalMaxTokens} options={[[1_000_000, "1M"], [5_000_000, "5M"], [20_000_000, "20M"], [0, "No limit"]]} onPick={(goalMaxTokens) => setSettings({ goalMaxTokens })} />
         </Row>
+        <Row name="Boss token limit" hint="A boss chat and the chats it starts stop and ask you once they've used this many together.">
+          <Choice label="Boss token limit" value={settings.bossTokens} options={[[5_000_000, "5M"], [20_000_000, "20M"], [50_000_000, "50M"], [0, "No limit"]]} onPick={(bossTokens) => setSettings({ bossTokens })} />
+        </Row>
         <Row name="Always use my Claude account" hint="Ignores any other server or key saved in Claude Code's settings">
           <Switch label="Always use my Claude account" on={settings.ownAccount} onChange={(ownAccount) => (setSettings({ ownAccount }), findAgents())} />
         </Row>

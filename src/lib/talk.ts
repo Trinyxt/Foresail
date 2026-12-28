@@ -1,12 +1,13 @@
 /** Chats that know about each other: subchats, and messages from one chat's agent to another's. */
 import type { Caller, OwnTool } from "./bridge";
 import { isRemote } from "./places";
-import { chosen, pickedOf } from "./auto";
+import { AUTO, canAuto, chosen, pickedOf } from "./auto";
 import { problemWith, readyAt } from "./catalog";
 import { native } from "./native";
 import { deliver, hopsOf, runOf, stop } from "./runner";
-import { go, kidsOf, patchThread, sortThreads, threadById, uid, useStore } from "./store";
+import { bossOf, familyOf, go, kidsOf, patchThread, sortThreads, threadById, uid, useStore } from "./store";
 import type { Agent, Message, Thread } from "./types";
+import { hasCopy, keepVersion } from "./versions";
 
 export const hasChatTools = () => useStore.getState().settings.chatTools;
 
@@ -23,6 +24,31 @@ ${
 - When you change or find something that a chat working on the same project needs to know, tell it with send_message.
 - Say in a few words what you started or sent, then carry on. Replies come to you by themselves. When they've all come in, check that the parts fit together and give the user one answer.`;
 
+/** Agents that can be given the tools for it. */
+export const canBoss = (agent: Agent | undefined) => !!agent && agent.driver !== "text";
+
+export const KEEP = "keep_work";
+/** There's a project here to bring work into. */
+export const canKeep = (t: Pick<Thread, "boss" | "projectId" | "cwd">) => !!t.boss && !!t.projectId && !isRemote(t.cwd);
+
+/** What a boss is told. The rest of what's said about the tools is with each of them. */
+export const bossNote = (keeps: boolean) =>
+  `You work in Foresail, an app where the user has several chats with agents. The user made this chat the boss: you split the work, hand it out to subchats, check what comes back and put it together. The user follows along and only wants to hear from you when it's done, or when there's something only they can decide.
+- Look around just enough to split the job well. If the user has to decide something before you can, ask it now, all in one go.
+- Hand out each part with start_subchat. A few good-sized parts beat many small ones, since every chat has to read into the project first. Start the ones that don't depend on each other together. A part that needs another's result waits for it.
+- A subchat only knows what you tell it: what to build and why, which files, what it mustn't touch, how to check it, and what done looks like. Leave the model out, and one that fits the work is picked.
+- Do small things yourself. Handing them out costs more than doing them.${
+    keeps
+      ? "\n- When several of them change files at the same time, give each a separate_copy. Once you're happy with one, bring its work into the project with keep_work, one at a time. A copy starts from the last commit, so work that builds on something not committed yet belongs in the project itself."
+      : "\n- Don't let two of them change the same files at the same time."
+  }
+- Replies come to you as messages. When there's nothing left for you to do until then, say in a line what's under way and end your turn. Never wait or check in between.
+- Don't take their word for it. Look at the changes, and run the tests or look at the page. If something isn't right, tell the same chat with send_message, since it already knows the work.
+- Answer their questions yourself where you can. Go to the user only for what's really theirs: what they want, what costs money, and what can't be undone.
+- Carry on until all of it is done, fits together and has been checked. Then give the user one short answer: what's done, what isn't, and what to look at.`;
+
+/** A boss is held back by its token limit, so this is only for when something goes round in circles. */
+const MOST_HOPS_BOSS = 200;
 /** How many messages can go back and forth between chats before a person has to say something. */
 const MOST_HOPS = 12;
 /** Subchats of one chat that work at the same time. */
@@ -120,7 +146,8 @@ const me = (by: Caller) => {
 
 function nextHop(by: Caller) {
   const hops = hopsOf(by.run) + 1;
-  if (hops > MOST_HOPS) throw new Error(`Chats have sent each other ${MOST_HOPS} messages without the user saying anything, which is the most allowed. Stop here, and tell the user where things stand.`);
+  const most = bossOf(threadById(by.threadId)) ? MOST_HOPS_BOSS : MOST_HOPS;
+  if (hops > most) throw new Error(`Chats have sent each other ${most} messages without the user saying anything, which is the most allowed. Stop here, and tell the user where things stand.`);
   return hops;
 }
 
@@ -182,7 +209,7 @@ export const TALK: OwnTool[] = [
       title: { type: "string", description: "A few words" },
       task: { type: "string" },
       agent: { type: "string", description: "The same one as here if left out" },
-      model: { type: "string", description: "Its id. The usual one if left out." },
+      model: { type: "string", description: "Its id. One that suits is used if left out." },
       separate_copy: { type: "boolean", description: "Works in its own copy of the project, on its own branch. Use it when both of you change the same files. Only works in a Git project." },
     },
     needs: ["title", "task"],
@@ -200,7 +227,7 @@ export const TALK: OwnTool[] = [
       if (agent.id !== by.agent.id && reach(mine, agent) > reach(mine, by.agent)) throw new Error(`${agent.name} doesn't ask before it does things, and this chat has to. Use another agent, or ask the user to start it.`);
       const hops = nextHop(by);
       const same = agent.id === mine.agentId;
-      const made = await under(mine, { title: title.trim().split("\n")[0].slice(0, 80), titled: true, agentId: agent.id, ...chosen(model ? String(model) : same ? pickedOf(mine) : ""), effort: same && !model ? mine.effort : "", ...(!same && { profileId: undefined }) }, !!separate_copy);
+      const made = await under(mine, { title: title.trim().split("\n")[0].slice(0, 80), titled: true, agentId: agent.id, ...chosen(model ? String(model) : mine.boss && canAuto(agent) ? AUTO : same ? pickedOf(mine) : ""), effort: same && !model && !mine.boss ? mine.effort : "", ...(!same && { profileId: undefined }) }, !!separate_copy);
       deliver(made.id, {
         text: `You're a subchat of ${called(mine)}. Its agent gave you the task below. ${NOTE} What you write last goes back to that chat by itself, so end with what it needs to know, and keep that short.\n\n${task}`,
         display: task,
@@ -224,5 +251,25 @@ export const TALK: OwnTool[] = [
       return `Stopped ${called(it)}.`;
     },
   },
+  {
+    name: KEEP,
+    hint: "Brings what a subchat did in its separate copy into the project. All of it, or nothing if it clashes with something there. Look over its changes first.",
+    takes: { chat: CHAT },
+    needs: ["chat"],
+    async run({ chat }, by) {
+      const [mine, it] = [me(by), find(chat)];
+      if (it.parentId !== mine.id) throw new Error("You can only bring in the work of your own subchats.");
+      if (!hasCopy(it, useStore.getState().projects)) throw new Error("It didn't work in a separate copy, so its changes are in the project already.");
+      const files = await keepVersion(it.id, [], mine.cwd);
+      return `Brought in ${files.length === 1 ? files[0] : `${files.length} files: ${files.slice(0, 40).join(", ")}`}. Nothing has been committed.`;
+    },
+  },
 ];
+
+/** Stops a boss and everyone who works for it. Nobody hears about it, as they'd only start again. */
+export function stopAll(id: string) {
+  const all = familyOf(id);
+  for (const t of all) patchThread(t, () => ({ owes: undefined }));
+  for (const t of all) stop(t);
+}
 

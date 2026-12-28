@@ -16,6 +16,7 @@ import { ModelList } from "./ModelList";
 import { checkHost, nameOf } from "../lib/hosts";
 import { placeOf } from "../lib/places";
 import { ProfilePicker } from "./Profiles";
+import { canBoss } from "../lib/talk";
 import { TeamPicker } from "./TeamPicker";
 import { Popover } from "./ui";
 import { RunsOn } from "./RunsOn";
@@ -135,7 +136,8 @@ export function Home() {
               <ProjectPicker value={draft.projectId} onPick={(projectId) => setDraft({ projectId })} onAdd={addProject} />
               <ModePicker up={false} value={draft.mode} agents={chosen} onPick={(mode) => setDraft({ mode })} />
               <ProfilePicker folder={project?.path} />
-              {speaker && canTeam(speaker) && <TeamPicker up={false} on={draft.team} onChange={(team) => setDraft({ team, profileId: undefined })} />}
+              {speaker && canTeam(speaker) && <TeamPicker up={false} on={draft.team} onChange={(team) => setDraft({ team, profileId: undefined, ...(team && { boss: false }) })} />}
+              {!draft.team && picked.length === 1 && canBoss(speaker) && <Toggle icon="boss" on={!!draft.boss} onChange={(boss) => setDraft({ boss })} hint="Splits a big job between other chats, checks their work, and only asks you what it has to">Boss</Toggle>}
               <Toggle icon="plan" on={draft.plan} onChange={(plan) => setDraft({ plan })} hint="Agree on a plan before anything is changed">Plan first</Toggle>
               {draft.projectId !== "" && <Toggle icon="branch" on={draft.worktree || (!draft.team && picked.length > 1)} onChange={(worktree) => setDraft({ worktree })} hint="Work in a separate copy on a new branch">Separate copy</Toggle>}
             </>
