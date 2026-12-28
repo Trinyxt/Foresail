@@ -1,5 +1,9 @@
 # What's new
 
+## 0.23.1 (2026-12-28)
+
+- Foresail keeps your chats and settings in `%APPDATA%\Foresail` now, instead of a folder with its old name. Everything moves there by itself the first time you open this version, along with your saved keys, SSH passwords and phone link
+
 ## 0.23.0 (2026-12-28)
 
 - Point at what to change. In the preview, press the new pointer button, click a part of your page and say what should be different. You can pick several parts and send them together. The agent gets the exact part, and the file it's in where the page's framework says so

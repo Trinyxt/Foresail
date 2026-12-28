@@ -29,7 +29,7 @@ pub const NAME: &str = match option_env!("SETUP_NAME") {
 /// The app's identifier, which is where it keeps chats and settings.
 const DATA: &str = match option_env!("SETUP_DATA") {
     Some(name) => name,
-    None => "com.swagharness.app",
+    None => "Foresail",
 };
 pub const EXE: &str = "Foresail.exe";
 const REMOVER: &str = "Uninstall Foresail.exe";

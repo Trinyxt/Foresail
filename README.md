@@ -143,7 +143,7 @@ Start a message with `!` to run a terminal command yourself, like `!git status`.
 
 ## Privacy
 
-Your chats and settings stay on your PC, in `%APPDATA%\com.swagharness.app`. API keys are kept in Windows Credential Manager. What you send goes to the agent you picked, under that company's terms.
+Your chats and settings stay on your PC, in `%APPDATA%\Foresail`. API keys are kept in Windows Credential Manager. What you send goes to the agent you picked, under that company's terms.
 
 Foresail itself only goes online for these:
 

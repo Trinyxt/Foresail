@@ -5,6 +5,7 @@ mod extras;
 mod files;
 mod git;
 mod import;
+mod moved;
 mod import_agy;
 mod import_codex;
 mod import_droid;
@@ -43,6 +44,10 @@ fn only_ours(handle: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    if let Err(why) = moved::bring_along(&context.config().identifier) {
+        return moved::explain(&why);
+    }
     tauri::Builder::default()
         // Two at once would save over each other's chats. Has to come before everything else.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show(app)))
@@ -148,7 +153,7 @@ pub fn run() {
             versions::keep_version,
             versions::version_changes,
         ]))
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building the app")
         .run(|app, event| match event {
             // An agent's page isn't one of the app's own windows.

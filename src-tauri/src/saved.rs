@@ -20,7 +20,7 @@ fn plain(id: &str) -> bool {
 }
 
 /// Written beside the real file and swapped in, so a crash can't leave half a file.
-fn write(file: &Path, text: &str) -> Result<(), String> {
+pub fn write(file: &Path, text: &str) -> Result<(), String> {
     let temp = file.with_extension("json.tmp");
     let mut done = fs::write(&temp, text).and_then(|_| fs::rename(&temp, file));
     // Windows won't replace a file while something else has it open, such as a virus scan. That's over in a moment.
