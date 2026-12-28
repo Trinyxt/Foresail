@@ -38,15 +38,18 @@ export function limitEnds(text: string, told: number | undefined, known: Limit[]
   return at > now ? at + MINUTE / 2 : now + 5 * MINUTE;
 }
 
-/** What to send once the limit has reset. `remembers` is whether the agent still knows what it was doing. */
-export function afterLimit({ limited, agentId, team }: Pick<Thread, "agentId" | "team"> & { limited: NonNullable<Thread["limited"]> }, remembers: boolean): Message {
+const RESET = ["You were cut short by a usage limit, which has reset.", "This was cut short by a usage limit."];
+export const RAISED = ["I had you stopped at a limit on how many tokens you may use, and have now raised it.", "This was stopped at a limit on tokens."];
+
+/** What to send once there's room again. `remembers` is whether the agent still knows what it was doing. */
+export function afterLimit({ limited, agentId, team }: Pick<Thread, "agentId" | "team"> & { limited: NonNullable<Thread["limited"]> }, remembers: boolean, [told, telling] = RESET): Message {
   const { message } = limited;
   // Commands start over.
   if (message.text.startsWith("/") || message.display === "/compact") return message;
   const swarm = message.display?.startsWith("/swarm ");
   const shown = { display: swarm ? message.display : "Carry on where you left off", goal: message.goal, resumes: message };
-  if (remembers && !team && agentId === limited.agentId) return { ...shown, text: "You were cut short by a usage limit, which has reset. Carry on where you left off." };
-  return { ...shown, text: `This was cut short by a usage limit. Look at what's done already, and carry on from there:\n\n${message.text}`, files: message.files };
+  if (remembers && !team && agentId === limited.agentId) return { ...shown, text: `${told} Carry on where you left off.` };
+  return { ...shown, text: `${telling} Look at what's done already, and carry on from there:\n\n${message.text}`, files: message.files };
 }
 
 /** Whether it's time. One that's been over for longer than a day waits for you, since you may have moved on. */

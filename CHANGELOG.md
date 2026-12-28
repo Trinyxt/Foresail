@@ -1,5 +1,15 @@
 # What's new
 
+## 0.18.0 (2026-12-28)
+
+- Work on another computer over SSH. Choose "Folder on another computer" in the folder menu, and agents, the terminal, changes, commits and separate copies all happen there. It has to run Linux or macOS with your agents installed
+- Preview what you're building next to the chat. Web pages show up by themselves once they're running, at full, tablet or phone size, and you can watch an app's window too. One click attaches a picture of either to your message
+- Set a tool up once in Settings and Claude, Codex and OpenCode can all use it. Its keys are kept in Windows Credential Manager
+- Tools that haven't been used in 20 messages are pointed out, so you can turn them off and save tokens. Codex's own tools can be turned off too
+- Token limits. Type `/limit 2M`, or click the number at the top of a chat, and it stops and asks you when it gets there. Settings has one for goals
+- Profiles. Save an agent, model, effort and instructions under a name like "Reviewer", and pick it with one click
+- `/btw` and the side chat work with every agent, not only Claude
+
 ## 0.17.0 (2026-12-27)
 
 - Chats that hit a usage limit wait, and carry on by themselves when it resets, as long as Foresail is open. You can also carry on straight away, use another agent, or cancel

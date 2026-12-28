@@ -1,11 +1,12 @@
 import { native } from "./native";
+import { isRemote } from "./places";
 import { stop } from "./runner";
 import { addItem, go, panesOf, patchThread, threadById, uid, useStore } from "./store";
 import type { Head, Project } from "./types";
 import { look } from "./undo";
 
 /** Works in a copy of the project that the app made for it. */
-export const hasCopy = (thread: Head | undefined, projects: Project[]) => !!thread?.branch?.startsWith("foresail/") && projects.some((p) => p.id === thread.projectId && p.path !== thread.cwd);
+export const hasCopy = (thread: Head | undefined, projects: Project[]) => !!thread && !isRemote(thread.cwd) && !!thread.branch?.startsWith("foresail/") && projects.some((p) => p.id === thread.projectId && p.path !== thread.cwd);
 
 /** The chats next to this one whose work can be compared with it, itself included. */
 export const versionsOf = <T extends Head>(id: string, threads: T[], projects: Project[]) => {

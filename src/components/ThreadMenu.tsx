@@ -1,3 +1,4 @@
+import { placeName } from "../lib/places";
 import { Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -184,7 +185,7 @@ function Confirm({ threads }: { threads: Head[] }) {
   const [thread] = threads;
   const busy = threads.filter((t) => t.status === "working" || t.status === "waiting").length;
   const hasOwn = (t: Head) => projects.some((p) => p.id === t.projectId && p.path !== t.cwd);
-  const path = <span className="font-mono text-[13px] break-all">{thread.cwd}</span>;
+  const path = <span className="font-mono text-[13px] break-all">{placeName(thread.cwd)}</span>;
 
   useEffect(() => {
     if (!root.current?.open) root.current?.showModal();

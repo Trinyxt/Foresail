@@ -5,7 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 import { desktop, native } from "./native";
 import { DEFAULT_TEAM } from "./team";
 import type { Drag } from "./folders";
-import type { Attachment, Agent, Catalog, Command, Folder, Head, Item, Limit, SavedReset, Mode, Project, Skill, Team, Thread, Tool } from "./types";
+import type { Attachment, Agent, Catalog, Command, Folder, Head, Item, Limit, SavedReset, Mode, Profile, Project, SharedTool, Skill, Team, Thread, Tool } from "./types";
 
 export type View = { page: "home" } | { page: "thread"; id: string } | { page: "agents" };
 export type Theme = "system" | "light" | "dark";
@@ -35,6 +35,8 @@ export interface Settings {
   nudge: boolean;
   /** How many rounds /goal goes on for. 0 means no limit. */
   goalMaxRounds: number;
+  /** How many tokens a goal may use before it stops to ask. 0 means no limit. */
+  goalMaxTokens: number;
   /** How often an agent is asked to fix a project's checks before it's left to you. */
   checkFixes: number;
   /** Agents keep notes about each project for later chats. */
@@ -45,6 +47,9 @@ export interface Settings {
   ownAccount: boolean;
   /** How Claude should act, in every chat. */
   instructions: string;
+  /** Tools every agent can use. */
+  shared: SharedTool[];
+  profiles: Profile[];
   /** Tools switched on or off by hand. */
   tools: Record<string, boolean>;
   skillsOff: string[];
@@ -61,6 +66,8 @@ export interface Draft {
   plan: boolean;
   worktree: boolean;
   team: boolean;
+  /** The profile that was picked, until something else is. */
+  profileId?: string;
 }
 
 export interface State {
@@ -81,6 +88,17 @@ export interface State {
   draft: Draft;
   /** Command → where it's installed. Missing until checked. */
   found: Record<string, string | null>;
+  /** What other computers have, once asked. */
+  hosts: Record<string, { home: string; found: Record<string, string | null> }>;
+  /** The chat whose preview is showing. */
+  preview: string | null;
+  previewWidth: number;
+  /** What each chat's preview shows. */
+  previews: Record<string, { tab?: "page" | "window"; url?: string }>;
+  /** Pages each chat's terminal said are there, the newest first. */
+  served: Record<string, string[]>;
+  /** Choosing a folder on another computer. */
+  placing: boolean;
   /** What each agent said it offers, kept so the picker is full straight away next time. */
   catalogs: Record<string, Catalog>;
   /** Commands by agent and folder, read again each time the app runs. */
@@ -98,7 +116,9 @@ export interface State {
   tools: Tool[];
   checkingTools: boolean;
   /** What's set up for Claude on this computer. */
-  extras: { tools: string[]; skills: Skill[] };
+  extras: { tools: string[]; codex: { name: string; on: boolean }[]; skills: Skill[] };
+  /** How often each tool was used, and how many messages it has sat idle for. */
+  toolLog: Record<string, { uses: number; idle: number }>;
   panel: boolean;
   /** The thread whose side chat is open. */
   aside: string | null;
@@ -144,15 +164,22 @@ export const useStore = create<State>(() => ({
   drag: null,
   draft: { projectId: null, agentIds: ["claude"], models: {}, efforts: {}, mode: "ask", plan: false, worktree: false, team: false },
   found: {},
+  hosts: {},
+  placing: false,
+  preview: null,
+  previewWidth: 560,
+  previews: {},
+  served: {},
   catalogs: {},
   commands: {},
   limits: {},
   resets: {},
   keys: {},
-  settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, shared: [], profiles: [], checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
-  extras: { tools: [], skills: [] },
+  extras: { tools: [], codex: [], skills: [] },
+  toolLog: {},
   update: {},
   settingsOpen: false,
   panel: false,
@@ -254,15 +281,18 @@ export function openBeside(id: string) {
 }
 
 /* One panel fits on the right, so opening one puts the others away. */
-export const togglePanel = () => set((s) => ({ panel: s.aside || s.subagents ? true : !s.panel, aside: null, subagents: null }));
+export const togglePanel = () => set((s) => ({ panel: s.aside || s.subagents || s.preview ? true : !s.panel, aside: null, subagents: null, preview: null }));
+export const togglePreview = (threadId: string) => set((s) => ({ preview: s.preview === threadId ? null : threadId, aside: null, subagents: null }));
 /** Shows a thread's subagents, or one of them. `null` for the one goes back to nothing showing. */
-export const showSubagents = (threadId: string | null, helper?: string | null) => set({ subagents: threadId && helper !== null ? { threadId, helper } : null, ...(threadId && { aside: null }) });
+export const showSubagents = (threadId: string | null, helper?: string | null) => set({ subagents: threadId && helper !== null ? { threadId, helper } : null, ...(threadId && { aside: null, preview: null }) });
 
 export const toggleTerminal = (id: string) => set((s) => ({ terminals: { ...s.terminals, [id]: !s.terminals[id] } }));
 
 export const setDraft = (d: Partial<Draft>) => set((s) => ({ draft: { ...s.draft, ...d } }));
 
 export const setSettings = (d: Partial<Settings>) => set((s) => ({ settings: { ...s.settings, ...d } }));
+
+export const patchTools = (fn: (log: State["toolLog"]) => State["toolLog"]) => set((s) => ({ toolLog: fn(s.toolLog) }));
 
 export const patchProject = (id: string, patch: Partial<Project>) => set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
 
@@ -370,6 +400,7 @@ export async function restore() {
         draft: { ...now.draft, ...s.draft },
         settings: { ...now.settings, ...(hadFix && { ownAccount: true }), ...s.settings },
         tools: s.tools ?? now.tools,
+        toolLog: s.toolLog ?? now.toolLog,
         folders: s.folders ?? now.folders,
         // Ones that were opened but never written aren't worth bringing back.
         comments: Object.fromEntries(Object.entries(s.comments ?? {}).flatMap(([id, all]) => (saved.some((t) => t.id === id) && all.some((c) => c.words.trim()) ? [[id, all.filter((c) => c.words.trim())]] : []))),
@@ -396,8 +427,8 @@ export async function restore() {
     clearTimeout(timer);
     timer = 0;
     const start = performance.now();
-    const { theme, agents, projects, threads, folders, draft, catalogs, limits, settings, tools, comments } = get();
-    const state = JSON.stringify({ filed: true, theme, agents, projects, threads: headsOf(threads), folders, draft, catalogs, limits, settings, tools, comments });
+    const { theme, agents, projects, threads, folders, draft, catalogs, limits, settings, tools, toolLog, comments } = get();
+    const state = JSON.stringify({ filed: true, theme, agents, projects, threads: headsOf(threads), folders, draft, catalogs, limits, settings, tools, toolLog, comments });
     const changed = threads.filter((t) => written.get(t.id) !== t.items);
     const chats = Object.fromEntries(changed.map((t) => [t.id, JSON.stringify(t.items)]));
     const here = new Set(threads.map((t) => t.id));

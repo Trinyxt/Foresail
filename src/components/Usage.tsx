@@ -1,8 +1,8 @@
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useStore, usePick } from "../lib/store";
 import type { Head, Limit, SavedReset } from "../lib/types";
 import { addTokens, count, refreshUsage, resetsLeft, totalOf } from "../lib/usage";
-import { shrink } from "../lib/workflows";
+import { setBudget, shrink, tokensIn } from "../lib/workflows";
 import { Button, Dot, Popover, when } from "./ui";
 
 /** Far enough away, the day of the week could be any week's. */
@@ -93,17 +93,35 @@ export function UsageMeters() {
   );
 }
 
+/** How many tokens a chat may use before it stops to ask. */
+function Budget({ thread }: { thread: Head }) {
+  const [text, setText] = useState(thread.budget ? count(thread.budget).replace(/\.0(?=[kM])/, "") : "");
+  const most = tokensIn(text);
+  const wrong = !!text.trim() && !most;
+  // What's shown is rounded, so leaving it alone mustn't change what was set.
+  const save = () => !wrong && (most ? count(most) !== (thread.budget && count(thread.budget)) : thread.budget) && setBudget(thread.id, most);
+  return (
+    <label className="mt-3 flex items-center gap-3 border-t border-line pt-3 text-sm">
+      <span className="flex-1">
+        Stop and ask me at
+        <span className={`block text-[13px] leading-snug ${wrong ? "text-cut" : "text-soft"}`}>{wrong ? "Type a number like 500k or 2M." : "For this chat, in total."}</span>
+      </span>
+      <input value={text} placeholder="No limit" spellCheck={false} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} className="h-9 w-28 rounded-lg bg-ground px-3 text-right tabular-nums ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink/50" />
+    </label>
+  );
+}
+
 /** Tokens used in one thread, by agent. */
 export function TokenCounter({ thread }: { thread: Head }) {
   const agents = useStore((s) => s.agents);
   const used = Object.entries(thread.used ?? {});
-  if (!used.length) return null;
+  if (!used.length && !thread.budget) return null;
   const filled = thread.filled?.[thread.agentId];
   const now = agents.find((a) => a.id === thread.agentId);
   const all = used.reduce((sum, [, t]) => addTokens(sum, t), { fresh: 0, reused: 0, written: 0 });
   const rows = [...used.map(([id, t]) => ({ id, agent: agents.find((a) => a.id === id), t })), ...(used.length > 1 ? [{ id: "all", agent: undefined, t: all }] : [])];
   return (
-    <Popover label="Tokens used in this chat" up={false} align="right" width={360} trigger={<span className="tabular-nums">{count(totalOf(all))} tokens</span>}>
+    <Popover label="Tokens used in this chat" up={false} align="right" width={360} trigger={<span className="tabular-nums">{count(totalOf(all))}{thread.budget ? ` of ${count(thread.budget)}` : ""} tokens</span>}>
       {(close) => (
         <div className="p-2.5">
           <table className="w-full text-sm tabular-nums">
@@ -120,6 +138,7 @@ export function TokenCounter({ thread }: { thread: Head }) {
             </tbody>
           </table>
           <p className="mt-2 text-[13px] leading-snug text-soft">The agent reads the conversation again for every step. Those reused tokens cost much less than new ones.</p>
+          <Budget thread={thread} />
           {filled && now && (
             <div className="mt-3 border-t border-line pt-3">
               <p className="flex justify-between gap-3 text-sm"><span>{now.name} now reads</span><span className="tabular-nums">{count(filled.size)}{filled.room ? ` of ${count(filled.room)}` : ""} tokens</span></p>

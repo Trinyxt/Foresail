@@ -16,6 +16,8 @@ struct Running {
     child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,
     pid: u32,
+    /// The other computer it runs on, if it does.
+    host: Option<String>,
 }
 
 #[derive(Default, Clone)]
@@ -24,8 +26,11 @@ pub struct Agents(Arc<Mutex<HashMap<String, Running>>>);
 impl Agents {
     /// Stops every agent, so closing the window leaves nothing running behind it.
     pub fn stop_all(&self) {
-        let running: Vec<Running> = self.0.lock().unwrap().drain().map(|(_, r)| r).collect();
-        for r in running {
+        let running: Vec<(String, Running)> = self.0.lock().unwrap().drain().collect();
+        for (run, r) in running {
+            if let Some(host) = &r.host {
+                crate::ssh::stop(host, &run);
+            }
             kill_tree(r.pid, &r.child);
         }
     }
@@ -127,27 +132,37 @@ pub fn agent_start(
     keep_open: bool,
     server: Option<String>,
     env: Option<HashMap<String, String>>,
+    secrets: Option<Vec<crate::tools::Secret>>,
 ) -> Result<(), String> {
-    let program = resolve(&command).ok_or_else(|| format!("{command} isn't installed on this computer, or isn't on your PATH."))?;
-    if !Path::new(&cwd).is_dir() {
-        return Err(format!("The folder {cwd} no longer exists."));
+    let place = crate::ssh::place(&cwd);
+    let mut input = input;
+    let mut cmd;
+    if let Some(at) = &place {
+        // Keys saved on this PC don't leave it.
+        if server.is_some() || secrets.is_some_and(|s| !s.is_empty()) {
+            return Err(format!("This agent uses a key that's saved on this PC, so it can't work on {}. Pick another one.", at.host));
+        }
+        let (there, first) = crate::ssh::start(at, &run, &command, &args, &env.unwrap_or_default())?;
+        cmd = there;
+        input = Some(first + input.as_deref().unwrap_or_default());
+    } else {
+        let program = resolve(&command).ok_or_else(|| format!("{command} isn't installed on this computer, or isn't on your PATH."))?;
+        if !Path::new(&cwd).is_dir() {
+            return Err(format!("The folder {cwd} no longer exists."));
+        }
+        cmd = quiet(program);
+        cmd.args(&args).current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        for name in inherited_session_vars() {
+            cmd.env_remove(name);
+        }
+        cmd.envs(env.unwrap_or_default());
+        cmd.envs(crate::tools::variables(&app, secrets.unwrap_or_default())?);
+        if let Some(id) = server {
+            cmd.env_remove("ANTHROPIC_API_KEY").env_remove("ANTHROPIC_AUTH_TOKEN");
+            cmd.envs(crate::providers::variables(&app, &id)?);
+        }
     }
-
-    let mut cmd = quiet(program);
-    cmd.args(&args)
-        .current_dir(&cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    for name in inherited_session_vars() {
-        cmd.env_remove(name);
-    }
-    cmd.envs(env.unwrap_or_default());
-    if let Some(id) = server {
-        cmd.env_remove("ANTHROPIC_API_KEY").env_remove("ANTHROPIC_AUTH_TOKEN");
-        cmd.envs(crate::providers::variables(&app, &id)?);
-    }
+    let host = place.map(|p| p.host);
 
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't start {command}: {e}"))?;
     let pid = child.id();
@@ -162,7 +177,7 @@ pub fn agent_start(
     let err = pump(app.clone(), run.clone(), "err", stderr);
 
     // Before the input goes in, which can take as long as the agent likes. It can be stopped from here on.
-    registry.0.lock().unwrap().insert(run.clone(), Running { child: child.clone(), stdin: None, pid });
+    registry.0.lock().unwrap().insert(run.clone(), Running { child: child.clone(), stdin: None, pid, host: host.clone() });
 
     if let (Some(pipe), Some(text)) = (stdin.as_mut(), input) {
         // A tool that ignores its input may already have closed the pipe; that isn't a failure.
@@ -180,7 +195,11 @@ pub fn agent_start(
         let _ = out.join();
         let _ = err.join();
         let code = child.lock().unwrap().wait().ok().and_then(|s| s.code());
-        registry.0.lock().unwrap().remove(&run);
+        let stopped = registry.0.lock().unwrap().remove(&run).is_none();
+        // The connection dropped, but it may well be going on over there with nobody watching.
+        if let (Some(host), Some(255), false) = (&host, code, stopped) {
+            crate::ssh::stop(host, &run);
+        }
         let _ = app.emit("agent-exit", Exit { run, code });
     });
     Ok(())
@@ -210,6 +229,9 @@ pub fn agent_stop(agents: State<'_, Agents>, run: String) {
     let running = agents.0.lock().unwrap().remove(&run);
     if let Some(r) = running {
         drop(r.stdin);
+        if let Some(host) = &r.host {
+            crate::ssh::stop(host, &run);
+        }
         kill_tree(r.pid, &r.child);
     }
 }

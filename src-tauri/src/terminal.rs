@@ -84,14 +84,20 @@ pub fn terminal_open(
     rows: u16,
     output: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
-    if !Path::new(&cwd).is_dir() {
+    let place = crate::ssh::place(&cwd);
+    if place.is_none() && !Path::new(&cwd).is_dir() {
         return Err(format!("The folder {cwd} no longer exists."));
     }
     let pair = native_pty_system().openpty(size(cols, rows)).map_err(|e| e.to_string())?;
-    let mut cmd = CommandBuilder::new(shell_program());
-    #[cfg(windows)]
-    cmd.arg("-NoLogo");
-    cmd.cwd(&cwd);
+    let mut cmd;
+    if let Some(at) = &place {
+        cmd = CommandBuilder::from_argv(crate::ssh::terminal(at)?.into_iter().map(Into::into).collect());
+    } else {
+        cmd = CommandBuilder::new(shell_program());
+        #[cfg(windows)]
+        cmd.arg("-NoLogo");
+        cmd.cwd(&cwd);
+    }
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     for name in inherited_session_vars() {

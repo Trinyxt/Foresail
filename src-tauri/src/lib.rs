@@ -7,11 +7,14 @@ mod import;
 mod import_agy;
 mod import_codex;
 mod notify;
+mod preview;
 mod project;
 mod providers;
 mod remote;
 mod saved;
+mod ssh;
 mod terminal;
+mod tools;
 mod tray;
 mod undo;
 mod updates;
@@ -31,6 +34,7 @@ pub fn run() {
         .manage(updates::Updates::default())
         .manage(notify::Alerts::default())
         .manage(undo::Snapshots::default())
+        .manage(preview::Ways::default())
         .manage(tray::Stays::default())
         .setup(|app| {
             if let Err(e) = notify::register(app.handle()) {
@@ -70,17 +74,30 @@ pub fn run() {
             providers::provider_remove,
             remote::remote_load,
             remote::remote_save,
+            ssh::ssh_check,
+            ssh::ssh_console,
+            ssh::ssh_folders,
+            ssh::ssh_hosts,
+            ssh::ssh_upload,
             terminal::shell_command,
             terminal::terminal_open,
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_end,
+            preview::preview_picture,
+            preview::preview_ready,
+            preview::preview_suggest,
+            preview::preview_way,
+            preview::preview_windows,
             project::copy_files,
             project::copy_suggest,
             project::list_files,
             project::list_folder,
             project::list_own,
             project::setup_suggest,
+            tools::tool_adopt,
+            tools::tool_secrets_remove,
+            tools::tool_secrets_save,
             tray::quit,
             tray::tray_set,
             undo::files_changed,
@@ -110,6 +127,7 @@ pub fn run() {
                 notify::clear(app);
                 app.state::<agents::Agents>().stop_all();
                 app.state::<terminal::Terminals>().end_all();
+                app.state::<preview::Ways>().close_all();
                 app.state::<updates::Updates>().install();
             }
             _ => {}

@@ -31,6 +31,9 @@ fn top(cwd: &Path) -> Option<PathBuf> {
 /// The files in a folder, without what git leaves out. Paths are from that folder, with forward slashes.
 #[tauri::command(async)]
 pub fn list_files(cwd: String) -> Vec<String> {
+    if let Some(at) = crate::ssh::place(&cwd) {
+        return crate::ssh::files(&at);
+    }
     let root = Path::new(&cwd);
     if let Some(out) = git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"]) {
         return names(&out).filter(|p| !p.ends_with('/')).take(MOST).collect();

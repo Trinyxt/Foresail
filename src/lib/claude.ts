@@ -2,13 +2,12 @@ import { native } from "./native";
 import { usualModel } from "./providers";
 import { probe } from "./runner";
 import { useStore } from "./store";
+import { profileOf } from "./profiles";
+import { toolOn, toolsFor } from "./tools";
 import type { Agent, Thread, Tool } from "./types";
 
 type Json = any;
 const { getState: get, setState: set } = useStore;
-
-/** Without a choice, only the tools connected to the Claude account are on. The rest wait until they're wanted. */
-export const toolOn = (name: string, choices: Record<string, boolean>) => choices[name] ?? name.startsWith("claude.ai ");
 
 /** Every tool we know of: the ones set up on this computer, then what Claude has reported. */
 export function allTools(tools: Tool[], own: string[]): Tool[] {
@@ -37,7 +36,7 @@ export function claudeArgs(agent: Agent, off: { tools?: string[]; skills?: boole
 export function chatArgs(agent: Agent, thread: Thread) {
   const { settings, tools, extras, projects, found } = get();
   const off = allTools(tools, extras.tools).map((t) => t.name).filter((n) => !toolOn(n, settings.tools));
-  const rules = [settings.instructions, projects.find((p) => p.id === thread.projectId)?.instructions].map((r) => r?.trim()).filter(Boolean).join("\n\n");
+  const rules = [settings.instructions, projects.find((p) => p.id === thread.projectId)?.instructions, profileOf(thread, agent)?.instructions].map((r) => r?.trim()).filter(Boolean).join("\n\n");
   // Installed through npm, Claude is a batch file, and those can't be given more than one line.
   const oneLine = /\.(cmd|bat)$/i.test(found[agent.command] ?? "");
   return [
@@ -60,7 +59,9 @@ export async function checkTools(connect: boolean) {
   if (!agent || get().checkingTools) return;
   set({ checkingTools: connect });
   const own = get().extras.tools;
-  const start = { command: agent.command, args: [...claudeArgs(agent, { tools: connect ? [] : own }), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"], cwd: await native.dataDir(), input: ask("start", "initialize") + ask("tools", "mcp_status"), keepOpen: true };
+  const cwd = await native.dataDir();
+  const { args, secrets } = toolsFor(agent, cwd);
+  const start = { command: agent.command, secrets, args: [...claudeArgs(agent, { tools: connect ? [] : own }), ...args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"], cwd, input: ask("start", "initialize") + ask("tools", "mcp_status"), keepOpen: true };
   const settled = (t: Tool) => t.status !== "pending";
   await probe(
     start,

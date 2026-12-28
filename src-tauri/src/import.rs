@@ -176,7 +176,7 @@ fn transcripts(projects: &Path) -> HashMap<String, PathBuf> {
 
 #[tauri::command]
 pub fn folder_exists(path: String) -> bool {
-    Path::new(&path).is_dir()
+    crate::ssh::place(&path).map_or_else(|| Path::new(&path).is_dir(), |at| crate::ssh::exists(&at))
 }
 
 #[tauri::command(async)]

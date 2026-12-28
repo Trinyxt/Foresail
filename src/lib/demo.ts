@@ -200,7 +200,24 @@ export const demo: Native = {
   removeUploads: async () => {},
   pruneUploads: async () => {},
   setZoom: async () => {},
-  claudeExtras: async () => ({ tools: ["playwright", "photoshop"], skills: [{ folder: "frontend-design", name: "frontend-design", hint: "Guidance for distinctive visual design." }] }),
+  previewReady: async () => false,
+  previewWay: async (_, port) => port,
+  previewSuggest: async () => "npm run dev",
+  previewWindows: async () => [{ id: "1", title: "Weather Station", own: true }, { id: "2", title: "Notes", own: false }],
+  previewPicture: async () => {
+    const data = new Uint8Array(8 + 480 * 300 * 4).fill(210);
+    new Uint32Array(data.buffer, 0, 2).set([480, 300]);
+    return data.buffer;
+  },
+  sshHosts: async () => ["studio", "me@192.168.1.20"],
+  sshCheck: async (_, commands) => ({ home: "/home/me", found: Object.fromEntries(commands.map((c) => [c, ["claude", "codex"].includes(c) ? `/usr/bin/${c}` : null])) }),
+  sshFolders: async (_, path) => (path === "/home/me" ? ["bakery-site", "notes", "weather-station"] : []),
+  sshConsole: async () => {},
+  sshUpload: async (_, path) => path,
+  saveToolSecrets: async () => {},
+  removeToolSecrets: async () => {},
+  adoptTool: async () => ({ command: "npx", args: ["-y", "sample-tool"], secrets: ["API_KEY"] }),
+  claudeExtras: async () => ({ codex: [{ name: "docs-search", on: true }, { name: "browser", on: true }], tools: ["playwright", "photoshop"], skills: [{ folder: "frontend-design", name: "frontend-design", hint: "Guidance for distinctive visual design." }] }),
   providerModels: async () => null,
   providerSave: async () => ({ status: 401, body: "" }),
   providerRemove: async () => {},

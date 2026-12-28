@@ -42,7 +42,7 @@ ${request}
 The plan:
 ${plan}`;
 
-export const checkPrompt = (request: string, plan: string, files: string[], before: string, lines = "", checks = "") => `You are the checker in a team of three. Another model just did the work below. Find out whether it's really right: read the changed files, and run the project's tests or try the result where you can. Report real problems only, not matters of taste. Don't change any project files.
+export const checkPrompt = (request: string, plan: string, files: string[], before: string, lines = "", checks = "", away = false) => `You are the checker in a team of three. Another model just did the work below. Find out whether it's really right: read the changed files, and run the project's tests or try the result where you can. Report real problems only, not matters of taste. Don't change any project files.
 
 The request:
 ${request}
@@ -50,7 +50,7 @@ ${request}
 The plan:
 ${plan}
 
-${files.length ? `Files that changed:\n${files.map((f) => `- ${f}`).join("\n")}${lines && `\n\nWhat changed in them:\n\n${lines}`}` : "No changed files were found."}
+${files.length ? `Files that changed:\n${files.map((f) => `- ${f}`).join("\n")}${lines && `\n\nWhat changed in them:\n\n${lines}`}` : away ? "Find out what changed yourself, such as with git." : "No changed files were found."}
 ${checks && `\n${checks}\n`}${before ? `\nAn earlier check found these problems, which should be fixed now:\n${before}\n` : ""}
 Reply with what you checked and what you found, briefly. If you couldn't check something, say so. End with one of these on a line of its own:
 [verdict: pass]

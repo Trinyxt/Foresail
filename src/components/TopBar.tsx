@@ -1,13 +1,13 @@
-import { Archive, CaretDown, ChatCircleDots, GitDiff, Minus, SidebarSimple, Square, TreeStructure, TerminalWindow, Trash, X } from "@phosphor-icons/react";
+import { Archive, Browser, CaretDown, ChatCircleDots, GitDiff, Minus, SidebarSimple, Square, TreeStructure, TerminalWindow, Trash, X } from "@phosphor-icons/react";
 import { helpersIn } from "../lib/helpers";
 import { desktop, win } from "../lib/native";
-import { flush, panesOf, patchThread, showSubagents, togglePanel, toggleTerminal, useStore, usePick, useHeads } from "../lib/store";
+import { flush, panesOf, patchThread, showSubagents, togglePanel, togglePreview, toggleTerminal, useStore, usePick, useHeads } from "../lib/store";
 import { RenameInput } from "./ThreadMenu";
 import { TokenCounter } from "./Usage";
 import { IconButton } from "./ui";
 
 export function TopBar() {
-  const { view, projects, sidebar, panel, aside, subagents, agents, terminals, shells, renaming, menu } = usePick("view", "projects", "sidebar", "panel", "aside", "subagents", "agents", "terminals", "shells", "renaming", "menu");
+  const { preview, view, projects, sidebar, panel, aside, subagents, agents, terminals, shells, renaming, menu } = usePick("preview", "view", "projects", "sidebar", "panel", "aside", "subagents", "agents", "terminals", "shells", "renaming", "menu");
   const threads = useHeads();
   const thread = view.page === "thread" ? threads.find((t) => t.id === view.id) : undefined;
   const project = projects.find((p) => p.id === thread?.projectId);
@@ -67,8 +67,11 @@ export function TopBar() {
             <TerminalWindow size={18} />
             {shells[thread.id] && !terminals[thread.id] && <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-add ring-2 ring-ground" />}
           </IconButton>
-          {agents.find((a) => a.id === thread.agentId)?.driver === "claude" && (
-            <IconButton label="Side chat" aria-pressed={aside === thread.id} onClick={() => useStore.setState({ aside: aside === thread.id ? null : thread.id, subagents: null })}>
+          <IconButton label="Preview" aria-pressed={preview === thread.id} onClick={() => togglePreview(thread.id)}>
+            <Browser size={18} />
+          </IconButton>
+          {agents.some((a) => a.id === thread.agentId) && (
+            <IconButton label="Side chat" aria-pressed={aside === thread.id} onClick={() => useStore.setState({ aside: aside === thread.id ? null : thread.id, subagents: null, preview: null })}>
               <ChatCircleDots size={18} />
             </IconButton>
           )}

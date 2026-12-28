@@ -1,3 +1,4 @@
+import { insideOf, isRemote } from "./places";
 import { agyArgs, agyCoderArgs, isAgy } from "./agy";
 import { chatArgs } from "./claude";
 import { native, type StartOptions } from "./native";
@@ -6,6 +7,7 @@ import { allowedEffort } from "./catalog";
 import { addItem, closeOpenItems, patchItem, patchThread, threadById, uid, useStore } from "./store";
 import { addStep, findHelper, lastAsk, patchDeep, patchHelper, took, wrote, type Helper } from "./helpers";
 import { BLOCKED } from "./team";
+import { toolsFor } from "./tools";
 import type { Agent, Attachment, Filled, Item, Question, TeamRole, Thread, Tokens } from "./types";
 
 /** What one agent needs to take a turn, and how to read what it prints. */
@@ -33,6 +35,12 @@ export interface TurnContext {
   helperModel?: string;
   /** Tokens this turn took. */
   spent(tokens: Tokens): void;
+  /** Everything this turn has taken so far, while it's still going. */
+  using(tokens: Tokens): void;
+  /** There's a limit on what it may take, so that has to be known along the way. */
+  counted: boolean;
+  /** It used something from this tool. */
+  used(tool: string): void;
   /** Something happened that it didn't print. */
   heard(): void;
   /** When the usage limit it ran into resets. Nothing when it can carry on after all. */
@@ -70,7 +78,7 @@ function live(threadId: string, kind: "text" | "thinking", agentId: string) {
 
 const short = (path: string, cwd: string) => {
   const p = path.replaceAll("\\", "/");
-  const root = cwd.replaceAll("\\", "/").replace(/\/$/, "") + "/";
+  const root = insideOf(cwd).replaceAll("\\", "/").replace(/\/$/, "") + "/";
   return p.toLowerCase().startsWith(root.toLowerCase()) ? p.slice(root.length) : p;
 };
 
@@ -112,26 +120,30 @@ export function describeTool(name: string, input: Json, cwd: string): { label: s
 const resultText = (content: Json): string =>
   typeof content === "string" ? content : Array.isArray(content) ? content.map((c) => c.text ?? "").join("\n") : "";
 
-/** A short transcript, for an agent joining a thread it hasn't seen. */
-function catchUp(thread: Thread, prompt: string, most = 24_000) {
-  const before = thread.items.slice(0, lastAsk(thread.items));
+/** What's been said, in at most this many characters. `did` also names what was done in between. */
+function saidIn(before: Item[], most: number, did = false) {
   const at = before.findLastIndex((i) => i.kind === "text" && i.summary);
   const summed = before[at];
   // What was summed up is left out, or shrinking a chat would be for nothing.
   const summary = summed?.kind === "text" ? `Summary of everything before this:\n\n${summed.text.slice(0, 16_000)}`.slice(0, Math.max(0, most)) : "";
   const past = before
     .slice(at + 1)
-    .flatMap((i) => (i.kind === "user" ? [`User: ${i.text}`] : i.kind === "text" ? [`Assistant: ${i.text}`] : []))
+    .flatMap((i) => (i.kind === "user" ? [`User: ${i.text}`] : i.kind === "text" ? [`Assistant: ${i.text}`] : did && i.kind === "tool" ? [`(${i.label}: ${i.detail.slice(0, 200)}${i.state === "failed" ? ", which failed" : i.state === "running" ? ", still going" : ""})`] : []))
     .join("\n\n");
   const room = most - summary.length;
-  const known = [summary, room > 0 && past.slice(-room)].filter(Boolean).join("\n\n");
+  return [summary, room > 0 && past.slice(-room)].filter(Boolean).join("\n\n");
+}
+
+/** A short transcript, for an agent joining a thread it hasn't seen. */
+function catchUp(thread: Thread, prompt: string, most = 24_000) {
+  const known = saidIn(thread.items.slice(0, lastAsk(thread.items)), most);
   return known ? `Here is the conversation so far:\n\n${known}\n\nContinue from there. The new message is:\n\n${prompt}` : prompt;
 }
 
 const withFiles = (prompt: string, paths: string[]) => (paths.length ? `${prompt}\n\nAttached files:\n${paths.map((p) => `- ${p}`).join("\n")}`.trim() : prompt);
 
 /** Pictures are sent themselves; for the rest, and for pictures that came from disk, the agent gets the path. */
-const pathsToMention = (files: Attachment[]) => files.flatMap((f) => (f.image ? (f.source ? [f.source] : []) : [f.path]));
+const pathsToMention = (files: Attachment[]) => files.flatMap((f) => (f.there ? [f.there] : f.image ? (f.source ? [f.source] : []) : [f.path]));
 
 /** Attaching a file is permission to read it, so Claude doesn't ask again. */
 function readRules(thread: Thread) {
@@ -164,7 +176,7 @@ const WAKE = 60_000;
 /** How long it gets to start on something it was told at the very end. */
 const READS = 8000;
 
-function claude({ run, thread, agent, prompt, files, images, role, helperModel, spent, limited, done }: TurnContext): Turn {
+function claude({ run, thread, agent, prompt, files, images, role, helperModel, spent, using, used, limited, done }: TurnContext): Turn {
   /** Replies the CLI writes itself: a command's result, or what went wrong. Which one shows at the end. */
   let said = "";
   const { id, cwd } = thread;
@@ -175,7 +187,8 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   const session = fresh ? undefined : thread.sessions[agent.id];
   const mode = (role ? role === "plan" : thread.plan) ? "plan" : { ask: "manual", edits: "acceptEdits", auto: "auto", full: "bypassPermissions" }[thread.mode];
 
-  const args = [...chatArgs(agent, thread), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--permission-mode", mode];
+  const tools = toolsFor(agent, cwd);
+  const args = [...chatArgs(agent, thread), ...tools.args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--permission-mode", mode];
   if (thread.model) args.push("--model", thread.model);
   const effort = effortFor(thread, agent);
   if (effort) args.push("--effort", effort);
@@ -236,10 +249,15 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
     background = ids;
     if (replied && !ids.size) endSoon(WAKE);
   };
-  const itemFor = (block: Json): Item =>
-    block.name === "Agent" || block.name === "Task"
+  const itemFor = (block: Json): Item => {
+    const tool = /^mcp__(.+?)__/.exec(block.name)?.[1];
+    if (tool) used(tool);
+    return block.name === "Agent" || block.name === "Task"
       ? { id: block.id, kind: "helper", task: block.input?.description ?? "", type: block.input?.subagent_type, prompt: block.input?.prompt, steps: [], state: "running", startedAt: Date.now() }
       : { id: block.id, kind: "tool", ...describeTool(block.name, block.input, cwd), state: "running" };
+  };
+  /** What each of its replies took. One comes in several pieces, which all say the same. */
+  const replies = new Map<string, Tokens>();
   const settle = (m: Json, most: number) => {
     for (const block of m.message.content) {
       if (block.type !== "tool_result") continue;
@@ -290,7 +308,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
 
   return {
     // Without this they only send which tools they use, not what they write. Older versions ignore it.
-    start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, ...server, env: { ...server.env, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" } },
+    start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, secrets: tools.secrets, ...server, env: { ...server.env, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" } },
     say(id, words, files, images) {
       unread.add(id);
       return native.write(run, JSON.stringify({ type: "user", uuid: id, priority: "next", message: withPictures(withFiles(words, pathsToMention(files)), files, images) }));
@@ -299,6 +317,11 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
     line(raw) {
       const m = parse(raw);
       if (!m) return;
+      if (m.type === "assistant" && m.message?.usage && m.message.id) {
+        const u = m.message.usage;
+        replies.set(m.message.id, { fresh: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), reused: u.cache_read_input_tokens ?? 0, written: u.output_tokens ?? 0 });
+        using([...replies.values()].reduce((a, b) => ({ fresh: a.fresh + b.fresh, reused: a.reused + b.reused, written: a.written + b.written })));
+      }
       // It repeats what it was sent once it gets to it.
       if (m.type === "user" && m.isReplay) {
         if (unread.delete(m.uuid) && replied) endSoon(WAKE);
@@ -356,6 +379,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
         patchThread(id, waitingOrWorking);
       } else if (m.type === "result") {
         const u = m.usage;
+        replies.clear();
         const each = helped && Object.values<Json>(m.model_usage_since_last_result ?? {});
         // Only this adds up what subagents used too.
         if (each && each.length) for (const e of each) spent({ fresh: (e.inputTokens ?? 0) + (e.cacheCreationInputTokens ?? 0), reused: e.cacheReadInputTokens ?? 0, written: e.outputTokens ?? 0 });
@@ -467,7 +491,7 @@ function followHelpers(threadId: string, agentId: string, cwd: string, heard: ()
   };
 }
 
-function codex({ thread, agent, prompt, files, role, helperModel, spent, heard, done }: TurnContext): Turn {
+function codex({ thread, agent, prompt, files, role, helperModel, spent, using, counted, used, heard, done }: TurnContext): Turn {
   const { id, cwd } = thread;
   // The checker starts with a clear head, outside the conversation.
   const fresh = role === "check";
@@ -484,13 +508,30 @@ function codex({ thread, agent, prompt, files, role, helperModel, spent, heard, 
   const effort = effortFor(thread, agent);
   if (effort) args.push("-c", `model_reasoning_effort=${effort}`);
   if (helperModel) args.push("-c", `agents.default_subagent_model=${helperModel}`);
-  for (const f of files) if (f.image) args.push(`--image=${f.path}`);
+  const tools = toolsFor(agent, cwd);
+  args.push(...tools.args);
+  for (const f of files) if (f.image) args.push(`--image=${f.there ?? f.path}`);
   args.push("-");
   const full = withFiles(prompt, pathsToMention(files));
   const helpers = followHelpers(id, agent.id, cwd, heard);
+  /** What it took since the last time that was counted, going by the running total of its session. */
+  const since = (total: Tokens) => {
+    const seen = session ? threadById(id)?.counted?.[session] : undefined;
+    const more = (k: keyof Tokens) => Math.max(0, total[k] - (seen?.[k] ?? 0));
+    return { fresh: more("fresh"), reused: more("reused"), written: more("written") };
+  };
+  // Codex only says what it took when it's done. Until then it's in the file it keeps.
+  const meter = counted && !isRemote(cwd)
+    ? window.setInterval(async () => {
+        if (threadById(id)?.status !== "working") return clearInterval(meter);
+        const total = session && (await native.codexFilled(session).catch(() => null))?.total;
+        if (total && threadById(id)?.status === "working" && !over) using(since({ fresh: total[0] - total[1], reused: total[1], written: total[2] }));
+      }, 4000)
+    : 0;
+  let over = false;
 
   return {
-    start: { args, input: session || fresh ? full : catchUp(thread, full), keepOpen: false, ...serverFor(agent) },
+    start: { args, input: session || fresh ? full : catchUp(thread, full), keepOpen: false, secrets: tools.secrets, ...serverFor(agent) },
     line(raw) {
       const m = parse(raw);
       if (!m) return;
@@ -500,14 +541,16 @@ function codex({ thread, agent, prompt, files, role, helperModel, spent, heard, 
         const base = from && thread.counted?.[from];
         if (!fresh) patchThread(id, (t) => ({ sessions: { ...t.sessions, [agent.id]: m.thread_id }, ...(base && { counted: { ...t.counted, [m.thread_id]: base } }) }));
       }
+      if (/^turn\.(completed|failed)$/.test(m.type)) {
+        over = true;
+        clearInterval(meter);
+      }
       if (m.type === "turn.completed") {
         const u = m.usage;
         if (u && session) {
           const reused = u.cached_input_tokens ?? 0;
           const total = { fresh: (u.input_tokens ?? 0) - reused, reused, written: u.output_tokens ?? 0 };
-          const seen = threadById(id)?.counted?.[session];
-          const since = (k: keyof Tokens) => Math.max(0, total[k] - (seen?.[k] ?? 0));
-          spent({ fresh: since("fresh"), reused: since("reused"), written: since("written") });
+          spent(since(total));
           const key = session;
           if (!fresh) {
             patchThread(id, (t) => ({ counted: { ...t.counted, [key]: total } }));
@@ -534,6 +577,7 @@ function codex({ thread, agent, prompt, files, role, helperModel, spent, heard, 
       if (it.type === "reasoning" && finished) addItem(id, { id: key, kind: "thinking", text: it.text });
       if (it.type === "command_execution") upsert({ id: key, kind: "tool", label: "Run", detail: unwrap(it.command ?? ""), output: it.aggregated_output, state });
       if (it.type === "file_change") upsert({ id: key, kind: "tool", label: "Edit", detail: (it.changes ?? []).map((c: Json) => short(c.path, cwd)).join(", "), state });
+      if (it.type === "mcp_tool_call") used(String(it.server));
       if (it.type === "mcp_tool_call") upsert({ id: key, kind: "tool", label: `${it.server} ${it.tool}`, detail: "", state });
       if (it.type === "collab_tool_call" && it.tool === "spawn_agent") {
         for (const helper of it.receiver_thread_ids ?? []) helpers.add(helper, it.prompt ?? "");
@@ -551,13 +595,41 @@ function codex({ thread, agent, prompt, files, role, helperModel, spent, heard, 
 function plain({ thread, agent, prompt, files, role }: TurnContext): Turn {
   const text = live(thread.id, "text", agent.id);
   const viaArgs = agent.args.some((a) => a.includes("{prompt}"));
-  const words = withFiles(prompt, files.map((f) => f.source ?? f.path));
+  const words = withFiles(prompt, files.map((f) => f.there ?? f.source ?? f.path));
   // Windows takes about 32,000 characters on a command line.
   const full = role === "check" ? words : catchUp(thread, words, viaArgs ? Math.min(24_000, 29_000 - words.length) : undefined);
+  const { env, secrets } = toolsFor(agent, thread.cwd);
   return {
-    start: { args: [...(isAgy(agent) ? [...agyArgs(agent, thread.model, effortFor(thread, agent)), ...(role === "code" ? agyCoderArgs(agent) : [])] : []), ...agent.args.map((a) => a.replaceAll("{prompt}", full).replaceAll("{model}", thread.model))], input: viaArgs ? null : full, keepOpen: false },
+    start: { env, secrets, args: [...(isAgy(agent) ? [...agyArgs(agent, thread.model, effortFor(thread, agent)), ...(role === "code" ? agyCoderArgs(agent) : [])] : []), ...agent.args.map((a) => a.replaceAll("{prompt}", full).replaceAll("{model}", thread.model))], input: viaArgs ? null : full, keepOpen: false },
     // eslint-disable-next-line no-control-regex
     line: (raw) => text.append(raw.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "") + "\n"),
+  };
+}
+
+/** How to ask an agent something on the side, for those that can't do it themselves: a run of its own that's told the
+ * conversation and changes nothing. `read` goes through everything it printed. */
+export function sideRun(thread: Thread, agent: Agent, question: string): Pick<StartOptions, "args" | "input" | "server" | "env"> & { read: (out: string) => { text: string; ok: boolean } } {
+  const viaArgs = agent.driver === "text" && agent.args.some((a) => a.includes("{prompt}"));
+  const known = saidIn(thread.items, Math.max(0, viaArgs ? Math.min(24_000, 28_000 - question.length) : 24_000), true);
+  const words = `${known ? `Here is a conversation between me and an agent that's working for me${thread.status === "working" ? ", and still at it" : ""}:\n\n${known}\n\n---\n\n` : ""}I have a question on the side. Answer it briefly, as that agent would. Only read what you need to: don't change any files, and don't carry on with the work.\n\n${question}`;
+  if (agent.driver === "text")
+    return {
+      args: [...(isAgy(agent) ? agyArgs(agent, thread.model, effortFor(thread, agent)) : []), ...agent.args.map((a) => a.replaceAll("{prompt}", words).replaceAll("{model}", thread.model))],
+      input: viaArgs ? null : words,
+      // eslint-disable-next-line no-control-regex
+      read: (out) => ({ text: out.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "").trim(), ok: !!out.trim() }),
+    };
+  const model = thread.model || (agent.server && usualModel(agent));
+  const effort = effortFor(thread, agent);
+  return {
+    args: [...agent.args, "exec", "--ephemeral", "--json", "--skip-git-repo-check", "-c", "sandbox_mode=read-only", ...serverArgs(agent), ...(model ? ["-m", model] : []), ...(effort ? ["-c", `model_reasoning_effort=${effort}`] : []), "-"],
+    input: words,
+    ...serverFor(agent),
+    read(out) {
+      const all = out.split("\n").flatMap((l) => parse(l) ?? []);
+      const text = all.findLast((m) => m.type === "item.completed" && m.item?.type === "agent_message")?.item.text;
+      return text ? { text, ok: true } : { text: all.findLast((m) => m.type === "turn.failed")?.error?.message ?? "", ok: false };
+    },
   };
 }
 

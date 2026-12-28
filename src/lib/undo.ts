@@ -1,4 +1,5 @@
 import { native, type Undo } from "./native";
+import { isRemote } from "./places";
 import { addItem, patchItem, threadById, uid } from "./store";
 import type { Item, Save, Thread } from "./types";
 
@@ -16,6 +17,7 @@ const setSaves = (threadId: string, itemId: string, change: (saves: Save[]) => S
 
 /** Remembers how the files are before an agent starts on a message. The returned function does the same once it's done. */
 export function watchFiles(threadId: string, itemId: string, cwd: string) {
+  if (isRemote(cwd)) return { ready: Promise.resolve(), done: async () => {} };
   let before: string | undefined;
   const ready = inLine(cwd, async () => {
     const { root, id } = await native.snapshot(cwd);
@@ -34,7 +36,7 @@ export function watchFiles(threadId: string, itemId: string, cwd: string) {
 }
 
 /** How the files are right now, or nothing if that can't be told. */
-export const look = (cwd: string) => inLine(cwd, () => native.snapshot(cwd)).catch(() => undefined);
+export const look = async (cwd: string) => isRemote(cwd) ? undefined : inLine(cwd, () => native.snapshot(cwd)).catch(() => undefined);
 
 /** Which files changed between two looks. */
 export async function changedBetween(before: Save | undefined, after: { id: string } | undefined): Promise<{ files: string[]; save: Save } | undefined> {

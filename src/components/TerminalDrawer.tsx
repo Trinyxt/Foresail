@@ -1,6 +1,7 @@
 import { Trash, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { placeName } from "../lib/places";
 import { toggleTerminal, useStore } from "../lib/store";
 import { endTerminal, fitTerminal, showTerminal } from "../lib/terminals";
 import type { Head } from "../lib/types";
@@ -71,7 +72,7 @@ export function TerminalDrawer({ thread }: { thread: Head }) {
         <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-raised ring-1 ring-line ring-inset">
           <div className="flex h-11 shrink-0 items-center gap-1 pr-2 pl-5">
             <h2 className="text-sm font-semibold">Terminal</h2>
-            <span className="ml-2 min-w-0 flex-1 truncate text-[13px] text-soft" title={thread.cwd}>{thread.cwd}</span>
+            <span className="ml-2 min-w-0 flex-1 truncate text-[13px] text-soft" title={placeName(thread.cwd)}>{placeName(thread.cwd)}</span>
             <IconButton label="End terminal" onClick={() => (endTerminal(thread.id), toggleTerminal(thread.id))}><Trash size={16} /></IconButton>
             <IconButton label="Hide terminal (Ctrl+J)" onClick={() => toggleTerminal(thread.id)}><X size={16} /></IconButton>
           </div>

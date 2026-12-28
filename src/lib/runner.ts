@@ -1,9 +1,9 @@
-import { ADAPTERS, type Turn } from "./adapters";
+import { ADAPTERS, sideRun, type Turn } from "./adapters";
 import { chatArgs, claudeArgs } from "./claude";
 import { brief, checksNote, checksOf, checksResult, failedNote, fixChecks, lastCheck, mistyped, type Check } from "./checks";
 import { forgetImages } from "./files";
 import { lastAsk } from "./helpers";
-import { afterLimit, isDue, limitEnds } from "./limits";
+import { afterLimit, isDue, limitEnds, RAISED } from "./limits";
 import { nudge, stuckOn } from "./stuck";
 import { keepNotes, notesFor } from "./notes";
 import { native, type Handlers, type StartOptions } from "./native";
@@ -13,7 +13,11 @@ import { addItem, closeOpenItems, filesOf, go, patchItem, folderFor, panesOf, pa
 import { endTerminal } from "./terminals";
 import { canTeam, changedFiles, checkPrompt, CODE_PROMPT, fixPrompt, handOver, planPrompt, readMark, roleAgent, teamNotes, textOf } from "./team";
 import { serverFor } from "./providers";
-import { addTokens, refreshUsage } from "./usage";
+import { addTokens, refreshUsage, totalOf } from "./usage";
+import { briefing } from "./profiles";
+import { countTools } from "./tools";
+import { checkFor, shellFor } from "./hosts";
+import { isRemote, placeOf } from "./places";
 import { changedBetween, look, savesFrom, undoNote, watchFiles } from "./undo";
 import type { Save, Attachment, Item, Message, TeamRole, Thread, Tokens } from "./types";
 
@@ -41,6 +45,8 @@ interface Run {
   /** The agent at work, and when the limit it ran into resets. */
   actorId?: string;
   limitEnds?: number;
+  /** It used as many tokens as it may. */
+  capped?: Pick<NonNullable<Thread["capped"]>, "goal" | "most" | "used">;
 }
 const runs = new Map<string, Run>();
 
@@ -157,21 +163,27 @@ export function probe<T>(start: Omit<StartOptions, "run">, read: (message: unkno
   });
 }
 
-/** Runs a command to the end and returns what it printed, or nothing if it failed. */
-export function capture(command: string, args: string[], cwd: string, limit = 45_000): Promise<string> {
+/** Runs a command to the end. Returns what it printed, and what went wrong if something did. */
+function runThrough(start: Omit<StartOptions, "run" | "keepOpen">, limit: number): Promise<{ said: string; error?: string }> {
   const run = uid();
   return new Promise((resolve) => {
     let said = "";
     const finish = (error?: string) => {
       if (!runs.delete(run)) return;
       clearTimeout(timer);
-      resolve(error ? "" : said);
+      resolve({ said, error });
     };
     const timer = window.setTimeout(() => (native.stop(run), finish("It took too long.")), limit);
     runs.set(run, { threadId: "", turn: { start: { args: [], input: null, keepOpen: false }, line: (text) => void (said += text + "\n") }, errors: [], finish });
-    native.start({ run, command, args, cwd, input: null, keepOpen: false }).catch((e) => finish(String(e)));
+    native.start({ run, keepOpen: false, ...start }).catch((e) => finish(String(e)));
   });
 }
+
+/** The same, for when only what it printed matters. Nothing if it failed. */
+export const capture = async (command: string, args: string[], cwd: string, limit = 45_000) => {
+  const { said, error } = await runThrough({ command, args, cwd, input: null }, limit);
+  return error ? "" : said;
+};
 
 /** Gives a new Claude thread a short name of its own, unless it's been renamed by then. */
 async function nameThread(threadId: string, about: string) {
@@ -228,7 +240,7 @@ export async function runShell(threadId: string, command: string) {
   };
   runs.set(id, { threadId: "", turn: { start: { args: [], input: null, keepOpen: false }, line: add }, errors: [], onError: add, finish });
   try {
-    const [program, args] = await native.shellCommand(command);
+    const [program, args] = await shellFor(threadById(threadId)!.cwd, command);
     await native.start({ run: id, command: program, args, cwd: threadById(threadId)!.cwd, input: null, keepOpen: false });
   } catch (e) {
     finish(String(e));
@@ -282,9 +294,45 @@ function shrunk(threadId: string, asked: string, agentId: string) {
 
 const readImages = async (files: Attachment[]): Promise<Record<string, string>> => Object.fromEntries(await Promise.all(files.filter((f) => f.image).map(async (f) => [f.path, await native.readUpload(f.path)])));
 
+/** Copies what's attached to the other computer, when the chat works on one. */
+async function bringAlong(threadId: string, itemId: string, files: Attachment[]) {
+  const place = placeOf(threadById(threadId)!.cwd);
+  if (!place || files.every((f) => f.there)) return files;
+  const all = await Promise.all(files.map(async (f) => (f.there ? f : { ...f, there: await native.sshUpload(place.host, f.path).catch((e) => Promise.reject(`Couldn't send ${f.name}. ${e}`)) })));
+  patchItem(threadId, (i) => i.id === itemId && i.kind === "user", (i) => ({ ...i, files: all }) as Item);
+  return all;
+}
+
+const usedIn = (thread: Thread) => Object.values(thread.used ?? {}).reduce((sum, t) => sum + totalOf(t), 0);
+
+/** Whether a chat has used as many tokens as it or its goal may. `more` is what hasn't been added to it yet. */
+function capOf(thread: Thread, goal: Message["goal"], more = 0) {
+  const used = usedIn(thread) + more;
+  if (thread.budget && used >= thread.budget) return { most: thread.budget, used };
+  if (goal?.cap && (goal.spent ?? 0) >= goal.cap) return { goal: true, most: goal.cap, used: goal.spent! };
+}
+
+/** Lets a chat that stopped at its token limit go on, with this many more. Without a number, there's no limit any more. */
+export function allowMore(threadId: string, more?: number) {
+  const thread = threadById(threadId);
+  if (!thread?.capped || runOf(threadId)) return;
+  const { goal, used, begun, agentId } = thread.capped;
+  const most = more ? used + more : 0;
+  const message = goal ? { ...thread.capped.message, goal: { ...thread.capped.message.goal!, cap: most } } : thread.capped.message;
+  if (!goal) patchThread(threadId, () => ({ budget: most || undefined }));
+  const driver = useStore.getState().agents.find((a) => a.id === thread.agentId)?.driver;
+  takeTurn(threadId, begun ? afterLimit({ ...thread, limited: { until: 0, agentId, message } }, driver !== "text" && !!thread.sessions[thread.agentId], RAISED) : message);
+}
+
+/** Leaves it where it stopped. */
+export const stayCapped = (threadId: string) => patchThread(threadId, () => ({ capped: undefined }));
+
 /** `past` holds the snapshots of the messages this one replaces. */
-async function takeTurn(threadId: string, { text, display = text, goal, files = [], resumes }: Message, past: Save[] = []) {
+async function takeTurn(threadId: string, { text, display = text, goal: asGoal, files = [], resumes }: Message, past: Save[] = []) {
   const { agents, settings } = useStore.getState();
+  const goal = asGoal && { ...asGoal, cap: asGoal.cap ?? settings.goalMaxTokens };
+  const full = capOf(threadById(threadId)!, goal);
+  if (full) return patchThread(threadId, (t) => ({ capped: { ...full, begun: false, agentId: t.agentId, message: { text, display, goal, files, resumes } } }));
   const agent = agents.find((a) => a.id === threadById(threadId)?.agentId);
   // A swarm splits the work its own way.
   const swarm = display.startsWith("/swarm ");
@@ -294,17 +342,21 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
   const notes = text.startsWith("/") ? "" : teamNotes(threadById(threadId)!.items, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id) + shellNotes(threadById(threadId)!);
   const known = shrinking || text.startsWith("/") ? { before: "", after: "" } : notesFor(threadById(threadId)!, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id);
   // A team's replies end in marks of their own.
-  let prompt = known.before + notes + text + (inTeam ? "" : known.after);
+  let prompt = (inTeam || text.startsWith("/") ? "" : briefing(threadById(threadId)!, agent)) + known.before + notes + text + (inTeam ? "" : known.after);
   if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [display, ...files.map((f) => f.name)].join("\n"));
   const { sessions, at } = threadById(threadId)!;
   const asked = uid();
   addItem(threadId, { id: asked, kind: "user", text: display, ...(display !== text && { sent: text }), ...(goal && { goal }), ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
   const startedAt = Date.now();
-  patchThread(threadId, () => ({ status: "working", startedAt, updatedAt: startedAt, settled: false, limited: undefined }));
+  patchThread(threadId, () => ({ status: "working", startedAt, updatedAt: startedAt, settled: false, limited: undefined, capped: undefined }));
 
   // A team starts a new process for each step, so this changes along the way.
   let run = uid();
   let tokens: Tokens | undefined;
+  /** What the agent took so far, before it says so itself at the end. */
+  let running: { id: string; tokens: Tokens } | undefined;
+  const actors = new Set<string>();
+  const usedTools = new Set<string>();
   let watch: ReturnType<typeof watchFiles> | undefined;
   /** The project's checks fail on what this turn changed. */
   let failing = false;
@@ -312,6 +364,8 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
     if (!runs.delete(run)) return;
     entry.skip?.();
     giveBack();
+    // One that's cut off never gets to say.
+    if (running) spend(running.id, running.tokens);
     if (error) {
       native.stop(run);
       addItem(threadId, { id: uid(), kind: "error", text: error });
@@ -323,25 +377,43 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
     // One that only prints text may have said why there.
     const printed = agents.find((a) => a.id === whose)?.driver === "text" ? threadById(threadId)?.items.findLast((i) => i.kind === "text" || i.kind === "user") : undefined;
     const why = [error, last?.kind === "error" && last.text, printed?.kind === "text" && printed.text].filter(Boolean).join("\n");
+    const goalNow = entry.goal && { ...entry.goal, spent: (entry.goal.spent ?? 0) + (tokens ? totalOf(tokens) : 0) };
     const until = failed && !stopped && whose ? limitEnds(why, entry.limitEnds, limits[whose]) : undefined;
     const looking = view.page === "thread" && panesOf(view.id, threads).some((t) => t.id === threadId) && document.hasFocus();
     patchThread(threadId, (t) => ({
       status: failed && !until ? "failed" : "idle",
-      limited: until ? { until, agentId: whose!, message: resumes ?? { text, display, goal: entry.goal, files } } : undefined,
+      limited: until ? { until, agentId: whose!, message: resumes ?? { text, display, goal: goalNow, files } } : undefined,
+      capped: entry.capped && { ...entry.capped, begun: true, agentId: whose ?? t.agentId, message: { ...(resumes ?? { text, display, files }), goal: goalNow } },
       unread: !looking,
       updatedAt: Date.now(),
-      items: [...closeOpenItems(t.items, !failed && !stopped), { id: uid(), kind: "end", seconds: Math.round((Date.now() - startedAt) / 1000), stopped, tokens }],
+      items: [...closeOpenItems(t.items, !failed && !stopped), { id: uid(), kind: "end", seconds: Math.round((Date.now() - startedAt) / 1000), stopped, tokens, ...(entry.capped && { capped: true }) }],
     }));
     if (!failed) keepNotes(threadId, ofTurn());
+    if (!failed && !stopped) countTools(agents.filter((a) => actors.has(a.id)), usedTools);
     if (shrinking && !failed && !stopped && agent) shrunk(threadId, asked, agent.id);
     watch?.done(stopped);
     refreshUsage();
-    if (entry.goal && !failed && !stopped) carryOn(threadId, asked, entry.goal, failing);
+    if (goalNow && !failed && !stopped) carryOn(threadId, asked, goalNow, failing);
     const next = threadById(threadId)?.queue[0];
     if (next && !failed && !stopped) {
       patchThread(threadId, (t) => ({ queue: t.queue.slice(1) }));
       takeTurn(threadId, next);
     }
+  };
+
+  const spend = (id: string, t: Tokens) => {
+    running = undefined;
+    tokens = addTokens(tokens, t);
+    patchThread(threadId, (now) => ({ used: { ...now.used, [id]: addTokens(now.used?.[id], t) } }));
+  };
+  /** Stops it once it has used all it may. */
+  const mind = () => {
+    const more = running ? totalOf(running.tokens) : 0;
+    const over = capOf(threadById(threadId)!, entry.goal && { ...entry.goal, spent: (entry.goal.spent ?? 0) + (tokens ? totalOf(tokens) : 0) + more }, more);
+    if (!over) return;
+    entry.capped = over;
+    native.stop(run);
+    finish(undefined, true);
   };
 
   /** What it was told but never got to goes back in line, instead of getting lost. */
@@ -404,7 +476,7 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
       entry.turn = { start: { args: [], input: null, keepOpen: false }, line: add };
       entry.onError = add;
       entry.exit = (error) => over(!error ? "done" : mistyped(command, said()) ? "stopped" : "failed");
-      native.checkCommand(command)
+      checkFor(cwd, command)
         .then(([program, args, env]) => (runs.has(mine) ? native.start({ run: mine, command: program, args, env, cwd, input: null, keepOpen: false }) : undefined))
         .catch((e) => (add(String(e)), over("stopped")));
     });
@@ -431,6 +503,7 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
   watch = watchFiles(threadId, asked, threadById(threadId)!.cwd);
   const start = async (prompt: string, done: Run["finish"], role?: TeamRole, attach = true) => {
     const now = run;
+    if (attach) files = await bringAlong(threadId, asked, files);
     const images = await readImages(files);
     await watch?.ready;
     if (!runs.has(now)) return;
@@ -440,11 +513,9 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
     const actor = role ? roleAgent(settings.team, role, agents)! : agent;
     entry.actorId = actor.id;
     entry.limitEnds = undefined;
-    const spent = (t: Tokens) => {
-      tokens = addTokens(tokens, t);
-      patchThread(threadId, (now) => ({ used: { ...now.used, [actor.id]: addTokens(now.used?.[actor.id], t) } }));
-    };
-    const turn = (entry.turn = { agent: true, ...ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !attach ? [] : !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, helperModel: swarm ? settings.swarmModels[actor.id] : undefined, spent, heard: () => void (entry.heard = Date.now()), limited: (at) => void (runs.has(now) && (entry.limitEnds = at)), done: (error) => void (runs.has(now) && done(error)) }) });
+    actors.add(actor.id);
+    const spent = (t: Tokens) => spend(actor.id, t);
+    const turn = (entry.turn = { agent: true, ...ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !attach ? [] : !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, helperModel: swarm ? settings.swarmModels[actor.id] : undefined, spent, using: (t) => void (runs.has(now) && ((running = { id: actor.id, tokens: t }), queueMicrotask(() => runs.has(now) && mind()))), counted: !!(thread.budget || entry.goal?.cap), used: (tool) => void usedTools.add(tool), heard: () => void (entry.heard = Date.now()), limited: (at) => void (runs.has(now) && (entry.limitEnds = at)), done: (error) => void (runs.has(now) && done(error)) }) });
     await native.start({ run, command: actor.command, cwd: thread.cwd, ...turn.start });
   };
   const planner = roleAgent(settings.team, "plan", agents);
@@ -586,7 +657,7 @@ async function takeTurn(threadId: string, { text, display = text, goal, files = 
     const sofar = await changedSoFar(start);
     const lines = sofar?.files.length ? await native.linesChanged(sofar.save, 30_000).catch(() => null) : null;
     if (!runs.has(run)) return;
-    const check = await play("check", checkPrompt(request, plan.text, [...new Set([...changed, ...(sofar?.files ?? [])])], report, lines ?? "", checked && checked.state !== "stopped" ? checksResult(checked) : ""));
+    const check = await play("check", checkPrompt(request, plan.text, [...new Set([...changed, ...(sofar?.files ?? [])])], report, lines ?? "", checked && checked.state !== "stopped" ? checksResult(checked) : "", isRemote(cwd)));
     const verdict = check.mark === "pass" || check.mark === "problems" ? check.mark : "unclear";
     patchItem(threadId, (i) => i.id === check.stepId, (i) => ({ ...i, verdict }) as Item);
     // It needs commands to run the tests, and those can change files too. So what it did is looked up.
@@ -635,15 +706,16 @@ export async function sendNow(threadId: string, message: Message) {
   if (!canSendNow(threadId, message)) return;
   const { files = [] } = message;
   const { turn } = runs.get(runOf(threadId)!)!;
+  const sent = turn.say ? await bringAlong(threadId, "", files).catch(() => files) : files;
   const images = turn.say ? await readImages(files).catch(() => ({})) : {};
   // It may have finished, or been sent already, while the pictures loaded.
   if (runs.get(runOf(threadId) ?? "")?.turn !== turn || !threadById(threadId)?.queue.includes(message)) return;
   patchThread(threadId, (t) => ({ queue: t.queue.filter((q) => q !== message) }));
   if (turn.say) {
     const item = uid();
-    addItem(threadId, { id: item, kind: "user", text: message.text, steer: true, ...(files.length && { files }) });
+    addItem(threadId, { id: item, kind: "user", text: message.text, steer: true, ...(files.length && { files: sent }) });
     // If this fails the process is ending, and the message goes back in line.
-    return turn.say(item, message.text, files, images).catch(() => {});
+    return turn.say(item, message.text, sent, images).catch(() => {});
   }
   stop(threadId);
   patchThread(threadId, (t) => ({ queue: [{ ...message, display: message.text, text: `${message.text}\n\n(I stopped you to say this. Take it into account and carry on with what's left.)` }, ...t.queue] }));
@@ -691,24 +763,32 @@ export function editMessage(threadId: string, itemId: string, text: string) {
   // Sessions that can't go back are dropped, and the agent is told the conversation so far instead.
   const back = item.before?.at ?? {};
   const sessions = Object.fromEntries(Object.entries(item.before?.sessions ?? {}).filter(([agent]) => back[agent]));
-  patchThread(threadId, () => ({ items: [...thread.items.slice(0, at), ...thread.items.slice(at).filter((i) => i.kind === "aside")], queue: [], sessions, at: back, rewind: back, filled: undefined, longIsFine: undefined, limited: undefined }));
+  patchThread(threadId, () => ({ items: [...thread.items.slice(0, at), ...thread.items.slice(at).filter((i) => i.kind === "aside")], queue: [], sessions, at: back, rewind: back, filled: undefined, longIsFine: undefined, limited: undefined, capped: undefined }));
   // A command that was really a longer message still is one.
   const again = item.sent === undefined ? null : text === item.text ? { text: item.sent, display: text, goal: item.goal } : expand(text, useStore.getState().settings.goalMaxRounds);
   send(threadId, again?.text ?? text, item.files, past, again ?? {});
 }
 
-/** Asks Claude something on the side: it knows the conversation, but this never becomes part of it. */
+/** Asks the agent something on the side: it knows the conversation, but this never becomes part of it. */
 export async function askAside(threadId: string, question: string) {
   const thread = threadById(threadId);
   const agent = useStore.getState().agents.find((a) => a.id === thread?.agentId);
   if (!thread || !agent) return;
-  useStore.setState({ aside: threadId, subagents: null });
+  useStore.setState({ aside: threadId, subagents: null, preview: null });
   if (!question) return;
   const id = uid();
   // Each side question is answered from the thread alone, so what was said here before goes along.
   const before = thread.items.flatMap((i) => (i.kind === "aside" && i.state === "done" ? [`Me: ${i.question}\n\nYou: ${i.answer}`] : [])).join("\n\n").slice(-12_000);
   const words = before ? `Earlier in this side conversation:\n\n${before}\n\nMy next question: ${question}` : question;
   addItem(threadId, { id, kind: "aside", question, state: "running" });
+  const show = (answer?: { text: string; ok: boolean }) =>
+    patchItem(threadId, (i) => i.id === id && i.kind === "aside", (i) => ({ ...i, answer: answer?.text || agent.name + " didn't answer this. Try asking again.", state: answer?.ok ? "done" : "failed" }) as typeof i);
+  if (agent.driver !== "claude") {
+    const { read, ...start } = sideRun(thread, agent, words);
+    const { said, error } = await runThrough({ command: agent.command, cwd: thread.cwd, ...start }, 180_000);
+    const answer = read(said);
+    return show(answer.ok && (!error || agent.driver === "codex") ? answer : { text: answer.ok ? error! : answer.text || error || "", ok: false });
+  }
   const session = thread.sessions[agent.id];
   const from = thread.rewind?.[agent.id];
   const { settings, agents } = useStore.getState();
@@ -728,7 +808,7 @@ export async function askAside(threadId: string, question: string) {
     },
     120_000,
   );
-  patchItem(threadId, (i) => i.id === id && i.kind === "aside", (i) => ({ ...i, answer: answer?.text || agent.name + " didn't answer this. Try asking again.", state: answer?.ok ? "done" : "failed" }) as typeof i);
+  show(answer);
 }
 
 export function stop(threadId: string) {
@@ -788,6 +868,7 @@ export async function startThreads(prompt: string, files: Attachment[] = [], ins
       ...(separate && (project!.setup?.trim() || project!.copies?.length) && { unready: true }),
       id, group, title, titled: false, folder, projectId: project?.id ?? "", cwd: place.path, branch: "branch" in place ? place.branch : undefined,
       agentId, model: draft.models[agentId] ?? "", effort: draft.efforts[agentId] ?? "", mode: draft.mode, plan: draft.plan, team: !!lead,
+      ...(!instead && !lead && settings.profiles.some((p) => p.id === draft.profileId && p.agentId === agentId) && { profileId: draft.profileId }),
       sessions: {}, items: [], status: "idle", unread: false, settled: false, queue: [], updatedAt: Date.now(),
     });
   }

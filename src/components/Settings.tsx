@@ -3,18 +3,20 @@ import { X } from "@phosphor-icons/react";
 import { version } from "../../package.json";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RELEASES } from "../lib/changelog";
-import { allTools, checkTools, loadExtras, toolOn } from "../lib/claude";
+import { loadExtras } from "../lib/claude";
 import { NOTES_ROOM } from "../lib/notes";
 import { LOOKS, lookOf } from "../lib/looks";
 import { findAgents } from "../lib/models";
 import { native, openLink } from "../lib/native";
 import { go, patchProject, setInstructions, setSettings, useStore, type Theme, usePick } from "../lib/store";
-import type { Project, Tool } from "../lib/types";
+import type { Project } from "../lib/types";
 import { checkForUpdates, relaunch } from "../lib/updates";
 import { ImportPage } from "./ImportPage";
+import { ProfilesPage } from "./Profiles";
 import { RemotePage } from "./RemotePage";
 import { Select } from "./Select";
 import { TeamRoles } from "./TeamPicker";
+import { ToolsPage } from "./ToolsPage";
 import { Button, IconButton, Switch } from "./ui";
 
 const close = () => useStore.setState({ settingsOpen: false });
@@ -41,7 +43,7 @@ export function Settings() {
   return open ? <Panel /> : null;
 }
 
-const PAGES = ["General", "Instructions", "Team", "Checks", "Notes", "Copies", "Tools", "Skills", "Remote", "Import", "Shortcuts", "What's new"] as const;
+const PAGES = ["General", "Instructions", "Profiles", "Team", "Checks", "Notes", "Copies", "Tools", "Skills", "Remote", "Import", "Shortcuts", "What's new"] as const;
 /** Opens settings on one page. */
 export const openSettings = (page: (typeof PAGES)[number]) => ((lastPage = page), useStore.setState({ settingsOpen: true, palette: false }));
 
@@ -68,7 +70,7 @@ function Panel() {
       className="m-auto outline-none h-[min(640px,calc(100vh-64px))] w-[min(780px,calc(100vw-48px))] overflow-hidden rounded-2xl bg-raised text-ink shadow-lift ring-1 ring-line backdrop:bg-ground/60"
     >
       <div className="flex h-full">
-        <nav aria-label="Settings" className="w-44 shrink-0 border-r border-line p-3">
+        <nav aria-label="Settings" className="w-44 shrink-0 overflow-y-auto border-r border-line p-3">
           <h2 id="settings-title" className="px-3 pt-2 pb-4 text-xl font-semibold tracking-tight">Settings</h2>
           {PAGES.map((p) => (
             <button key={p} type="button" aria-current={p === page ? "page" : undefined} onClick={() => setPage(p)} className="block h-9 w-full rounded-lg px-3 text-left text-sm font-medium text-soft transition-colors hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">{p}</button>
@@ -82,11 +84,12 @@ function Panel() {
           <div key={page} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6">
             {page === "General" && <General />}
             {page === "Instructions" && <Instructions />}
+            {page === "Profiles" && <ProfilesPage />}
             {page === "Team" && <TeamPage />}
             {page === "Checks" && <ChecksPage />}
             {page === "Notes" && <NotesPage />}
             {page === "Copies" && <CopiesPage />}
-            {page === "Tools" && <Tools />}
+            {page === "Tools" && <ToolsPage />}
             {page === "Skills" && <Skills />}
             {page === "Remote" && <RemotePage />}
             {page === "Import" && <ImportPage />}
@@ -139,6 +142,9 @@ function General() {
         </Row>
         <Row name="Longest goal" hint="How many rounds /goal carries on for by itself. Each round uses more of your limit.">
           <Choice label="Longest goal" value={settings.goalMaxRounds} options={[[5, "5"], [20, "20"], [50, "50"], [0, "No limit"]]} onPick={(goalMaxRounds) => setSettings({ goalMaxRounds })} />
+        </Row>
+        <Row name="Goal token limit" hint="A goal stops and asks you once it has used this many, counted like the number at the top of a chat. One chat can have a limit too, with /limit.">
+          <Choice label="Goal token limit" value={settings.goalMaxTokens} options={[[1_000_000, "1M"], [5_000_000, "5M"], [20_000_000, "20M"], [0, "No limit"]]} onPick={(goalMaxTokens) => setSettings({ goalMaxTokens })} />
         </Row>
         <Row name="Always use my Claude account" hint="Ignores any other server or key saved in Claude Code's settings">
           <Switch label="Always use my Claude account" on={settings.ownAccount} onChange={(ownAccount) => (setSettings({ ownAccount }), findAgents())} />
@@ -444,40 +450,6 @@ function SwarmModels() {
   );
 }
 
-const STATUS: Record<string, string> = { connected: "Connected", failed: "Didn't connect", "needs-auth": "Needs you to sign in", pending: "Connecting", disabled: "Turned off in Claude Code" };
-
-function Tools() {
-  const { settings, tools, extras, checkingTools } = usePick("settings", "tools", "extras", "checkingTools");
-  const all = allTools(tools, extras.tools);
-  // Tools from the Claude account are only known once it has connected.
-  useEffect(() => {
-    if (!useStore.getState().tools.some((t) => t.status === "connected")) checkTools(true);
-  }, []);
-  const groups: [string, Tool[]][] = [
-    ["On this computer", all.filter((t) => extras.tools.includes(t.name))],
-    ["From your Claude account", all.filter((t) => t.name.startsWith("claude.ai "))],
-    ["From plugins", all.filter((t) => !extras.tools.includes(t.name) && !t.name.startsWith("claude.ai "))],
-  ];
-  return (
-    <>
-      <div className="mb-4 flex items-start gap-4">
-        <p className="flex-1 text-sm text-soft">Turn on what Claude can use. Fewer is better: with a lot on, it starts slower and can pick the wrong one.</p>
-        <Button disabled={checkingTools} onClick={() => checkTools(true)}>{checkingTools ? "Checking" : "Check connections"}</Button>
-      </div>
-      {!all.length && <p className="text-sm">No tools found. Add one to Claude Code with <code className="font-mono text-[13px]">claude mcp add</code> and it shows up here.</p>}
-      {groups.filter(([, list]) => list.length).map(([title, list]) => (
-        <Group key={title} title={title}>
-          {list.map((t) => (
-            <Row key={t.name} name={t.name.replace(/^claude\.ai /, "").replace(/^plugin:([^:]+):(.+)$/, "$2, from $1")} hint={t.status && STATUS[t.status]}>
-              <Switch label={t.name} on={toolOn(t.name, settings.tools)} onChange={(on) => setSettings({ tools: { ...settings.tools, [t.name]: on } })} />
-            </Row>
-          ))}
-        </Group>
-      ))}
-    </>
-  );
-}
-
 function Skills() {
   const { settings, extras } = usePick("settings", "extras");
   const [find, setFind] = useState("");
@@ -517,7 +489,7 @@ function Shortcuts() {
   );
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+export function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-t border-line py-4 first:border-0 first:pt-0">
       <h4 className="mb-1 text-sm font-semibold">{title}</h4>
@@ -526,7 +498,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({ name, hint, clamp, children }: { name: string; hint?: string; clamp?: boolean; children: ReactNode }) {
+export function Row({ name, hint, clamp, children }: { name: string; hint?: string; clamp?: boolean; children: ReactNode }) {
   return (
     <div className="flex min-h-13 shrink-0 items-center gap-4 py-1.5">
       <div className="min-w-0 flex-1 text-sm">

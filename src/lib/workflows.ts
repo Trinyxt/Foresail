@@ -2,6 +2,7 @@ import { expand } from "./prompts";
 import { runOf, send, stopGoal } from "./runner";
 import { addItem, closeOpenItems, go, patchThread, threadById, uid, useStore } from "./store";
 import type { Thread } from "./types";
+import { count } from "./usage";
 
 const loops = new Map<string, number>();
 
@@ -54,6 +55,26 @@ export function runLoop(threadId: string, rest: string) {
   note(threadId, `This will be sent every ${first}: ${prompt}\n\nType \`/loop stop\` to end it. It also ends when Foresail closes.`);
 }
 
+/** The number in something like "200k" or "1.5M". Nothing when it isn't one. */
+export function tokensIn(text: string) {
+  const [, n, unit] = /^([\d.]+)\s*([km]?)$/i.exec(text.trim().replace(/,(?=\d{3})/g, "")) ?? [];
+  const most = Math.round(Number(n) * ({ k: 1_000, m: 1_000_000 }[unit?.toLowerCase()] ?? 1));
+  return most > 0 && most <= 1e12 ? most : undefined;
+}
+
+export const setBudget = (threadId: string, budget: number | undefined) => patchThread(threadId, (t) => ({ budget, ...(!t.capped?.goal && { capped: undefined }) }));
+
+/** Sets how many tokens a chat may use, such as "/limit 2M". */
+export function runLimit(threadId: string, rest: string) {
+  const { budget } = threadById(threadId) ?? {};
+  if (!rest.trim()) return note(threadId, budget ? `This chat stops and asks you at ${count(budget)} tokens. Change that with \`/limit 2M\`, or type \`/limit off\`.` : "This chat has no token limit. Set one with something like `/limit 2M`, and it stops and asks you when it gets there.");
+  if (/^(off|none|no)$/i.test(rest.trim())) return setBudget(threadId, undefined), note(threadId, "This chat has no token limit any more.");
+  const most = tokensIn(rest);
+  if (!most) return note(threadId, "Say how many tokens, like `/limit 500k` or `/limit 2M`. `/limit off` takes it away.");
+  setBudget(threadId, most);
+  note(threadId, `This chat stops and asks you at ${count(most)} tokens, counted like the number at the top.`);
+}
+
 export function runGoal(threadId: string, rest: string) {
   if (!/^(stop|off)?$/i.test(rest.trim())) return sendCommand(threadId, `/goal ${rest}`);
   note(threadId, stopGoal(threadId) ? "The goal is off. The agent stops after this reply." : "No goal is running in this chat. Start one with `/goal` and what you want done.");
@@ -74,7 +95,7 @@ export function forkThread(threadId: string, title: string) {
   const id = uid();
   const copy: Thread = {
     ...thread, id, title: title.trim() || `${thread.title} (fork)`.slice(0, 80), titled: true, group: undefined, importedFrom: undefined, pinned: false, settled: false,
-    sessions, at, rewind: at, used: undefined, counted: undefined, filled: undefined, longIsFine: undefined, queue: [], limited: undefined, status: "idle", unread: false, startedAt: undefined, updatedAt: Date.now(),
+    sessions, at, rewind: at, used: undefined, counted: undefined, filled: undefined, longIsFine: undefined, queue: [], limited: undefined, capped: undefined, status: "idle", unread: false, startedAt: undefined, updatedAt: Date.now(),
     items: closeOpenItems(thread.items).filter((i) => i.kind !== "aside"),
   };
   useStore.setState((s) => ({ threads: [copy, ...s.threads] }));

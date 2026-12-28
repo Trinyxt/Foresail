@@ -44,12 +44,15 @@ In a version like 0.14.2:
 - **Keep the winner.** Compare what each one changed and bring the version you like into your project.
 - **Teams.** One model plans, another writes the code and a third checks it. They can be from different companies.
 - **Subagents.** `/swarm` splits a big task between lots of subagents. A panel on the side shows what each is doing, step by step. They can use a cheaper model than the chat, which you pick in Settings.
+- **On another computer.** Pick a folder on a Linux or macOS computer you can reach over SSH, and agents work there instead, with its files, terminal and Git.
 - **Goals.** `/goal` keeps an agent going until the task is done and checked, for as many rounds as you allow.
 
 ### Stay in charge
 
 - **Permissions.** Choose whether an agent asks first, edits freely, decides for itself or never asks. Or have it agree on a plan with you before it starts.
 - **Changes.** See what changed in the project and commit it.
+- **Previews.** Watch the page or app you're building next to the chat, and attach a picture of it to your message with one click.
+- **Token limits.** `/limit 2M` makes a chat stop and ask you when it gets there. Goals can have a limit too, in Settings.
 - **Undo.** Put files back to how they were before any message, and redo it if you change your mind. Files you edited too are left alone unless you say otherwise. Needs [Git](https://git-scm.com).
 - **Alerts.** Windows tells you when a chat finishes, fails or needs you.
 - **Usage.** See how many tokens each chat used and how close your accounts are to their limits, plus any resets you have saved in Codex.
@@ -66,6 +69,8 @@ In a version like 0.14.2:
 
 ### Work your way
 
+- **Profiles.** Save an agent, model, effort and instructions under a name like "Reviewer", then pick it with one click.
+- **Tools set up once.** Add an MCP tool in Settings and Claude, Codex and OpenCode can all use it. Foresail points out the ones nobody uses, since they can cost tokens in every message.
 - **Six looks.** Pick one for light and one for dark in Settings, from soft green to true black. Each agent's wire can be any colour too.
 - **From your phone.** Read and answer chats, allow commands and start new ones while they run on your PC. Switch it on in Settings, under **Remote**, and scan the code. Your PC has to stay on with Foresail open.
 - **Side questions.** `/btw` asks something in a second chat without interrupting the first.
@@ -86,7 +91,9 @@ Foresail can only do what each agent's command allows.
 | Shows subagents, `/swarm` | Yes | Yes | No | No |
 | Stop a single subagent | Yes | No | No | No |
 | Account limits | Yes | Yes | Yes | No |
-| `/btw`, your own instructions, tools and skills | Yes | No | No | No |
+| `/btw`, profiles | Yes | Yes | Yes | Yes |
+| Tools set up in Foresail | Yes | Yes | No | OpenCode only |
+| Your own instructions and skills | Yes | No | No | No |
 
 ## Commands
 
@@ -96,6 +103,7 @@ Type `/` in the message box to see them all, along with the agent's own.
 | --- | --- |
 | `/goal` | Keep going until it's done and checked. `/goal stop` ends it |
 | `/swarm` | Split a big task between lots of subagents. Say how many if you want a certain number |
+| `/limit 2M` | Stop and ask you after this many tokens. `/limit off` takes it away |
 | `/loop 5m` | Send the same message every five minutes, or however often you like. `/loop stop` ends it |
 | `/plan` | Agree on a plan before anything is changed |
 | `/grill-me` | Have the agent ask you questions before it starts |
@@ -109,7 +117,7 @@ Type `/` in the message box to see them all, along with the agent's own.
 
 Start a message with `!` to run a terminal command yourself, like `!git status`.
 
-`/goal`, `/swarm` and `/loop` can use up your limits quickly. Settings has a limit for how many rounds a goal may take.
+`/goal`, `/swarm` and `/loop` can use up your limits quickly. Settings has limits for how many rounds and tokens a goal may take.
 
 ### Shortcuts
 
@@ -133,6 +141,10 @@ Foresail itself only goes online for these:
 - **The remote control relay,** only if you switch that on. Messages are encrypted between your PC and phone, so the relay can't read them, and it doesn't keep them.
 - **Services you added an API key for,** to list their models.
 - **Pictures from the web,** when an agent puts one in a reply.
+
+- **Computers you add over SSH,** when you work on them. Foresail uses the `ssh` that comes with Windows, with your own keys and settings. API keys and tools saved in Foresail stay on your PC, so agents that need them can't run there.
+
+Undo and comparing versions only work on your own PC. Files you attach to a chat on another computer are copied to `.foresail/files` there.
 
 Chats that work in a copy of a project keep it in `.foresail\worktrees` in your user folder. Chats without a project work in `.foresail\chats`.
 

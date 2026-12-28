@@ -1,10 +1,10 @@
 import { CaretDown, Plus } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commandsFor, refreshCommands, type Launch } from "../lib/commands";
 import { greeting } from "../lib/greeting";
 import { startThreads } from "../lib/runner";
-import { modelsOf, problemWith } from "../lib/catalog";
+import { modelsOf, problemWith, readyAt } from "../lib/catalog";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { addProject, go, setDraft, useStore, usePick } from "../lib/store";
 import type { Attachment } from "../lib/types";
@@ -12,6 +12,9 @@ import { Mooring } from "./Boat";
 import BlurText from "./bits/BlurText";
 import { EffortPicker } from "./EffortPicker";
 import { ModelList } from "./ModelList";
+import { checkHost } from "../lib/hosts";
+import { placeOf } from "../lib/places";
+import { ProfilePicker } from "./Profiles";
 import { TeamPicker } from "./TeamPicker";
 import { Popover } from "./ui";
 import { Composer, ModePicker, ProjectPicker, Toggle } from "./Composer";
@@ -49,13 +52,23 @@ export function Home() {
   const [error, setError] = useState("");
   const [width, setWidth] = useState(0);
   const column = useRef<HTMLDivElement>(null);
-  const usable = (id: string) => !problemWith(agents.find((a) => a.id === id), { found, keys });
+  const project = projects.find((p) => p.id === draft.projectId);
+  const place = placeOf(project?.path ?? "");
+  const ready = readyAt({ found, keys, hosts: useStore((s) => s.hosts) }, project?.path);
+  const usable = (id: string) => !problemWith(agents.find((a) => a.id === id), ready);
   const jobs = (id: string) => (draft.team ? ROLES.filter((r) => roleAgent(settings.team, r.id, agents)?.id === id).map((r) => r.name) : []);
   const picked = agents.map((a, i) => ({ id: a.id, color: a.color, column: i })).filter((a) => (draft.team ? jobs(a.id).length > 0 : draft.agentIds.includes(a.id)) && usable(a.id));
   // Commands belong to an agent, so with several chosen the first one that has any sets the list.
   const chosen = picked.flatMap((p) => agents.find((a) => a.id === p.id) ?? []);
   const speaker = (draft.team ? roleAgent(settings.team, "plan", agents) : chosen.find((a) => a.driver === "claude")) ?? chosen[0];
-  const project = projects.find((p) => p.id === draft.projectId);
+
+  useEffect(() => {
+    setError("");
+    if (!place) return;
+    let here = true;
+    checkHost(place.host).catch((e) => here && setError(String(e)));
+    return () => void (here = false);
+  }, [place?.host]);
 
   useLayoutEffect(() => {
     const el = column.current!;
@@ -65,10 +78,10 @@ export function Home() {
   }, []);
 
   const pick = (id: string) => {
-    if (draft.team) return setDraft({ team: false, agentIds: [id] });
+    if (draft.team) return setDraft({ team: false, agentIds: [id], profileId: undefined });
     const now = picked.map((p) => p.id);
     const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
-    if (next.length) setDraft({ agentIds: next });
+    if (next.length) setDraft({ agentIds: next, profileId: undefined });
   };
 
   const launch: Launch = async (start) => {
@@ -103,7 +116,8 @@ export function Home() {
             <>
               <ProjectPicker value={draft.projectId} onPick={(projectId) => setDraft({ projectId })} onAdd={addProject} />
               <ModePicker up={false} value={draft.mode} agents={chosen} onPick={(mode) => setDraft({ mode })} />
-              {speaker && canTeam(speaker) && <TeamPicker up={false} on={draft.team} onChange={(team) => setDraft({ team })} />}
+              <ProfilePicker folder={project?.path} />
+              {speaker && canTeam(speaker) && <TeamPicker up={false} on={draft.team} onChange={(team) => setDraft({ team, profileId: undefined })} />}
               <Toggle icon="plan" on={draft.plan} onChange={(plan) => setDraft({ plan })} hint="Agree on a plan before anything is changed">Plan first</Toggle>
               {draft.projectId !== "" && <Toggle icon="branch" on={draft.worktree || (!draft.team && picked.length > 1)} onChange={(worktree) => setDraft({ worktree })} hint="Work in a separate copy on a new branch">Separate copy</Toggle>}
             </>
@@ -113,10 +127,10 @@ export function Home() {
         <div role="group" aria-label="Agents" className="grid" style={{ gridTemplateColumns: `repeat(${agents.length + 1}, minmax(0, 1fr))` }}>
           {agents.map((a, i) => {
             const on = picked.some((p) => p.id === a.id);
-            const missing = problemWith(a, { found, keys });
+            const missing = problemWith(a, ready);
             return (
               <div key={a.id} className="flex min-w-0 flex-col items-center">
-              <button type="button" aria-pressed={on} onClick={() => (missing ? go({ page: "agents" }) : pick(a.id))} className="group flex max-w-full flex-col items-center rounded-lg pb-1">
+              <button type="button" aria-pressed={on} onClick={() => (!missing ? pick(a.id) : place ? undefined : go({ page: "agents" }))} className="group flex max-w-full flex-col items-center rounded-lg pb-1">
                 <Connector color={a.color} on={on} />
                 <span className={`mt-3 max-w-full truncate px-1 text-sm transition-colors ${on ? "font-semibold" : "font-medium text-soft group-hover:text-ink"}`}>{a.name}</span>
                 {missing && <span className="text-[13px] text-soft">{missing}</span>}

@@ -2,7 +2,7 @@
 import { stuckText } from "./stuck";
 import { create } from "zustand";
 import { answerAsk, answerQuestion, stopHelper } from "./adapters";
-import { modelsOf, problemWith } from "./catalog";
+import { modelsOf, problemWith, readyAt } from "./catalog";
 import { findHelper } from "./helpers";
 import { native } from "./native";
 import { decidePlan, runOf, send, shellOf, startThreads, stop } from "./runner";
@@ -238,9 +238,9 @@ async function carryOut(m: Extract<FromPhone, { n: string }>): Promise<string | 
     if (!text) throw new Error("There's nothing to send.");
     if (shellOf(text)) throw new Error("Terminal commands only work on the PC.");
     if (m.t === "new") {
-      const { agents, projects, found, keys, catalogs, draft } = useStore.getState();
+      const { agents, projects, catalogs, draft } = useStore.getState();
       const agent = agents.find((a) => a.id === m.agentId);
-      if (!agent || problemWith(agent, { found, keys })) throw new Error("That agent isn't ready on the PC.");
+      if (!agent || problemWith(agent, readyAt(useStore.getState(), projects.find((p) => p.id === m.projectId)?.path))) throw new Error("That agent isn't ready on the PC.");
       if (m.projectId && !projects.some((p) => p.id === m.projectId)) throw new Error("That project isn't in Foresail any more.");
       const model = m.model ?? draft.models[agent.id] ?? "";
       if (!offered(agent, catalogs, draft.models[agent.id]).some((o) => o.id === model)) throw new Error("That model isn't offered any more. Pick another.");

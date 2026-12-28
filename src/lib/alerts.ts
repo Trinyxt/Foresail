@@ -21,6 +21,7 @@ function wants({ items }: Thread) {
 function news(thread: Thread) {
   if (thread.status === "waiting") return wants(thread);
   if (thread.limited) return `Reached a usage limit. It carries on by itself ${atWhen(thread.limited.until)}`;
+  if (thread.capped) return "Reached its token limit. Open the chat to let it carry on";
   const end = thread.items.findLast((i) => i.kind === "end");
   if (thread.status === "failed") {
     const error = thread.items.findLast((i) => i.kind === "error");

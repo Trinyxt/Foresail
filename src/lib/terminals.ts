@@ -1,6 +1,7 @@
 import type { FitAddon } from "@xterm/addon-fit";
 import type { ITheme, Terminal } from "@xterm/xterm";
 import { native, openLink } from "./native";
+import { hearTerminal } from "./preview";
 import { useStore } from "./store";
 
 const LIGHT: ITheme = {
@@ -40,7 +41,11 @@ const mark = (id: string, running: boolean) => useStore.setState((s) => ({ shell
 async function start(id: string, s: Session) {
   mark(id, true);
   try {
-    await native.openTerminal(id, s.cwd, s.term.cols, s.term.rows, (data) => s.term.write(new Uint8Array(data)));
+    await native.openTerminal(id, s.cwd, s.term.cols, s.term.rows, (data) => {
+      const bytes = new Uint8Array(data);
+      hearTerminal(id, bytes);
+      s.term.write(bytes);
+    });
     // It may have been resized while the shell was starting.
     native.resizeTerminal(id, s.term.cols, s.term.rows);
   } catch (e) {

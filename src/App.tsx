@@ -7,6 +7,7 @@ import { Palette } from "./components/Palette";
 import { Settings } from "./components/Settings";
 import { Sidebar } from "./components/Sidebar";
 import { CompareDialog } from "./components/CompareDialog";
+import { PlaceDialog } from "./components/PlaceDialog";
 import { UndoDialog } from "./components/UndoDialog";
 import { DeleteDialog, ThreadMenu } from "./components/ThreadMenu";
 import { Panes } from "./components/Panes";
@@ -133,6 +134,7 @@ function Main() {
       <ThreadMenu />
       <DeleteDialog />
       <UndoDialog />
+      <PlaceDialog />
       <CompareDialog />
       <Settings />
     </MotionConfig>

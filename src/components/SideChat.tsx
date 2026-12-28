@@ -16,7 +16,7 @@ export function SideChat({ thread }: { thread: Head }) {
   const all = useStore((s) => s.threads.find((t) => t.id === thread.id)?.items);
   const items = useMemo(() => (all ?? []).filter((i) => i.kind === "aside"), [all]);
   const busy = items.some((i) => i.state === "running");
-  const able = agent?.driver === "claude";
+  const able = !!agent;
 
   const close = () => {
     useStore.setState({ aside: null });
@@ -69,7 +69,7 @@ export function SideChat({ thread }: { thread: Head }) {
               value={text}
               disabled={!able}
               aria-label="Ask on the side"
-              placeholder={able ? (items.length ? "Ask a follow-up" : "Ask on the side") : `${agent?.name ?? "This agent"} can't answer side questions`}
+              placeholder={able ? (items.length ? "Ask a follow-up" : "Ask on the side") : "Pick an agent for this chat first"}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing || !sends(e)) return;

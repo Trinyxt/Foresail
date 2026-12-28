@@ -1,6 +1,6 @@
 import type { DesktopChat, ExportChat, ExportFrom, ImportEntry, ImportFrom } from "./importer";
 import type { State } from "./store";
-import type { Filled, Item, Save, Server, Skill, Tokens } from "./types";
+import type { Filled, Item, SharedTool, Save, Server, Tokens } from "./types";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { appDataDir } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
@@ -21,6 +21,8 @@ export interface StartOptions {
   /** The agent whose saved key and address to use. */
   server?: string;
   env?: Record<string, string>;
+  /** Saved keys of shared tools, and the variables they go in. */
+  secrets?: { id: string; name: string; as: string }[];
 }
 export interface Change {
   path: string;
@@ -84,7 +86,7 @@ const real = {
   /** What one of Codex's subagents has done so far. Nothing until it has begun. */
   codexHelper: (id: string) => invoke<{ name: string; state: "running" | "done" | "stopped"; entries: ImportEntry[] } | null>("codex_helper", { id }),
   /** How much of a chat Codex has in front of it, and how much fits. */
-  codexFilled: (id: string) => invoke<Filled | null>("codex_filled", { id }),
+  codexFilled: (id: string) => invoke<(Filled & { total?: [number, number, number] | null }) | null>("codex_filled", { id }),
   importExportList: (path: string, from: ExportFrom) => invoke<ExportChat[]>("import_export_list", { path, from }),
   importExportRead: (path: string, from: ExportFrom, ids: string[]) => invoke<ExportChat[]>("import_export_read", { path, from, ids }),
   pickExport: () => open({ filters: [{ name: "Chat export", extensions: ["zip", "json"] }] }),
@@ -126,7 +128,11 @@ const real = {
   async onTerminalEnded(ended: (id: string) => void) {
     await listen<{ id: string }>("terminal-ended", ({ payload }) => ended(payload.id));
   },
-  claudeExtras: () => invoke<{ tools: string[]; skills: Skill[] }>("claude_extras"),
+  claudeExtras: () => invoke<State["extras"]>("claude_extras"),
+  saveToolSecrets: (id: string, values: Record<string, string>) => invoke<void>("tool_secrets_save", { id, values }),
+  removeToolSecrets: (id: string, names: string[]) => invoke<void>("tool_secrets_remove", { id, names }),
+  /** Copies one of Claude Code's tools, with its keys going straight into safe keeping. */
+  adoptTool: (id: string, name: string) => invoke<Pick<SharedTool, "command" | "args" | "url" | "secrets">>("tool_adopt", { id, name }),
   providerModels: (id: string) => invoke<{ status: number; body: string } | null>("provider_models", { id }),
   providerSave: (id: string, url: string, kind: Server["kind"], key: string) => invoke<{ status: number; body: string }>("provider_save", { id, url, kind, key }),
   providerRemove: (id: string) => invoke<void>("provider_remove", { id }),
@@ -146,6 +152,22 @@ const real = {
   async onQuit(quit: () => void) {
     await listen("quit", quit);
   },
+  /** Whether anything on this PC answers at a port. */
+  previewReady: (port: number) => invoke<boolean>("preview_ready", { port }),
+  /** Makes a port on another computer reachable, and says at which one here. */
+  previewWay: (host: string, port: number) => invoke<number>("preview_way", { host, port }),
+  /** What most likely starts a project. */
+  previewSuggest: (path: string) => invoke<string | null>("preview_suggest", { path }),
+  previewWindows: (cwd: string) => invoke<{ id: string; title: string; own: boolean }[]>("preview_windows", { cwd }),
+  /** The inside of a window, or of this app's own: width, height, then its pixels. */
+  previewPicture: (id: string | null) => invoke<ArrayBuffer>("preview_picture", { id }),
+  /** Names from the person's own SSH settings. */
+  sshHosts: () => invoke<string[]>("ssh_hosts"),
+  sshCheck: (host: string, commands: string[]) => invoke<{ home: string; found: Record<string, string | null> }>("ssh_check", { host, commands }),
+  sshFolders: (host: string, path: string) => invoke<string[]>("ssh_folders", { host, path }),
+  sshConsole: (host: string) => invoke<void>("ssh_console", { host }),
+  /** Copies a file there, and says where it is now. */
+  sshUpload: (host: string, path: string) => invoke<string>("ssh_upload", { host, path }),
   dataDir: () => appDataDir(),
   shellCommand: (script: string) => invoke<[string, string[]]>("shell_command", { script }),
   saveUpload: (name: string, data: string) => invoke<string>("save_upload", { name, data }),

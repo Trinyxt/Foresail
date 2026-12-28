@@ -53,6 +53,27 @@ export interface Tool {
   own?: boolean;
 }
 
+/** A tool that every agent can use. A program on this computer, or a service on the web. */
+export interface SharedTool {
+  id: string;
+  name: string;
+  command?: string;
+  args?: string[];
+  url?: string;
+  /** The names of its keys, or of the headers that hold them. What they are is never here. */
+  secrets: string[];
+}
+
+/** An agent set up for one kind of job. */
+export interface Profile {
+  id: string;
+  name: string;
+  agentId: string;
+  model: string;
+  effort: string;
+  instructions: string;
+}
+
 export interface Skill {
   folder: string;
   name: string;
@@ -66,6 +87,8 @@ export interface Attachment {
   image?: string;
   /** Where a picture came from, when it was on disk already. */
   source?: string;
+  /** Where it is on the other computer the chat works on. */
+  there?: string;
 }
 
 export interface Message {
@@ -73,7 +96,8 @@ export interface Message {
   /** What the chat shows instead, when the text has instructions only the agent needs. */
   display?: string;
   /** Asks again by itself until the agent says this is done. `most` is how many rounds, 0 for no limit. */
-  goal?: { task: string; round: number; most: number };
+  /** `cap` is how many tokens it may use, and `spent` how many went on the rounds before this one. */
+  goal?: { task: string; round: number; most: number; cap?: number; spent?: number };
   files?: Attachment[];
   /** The message this carries on with, after a usage limit. */
   resumes?: Message;
@@ -182,7 +206,7 @@ export type Item =
   | { id: string; kind: "kept"; project: string; files: string[]; saves: Save[]; reversed?: boolean }
   /** Where one of the team takes over. */
   | { id: string; kind: "step"; role: TeamRole; agentId?: string; model: string; fixing?: boolean; answered?: boolean; state: "running" | "done" | "stopped"; verdict?: "pass" | "problems" | "unclear"; /** What the checker changed, though it was asked not to. */ changed?: string[]; saves?: Save[] }
-  | { id: string; kind: "end"; seconds: number; stopped?: boolean; tokens?: Tokens };
+  | { id: string; kind: "end"; seconds: number; stopped?: boolean; /** Its token limit stopped it. */ capped?: boolean; tokens?: Tokens };
 
 /** A folder of threads in the sidebar. */
 export interface Folder {
@@ -238,6 +262,14 @@ export interface Thread {
   queue: Message[];
   /** Stopped at a usage limit, and carries on by itself at this time. `agentId` is whose limit it was. */
   limited?: { until: number; agentId: string; message: Message };
+  /** The profile it works by. */
+  profileId?: string;
+  /** Which instructions each agent has been told, for those that only hear them in a message. */
+  briefed?: Record<string, string>;
+  /** How many tokens it may use before it stops to ask. */
+  budget?: number;
+  /** Stopped because it used as many tokens as it may. `begun` is whether the agent had started on the message. */
+  capped?: { goal?: boolean; most: number; used: number; begun: boolean; agentId: string; message: Message };
   /** Works in a separate copy that still has to be made ready. */
   unready?: boolean;
   updatedAt: number;

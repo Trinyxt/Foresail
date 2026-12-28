@@ -1,3 +1,4 @@
+import { isRemote, placeName } from "../lib/places";
 import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, ShieldCheck, Stop } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppCommand } from "../lib/commands";
@@ -6,10 +7,11 @@ import { folderIn, matchFiles, mentionAt, nameFrom, putMention } from "../lib/me
 import { native } from "../lib/native";
 import { unsent } from "../lib/runner";
 import { go, useStore, usePick } from "../lib/store";
-import { modelsOf, problemWith } from "../lib/catalog";
-import { MODES, type Agent, type Attachment, type Message, type Mode } from "../lib/types";
+import { modelsOf, problemWith, readyAt } from "../lib/catalog";
+import { MODES, type Agent, type Attachment, type Message, type Mode, type Profile } from "../lib/types";
 import { FileChip } from "./FileChip";
 import { ModelList } from "./ModelList";
+import { ProfileOptions } from "./Profiles";
 import { Dot, IconButton, Option, Popover, sends } from "./ui";
 
 export function Composer({ id, placeholder, controls, onSend, onStop, large, autoFocus = true, folder, commands, onCommands }: {
@@ -68,7 +70,7 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
     const none = () => [];
     setFound(null);
     if (looking) native.listFolder(looking).catch(none).then((inside) => here && setFound({ looking, inside }));
-    else Promise.all([folder ? native.listFiles(folder).catch(none) : [], native.listOwn().catch(none)]).then(([project, own]) => here && setFound({ looking, project, own }));
+    else Promise.all([folder ? native.listFiles(folder).catch(none) : [], isRemote(folder) ? [] : native.listOwn().catch(none)]).then(([project, own]) => here && setFound({ looking, project, own }));
     return () => void (here = false);
   }, [pointing, folder, looking]);
 
@@ -105,6 +107,13 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
   useEffect(() => {
     const listening = native.onDrop((over) => setDragging(over && active.current), (paths) => active.current && attach(paths.map(attachPath)));
     return () => void listening.then((stop) => stop());
+  }, [id]);
+
+  // From the preview next to the chat.
+  useEffect(() => {
+    const offered = ({ detail }: CustomEvent<{ id: string; file: File }>) => detail.id === id && attach([attachFile(detail.file)]);
+    addEventListener("offer-file", offered as unknown as EventListener);
+    return () => removeEventListener("offer-file", offered as unknown as EventListener);
   }, [id]);
 
   const submit = async (now = text) => {
@@ -299,12 +308,13 @@ export function ProjectPicker({ value, onPick, onAdd }: { value: string | null; 
       {(close) => (
         <>
           {projects.map((p) => (
-            <Option key={p.id} checked={p.id === value} hint={<span className="block truncate">{p.path}</span>} onSelect={() => (onPick(p.id), close())}>{p.name}</Option>
+            <Option key={p.id} checked={p.id === value} hint={<span className="block truncate">{placeName(p.path)}</span>} onSelect={() => (onPick(p.id), close())}>{p.name}</Option>
           ))}
           {/* Stays in reach, however many projects there are. */}
           <div className={projects.length ? "sticky -bottom-1.5 -mb-1.5 mt-1.5 border-t border-line bg-raised py-1.5" : ""}>
             <Option checked={value === ""} hint="Just a chat. Files it makes go in a place of its own." onSelect={() => (onPick(""), close())}>No folder</Option>
             <Option onSelect={() => (close(), onAdd())}>{projects.length ? "Add another folder" : "Choose a folder"}</Option>
+            <Option hint="Over SSH" onSelect={() => (close(), useStore.setState({ placing: true }))}>Folder on another computer</Option>
           </div>
         </>
       )}
@@ -347,8 +357,10 @@ export function Toggle({ on, onChange, icon, children, hint }: { on: boolean; on
   );
 }
 
-export function AgentPicker({ agentId, model, trigger, onPick }: { agentId: string; model: string; /** Said instead of what's picked now. */ trigger?: string; onPick: (agentId: string, model: string) => void }) {
-  const { agents, found, catalogs, keys } = usePick("agents", "found", "catalogs", "keys");
+export function AgentPicker({ folder, agentId, model, trigger, profileId, onProfile, onPick }: { folder?: string; profileId?: string; onProfile?: (p: Profile | null) => void; agentId: string; model: string; /** Said instead of what's picked now. */ trigger?: string; onPick: (agentId: string, model: string) => void }) {
+  const { agents, found, catalogs, keys, settings } = usePick("agents", "found", "catalogs", "keys", "settings");
+  const ready = readyAt({ found, keys, hosts: useStore((s) => s.hosts) }, folder);
+  const profile = settings.profiles.find((p) => p.id === profileId && p.agentId === agentId);
   const current = agents.find((a) => a.id === agentId);
   const [seen, setSeen] = useState(agentId);
   const showing = agents.find((a) => a.id === seen) ?? current ?? agents[0];
@@ -358,13 +370,14 @@ export function AgentPicker({ agentId, model, trigger, onPick }: { agentId: stri
       label={trigger ?? "Agent and model"}
       width={320}
       onOpen={() => setSeen(agentId)}
-      trigger={trigger ? <><span className="truncate">{trigger}</span><Caret /></> : <><Dot color={current?.color ?? "var(--line)"} /><span className="truncate">{current?.name ?? "Pick an agent"}{name && <span className="ml-1.5 text-ink">{name}</span>}</span><Caret /></>}
+      trigger={trigger ? <><span className="truncate">{trigger}</span><Caret /></> : <><Dot color={current?.color ?? "var(--line)"} /><span className="truncate">{profile?.name ?? current?.name ?? "Pick an agent"}{name && <span className="ml-1.5 text-ink">{name}</span>}</span><Caret /></>}
     >
       {(close) => (
         <>
+          {onProfile && settings.profiles.length > 0 && <div role="group" aria-label="Profile" className="mb-1.5 border-b border-line pb-1.5"><ProfileOptions folder={folder} value={profile?.id} onPick={(p) => (onProfile(p), close())} /></div>}
           <div role="group" aria-label="Agent" className="mb-1.5 flex flex-wrap gap-0.5 border-b border-line pb-1.5">
             {agents.map((a) => {
-              const missing = problemWith(a, { found, keys });
+              const missing = problemWith(a, ready);
               return (
                 <button key={a.id} type="button" disabled={!!missing} title={missing || undefined} aria-pressed={a.id === showing.id} onClick={() => setSeen(a.id)} className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-soft hover:text-ink disabled:pointer-events-none disabled:opacity-45 aria-pressed:bg-ink/10 aria-pressed:text-ink">
                   <Dot color={a.color} /> {a.name}

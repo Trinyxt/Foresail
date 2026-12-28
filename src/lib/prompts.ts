@@ -53,11 +53,11 @@ The task: ${about}`,
 }
 
 /** The message that keeps a goal going. */
-export function nextRound({ task, round, most }: NonNullable<Message["goal"]>, failing = false): Message {
+export function nextRound({ task, round, most, ...rest }: NonNullable<Message["goal"]>, failing = false): Message {
   const now = round + 1;
   return {
     text: `Goal mode, round ${now}${most ? ` of ${most}` : ""}: ${failing ? "the project's checks fail after your last changes" : "you haven't written $stopgoal yet"}, so the goal isn't finished.\n\nThe goal: ${task}\n\nCarry on: check how far you've got, run the tests and checks and fix what's left. Write $stopgoal on a line of its own only once all of it is done and verified, or if you can't get any further without me.`,
     display: `Carry on with the goal (round ${now}${most ? ` of ${most}` : ""})`,
-    goal: { task, round: now, most },
+    goal: { ...rest, task, round: now, most },
   };
 }

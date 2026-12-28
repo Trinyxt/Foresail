@@ -1,6 +1,9 @@
 //! The few git operations threads need: which branch, what changed, separate copies, commits.
 
-use crate::agents::quiet;
+use crate::{
+    agents::quiet,
+    ssh::{self, place},
+};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
@@ -27,6 +30,9 @@ pub struct Repo {
 
 #[tauri::command(async)]
 pub fn git_repo(cwd: String) -> Option<Repo> {
+    if let Some(at) = place(&cwd) {
+        return ssh::repo(&at).map(|(branch, has_commits)| Repo { branch: if branch.is_empty() { "detached".into() } else { branch }, has_commits });
+    }
     git(&cwd, &["rev-parse", "--git-dir"]).ok()?;
     let branch = git(&cwd, &["branch", "--show-current"]).unwrap_or_default().trim().to_string();
     Some(Repo {
@@ -65,6 +71,9 @@ pub fn split(diff: &str) -> Vec<Change> {
 /// Every uncommitted change in the folder, new files included.
 #[tauri::command(async)]
 pub fn git_changes(cwd: String) -> Result<Vec<Change>, String> {
+    if let Some(at) = place(&cwd) {
+        return ssh::changes(&at);
+    }
     let root = git(&cwd, &["rev-parse", "--show-toplevel"])?.trim().to_string();
     let diff = if git(&root, &["rev-parse", "--verify", "HEAD"]).is_ok() {
         git(&root, &["diff", "HEAD", "--no-color", "--no-ext-diff"])?
@@ -134,6 +143,9 @@ pub fn git_worktree(app: AppHandle, cwd: String, name: String) -> Result<Worktre
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
         .collect();
+    if let Some(at) = place(&cwd) {
+        return Ok(Worktree { path: ssh::worktree(&at, &safe)?, branch: format!("foresail/{safe}") });
+    }
     let repo = Path::new(&cwd).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or("project".into());
     let base: PathBuf = app
         .path()
@@ -160,6 +172,9 @@ fn copy_into(cwd: &str, base: &Path, name: &str) -> Result<Worktree, String> {
 
 #[tauri::command(async)]
 pub fn git_commit(cwd: String, message: String) -> Result<(), String> {
+    if let Some(at) = place(&cwd) {
+        return ssh::commit(&at, &message);
+    }
     let root = git(&cwd, &["rev-parse", "--show-toplevel"])?.trim().to_string();
     git(&root, &["add", "-A"])?;
     git(&root, &["commit", "-m", &message]).map(|_| ())

@@ -4,7 +4,7 @@ import { askAside, send, startThreads } from "./runner";
 import { go, patchThread, setDraft, showSubagents, useStore } from "./store";
 import { runInTerminal } from "./terminals";
 import type { Agent, Attachment, Command, Thread } from "./types";
-import { exportThread, forkThread, runGoal, runLoop, runPlan, sendCommand, shrink } from "./workflows";
+import { exportThread, forkThread, runGoal, runLimit, runLoop, runPlan, sendCommand, shrink } from "./workflows";
 
 export interface AppCommand extends Command {
   /** The app does this itself instead of sending it to the agent. */
@@ -37,6 +37,7 @@ const swarms = (agent: Agent | undefined) => agent?.driver === "claude" || agent
 function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
   const { id } = thread;
   const list: AppCommand[] = [
+    { name: "btw", hint: "Ask something on the side, in a chat of its own on the right", args: "[question]", run: (question) => askAside(id, question) },
     { name: "model", hint: "Choose the agent and model", run: () => press(id, "Agent and model") },
     { name: "clear", hint: "Start fresh in a new chat, keeping this one", run: () => (setDraft({ projectId: thread.projectId, agentIds: [thread.agentId] }), go({ page: "home" })) },
     { name: "rename", hint: "Rename this chat", args: "[name]", run: (name) => (name ? patchThread(id, () => ({ title: name, titled: true })) : useStore.setState({ renaming: { id, place: "title" } })) },
@@ -45,6 +46,7 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
     { name: "subagents", hint: "See what this chat's subagents are doing", run: () => showSubagents(id) },
     { ...GOAL, run: (rest) => runGoal(id, rest) },
     ...(swarms(agent) ? [{ ...SWARM, run: (rest: string) => rest.trim() && (sendCommand(id, `/swarm ${rest}`), showSubagents(id)) }] : []),
+    { name: "limit", hint: "Stop and ask you after this many tokens", args: "<2M, or off>", run: (rest) => runLimit(id, rest) },
     { name: "loop", hint: "Send the same message every so often", args: "<5m message, or stop>", run: (rest) => runLoop(id, rest) },
     { name: "plan", hint: "Agree on a plan before anything is changed", args: "[task]", run: (rest) => runPlan(id, rest) },
     { ...REVIEW, run: (rest) => sendCommand(id, `/review ${rest}`) },
@@ -57,12 +59,11 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
     { name: "export", hint: "Save this chat as a file in Downloads", run: () => exportThread(id) },
     RESUME,
   ];
-  if (document.querySelector(`[data-pane="${id}"] [aria-label="Effort for ${agent?.name}"]`)) list.splice(1, 0, { name: "effort", hint: "Choose how hard it thinks", run: () => press(id, `Effort for ${agent!.name}`) });
+  if (document.querySelector(`[data-pane="${id}"] [aria-label="Effort for ${agent?.name}"]`)) list.splice(2, 0, { name: "effort", hint: "Choose how hard it thinks", run: () => press(id, `Effort for ${agent!.name}`) });
   // Claude has a real one, which frees up space.
   if (agent?.driver !== "claude") list.push({ name: "compact", hint: "Shrink the chat to a short summary, to save tokens", spare: true, run: () => shrink(id) });
   if (agent?.driver === "claude") {
     const start = `${agent.command.includes(" ") ? "& " : ""}${[agent.command, ...agent.args, ...(useStore.getState().settings.ownAccount ? ["--setting-sources=project,local"] : []), "auth", "login"].map(quote).join(" ")}`;
-    list.unshift({ name: "btw", hint: "Ask something on the side, in a chat of its own on the right", args: "[question]", run: (question) => askAside(id, question) });
     if (!agent.server) list.push({ name: "login", hint: "Sign in to Claude, in this chat's terminal", run: () => runInTerminal(id, start) });
   }
   if (agent?.driver === "codex" && !agent.server) list.push({ name: "login", hint: "Sign in with ChatGPT, in this chat's terminal", run: () => runInTerminal(id, `${agent.command.includes(" ") ? "& " : ""}${quote(agent.command)} login`) });

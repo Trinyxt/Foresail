@@ -15,7 +15,42 @@ pub struct Skill {
 pub struct Extras {
     /// Only names. The rest of the file holds keys, which the window never needs.
     tools: Vec<String>,
+    /// Codex's own.
+    codex: Vec<CodexTool>,
     skills: Vec<Skill>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct CodexTool {
+    name: String,
+    on: bool,
+}
+
+/// The tools in Codex's settings, by the headings they're under. Nothing else in there is looked at.
+fn codex_tools(text: &str) -> Vec<CodexTool> {
+    let mut found: Vec<CodexTool> = Vec::new();
+    let mut inside = None;
+    for line in text.lines().map(str::trim) {
+        if let Some(heading) = line.strip_prefix('[') {
+            inside = heading.strip_prefix("mcp_servers.").and_then(|h| h.split(']').next()).and_then(|h| {
+                let (name, rest) = match h.strip_prefix('"') {
+                    Some(quoted) => quoted.split_once('"')?,
+                    None => h.split_once('.').unwrap_or((h, "")),
+                };
+                let at = found.iter().position(|t| t.name == name).unwrap_or_else(|| {
+                    found.push(CodexTool { name: name.to_string(), on: true });
+                    found.len() - 1
+                });
+                // Below it are its keys and such.
+                (rest.is_empty() && h.split_once('.').is_none_or(|_| h.starts_with('"'))).then_some(at)
+            });
+        } else if let (Some(at), Some((key, value))) = (inside, line.split_once('=')) {
+            if key.trim() == "enabled" && value.trim().starts_with("false") {
+                found[at].on = false;
+            }
+        }
+    }
+    found
 }
 
 /// One value from the block at the top of a skill, including when it's folded onto the next lines.
@@ -57,5 +92,18 @@ pub fn claude_extras(app: AppHandle) -> Result<Extras, String> {
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .and_then(|v| Some(v.get("mcpServers")?.as_object()?.keys().cloned().collect()))
         .unwrap_or_default();
-    Ok(Extras { tools, skills: skills(&home.join(".claude").join("skills")) })
+    let codex = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".codex"));
+    let codex = fs::read_to_string(codex.join("config.toml")).map(|t| codex_tools(&t)).unwrap_or_default();
+    Ok(Extras { tools, codex, skills: skills(&home.join(".claude").join("skills")) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_codex_tools() {
+        let found = codex_tools("model = \"x\"\nenabled = false\n[mcp_servers.\"my notes\"]\ncommand = \"npx\"\n[mcp_servers.\"my notes\".env]\nenabled = false\n[mcp_servers.web]\nurl = \"https://example.com\"\nenabled = false\n[mcp_servers.web.http_headers]\nA = \"b\"\n[features]\nenabled = false\n");
+        assert_eq!(found, [CodexTool { name: "my notes".into(), on: true }, CodexTool { name: "web".into(), on: false }]);
+    }
 }

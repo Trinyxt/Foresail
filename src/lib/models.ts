@@ -1,3 +1,4 @@
+import { problemWith, readyAt } from "./catalog";
 import { version } from "../../package.json";
 import { isAgy, readModels } from "./agy";
 import { checkTools, claudeArgs, loadExtras } from "./claude";
@@ -57,7 +58,7 @@ const QUESTIONS: Partial<Record<Agent["driver"], { args: string[]; input: Json[]
 
 /** Asks one agent what it offers when started in `cwd`. */
 async function ask(agent: Agent, cwd: string) {
-  if (useStore.getState().found[agent.command] === null) return;
+  if (problemWith(agent, readyAt(useStore.getState(), cwd))) return;
   if (isAgy(agent)) return readModels(await capture(agent.command, ["models"], cwd));
   const q = QUESTIONS[agent.driver];
   if (!q) return;

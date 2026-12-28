@@ -5,13 +5,14 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { canSendNow, carryOnNow, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayStopped, stop, stopShell } from "../lib/runner";
+import { allowMore, canSendNow, carryOnNow, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopShell } from "../lib/runner";
 import { doing, lastAsk, type Helper } from "../lib/helpers";
 import { isStale } from "../lib/limits";
 import { removeNote } from "../lib/notes";
 import { patchThread, showSubagents, threadById, useHead, useStore } from "../lib/store";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { mark } from "../lib/search";
+import { useProfileIn } from "../lib/profiles";
 import { canUndo } from "../lib/undo";
 import { count, isLong, totalOf } from "../lib/usage";
 import { shrink } from "../lib/workflows";
@@ -52,7 +53,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
           </AnimatePresence>
         </div>
         <div className="mx-auto w-full max-w-[760px] pb-5">
-          {thread.limited ? <Limited thread={thread} limited={thread.limited} team={team} /> : agent && !busy && <LongChat thread={thread} agent={agent} />}
+          {thread.capped && !busy ? <Capped thread={thread} capped={thread.capped} /> : thread.limited ? <Limited thread={thread} limited={thread.limited} team={team} /> : agent && !busy && <LongChat thread={thread} agent={agent} />}
           <Composer
             id={id}
             autoFocus={active}
@@ -64,7 +65,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             onStop={busy ? () => stop(id) : undefined}
             controls={
               <>
-                {!team && <AgentPicker agentId={thread.agentId} model={thread.model} onPick={(agentId, model) => patchThread(id, () => ({ agentId, model }))} />}
+                {!team && <AgentPicker agentId={thread.agentId} model={thread.model} folder={thread.cwd} profileId={thread.profileId} onProfile={(p) => (p ? useProfileIn(id, p) : patchThread(id, () => ({ profileId: undefined })))} onPick={(agentId, model) => patchThread(id, () => ({ agentId, model }))} />}
                 {!team && <EffortPicker agent={agent} model={thread.model} value={thread.effort} onPick={(effort) => patchThread(id, () => ({ effort }))} />}
                 {agent && canTeam(agent) && <TeamPicker on={team} onChange={(team) => patchThread(id, () => ({ team }))} />}
                 <ModePicker value={thread.mode} agents={team ? ROLES.flatMap((r) => roleAgent(settings.team, r.id, agents) ?? []) : agent ? [agent] : []} onPick={(mode) => patchThread(id, () => ({ mode }))} />
@@ -90,6 +91,23 @@ function Limited({ thread, limited, team }: { thread: Head; limited: NonNullable
         {!team && <AgentPicker trigger="Use another agent" agentId={thread.agentId} model={thread.model} onPick={(agentId, model) => (patchThread(thread.id, () => ({ agentId, model })), carryOnNow(thread.id))} />}
         <Button onClick={() => carryOnNow(thread.id)}>Carry on now</Button>
         <IconButton label="Don't carry on" onClick={() => stayStopped(thread.id)}><X size={15} /></IconButton>
+      </div>
+    </div>
+  );
+}
+
+/** This chat, or its goal, used as many tokens as it may. */
+function Capped({ thread, capped }: { thread: Head; capped: NonNullable<Head["capped"]> }) {
+  const { goal, used, most, begun } = capped;
+  // As much again, going by what was set and not by what came after.
+  const [more] = useState(most);
+  return (
+    <div role="status" className="relative z-10 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 pr-1.5 pl-13 text-sm">
+      <p className="min-w-56 flex-1 leading-snug">{goal ? "The goal" : "This chat"} has used {count(used)} tokens, and its limit is {count(most)}.{begun ? "" : goal ? " It still has more to do." : " Your message is waiting."}</p>
+      <div className="flex items-center gap-2">
+        <Button onClick={() => allowMore(thread.id, more)}>Allow {count(more)} more</Button>
+        <Button onClick={() => allowMore(thread.id)}>No limit</Button>
+        <IconButton label="Leave it stopped" onClick={() => stayCapped(thread.id)}><X size={15} /></IconButton>
       </div>
     </div>
   );
@@ -279,7 +297,7 @@ export const Entry = memo(function Entry({ item, threadId, last, failed }: { ite
     case "end":
       return (
         <div className="flex h-7 items-center gap-1 pb-4 text-[13px] text-soft box-content">
-          <p className="mr-1">{item.stopped ? "You stopped this after" : "Took"} {duration(item.seconds)}{item.tokens && `, ${count(totalOf(item.tokens))} tokens`}</p>
+          <p className="mr-1">{item.capped ? "Stopped at its limit after" : item.stopped ? "You stopped this after" : "Took"} {duration(item.seconds)}{item.tokens && `, ${count(totalOf(item.tokens))} tokens`}</p>
           {replyBefore(threadId, item.id) && <CopyButton label="Copy reply" text={() => replyBefore(threadId, item.id)} />}
           {failed && (
             <button type="button" onClick={() => retry(threadId)} className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-ink hover:bg-ink/8"><ArrowClockwise size={14} weight="bold" /> Try again</button>

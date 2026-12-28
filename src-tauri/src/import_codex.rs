@@ -214,6 +214,8 @@ pub fn helper(places: &Places, id: &str) -> Result<Option<Helper>, String> {
 pub struct Filled {
     size: u64,
     room: Option<u64>,
+    /// Everything it has used since the chat began: read, of which read before, and written.
+    total: Option<[u64; 3]>,
 }
 
 /// What the last request in a chat took. Codex only writes this in its own file.
@@ -227,7 +229,9 @@ pub fn filled(places: &Places, id: &str) -> Option<Filled> {
         let Ok(line) = serde_json::from_slice::<Value>(&line) else { continue };
         let info = &line["payload"]["info"];
         if let Some(size) = info["last_token_usage"]["input_tokens"].as_u64() {
-            last = Some(Filled { size, room: info["model_context_window"].as_u64() });
+            let total = &info["total_token_usage"];
+            let of = |key: &str| total[key].as_u64().unwrap_or(0);
+            last = Some(Filled { size, room: info["model_context_window"].as_u64(), total: total.is_object().then(|| [of("input_tokens"), of("cached_input_tokens"), of("output_tokens")]) });
         }
     }
     last
@@ -455,7 +459,7 @@ mod tests {
         let places = Places { codex: home.clone(), ..Default::default() };
         let found = (filled(&places, id), filled(&places, "nobody"));
         fs::remove_dir_all(&home).unwrap();
-        assert_eq!(found, (Some(Filled { size: 250, room: Some(258400) }), None));
+        assert_eq!(found, (Some(Filled { size: 250, room: Some(258400), total: Some([900, 0, 0]) }), None));
     }
 
     #[test]

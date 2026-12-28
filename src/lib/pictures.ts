@@ -1,4 +1,5 @@
 import { native } from "./native";
+import { onHost, placeOf } from "./places";
 
 const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml", ico: "image/x-icon" };
 
@@ -18,6 +19,9 @@ export function pictureFile(src: string, cwd: string) {
   // Asking another computer for a file would tell it who's signed in here.
   if (path.startsWith("//") || (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:\//i.test(path))) return null;
   if (!TYPES[path.split(".").pop()!.toLowerCase()]) return null;
+  const place = placeOf(cwd);
+  if (place && /^[a-z]:\//i.test(path)) return null;
+  if (place && path.startsWith("/")) return onHost(place.host, path);
   return /^[a-z]:\//i.test(path) ? path : `${cwd.replaceAll("\\", "/").replace(/\/$/, "")}/${path.replace(/^(\.?\/)+/, "")}`;
 }
 

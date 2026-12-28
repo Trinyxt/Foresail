@@ -32,6 +32,9 @@ pub fn save_upload(app: AppHandle, name: String, data: String) -> Result<String,
 
 #[tauri::command(async)]
 pub fn read_upload(path: String) -> Result<String, String> {
+    if let Some(at) = crate::ssh::place(&path) {
+        return crate::ssh::read(&at, LIMIT).map(|b| BASE64_STANDARD.encode(b));
+    }
     if fs::metadata(&path).map_err(|e| e.to_string())?.len() > LIMIT {
         return Err("That file is too large to load.".into());
     }
