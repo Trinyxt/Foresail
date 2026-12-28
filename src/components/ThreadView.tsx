@@ -5,7 +5,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { allowMore, canSendNow, carryOnNow, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopShell } from "../lib/runner";
+import { allowMore, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopShell } from "../lib/runner";
 import { doing, lastAsk, type Helper } from "../lib/helpers";
 import { isStale } from "../lib/limits";
 import { removeNote } from "../lib/notes";
@@ -38,6 +38,10 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
   const agent = agents.find((a) => a.id === thread?.agentId);
   const team = !!agent && canTeam(agent) && !!thread?.team;
   const busy = thread?.status === "working" || thread?.status === "waiting";
+  const stopped = useStore((s) => {
+    const last = s.threads.find((t) => t.id === id)?.items.at(-1);
+    return !busy && last?.kind === "end" && !!last.stopped;
+  });
 
   const host = placeOf(thread?.cwd ?? "")?.host;
   // Which agents are on it isn't kept, so it's asked again each time the app runs.
@@ -72,6 +76,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             onCommands={() => refreshCommands(agent, thread.cwd)}
             onSend={(text, files) => (setAway(false), send(id, text, files))}
             onStop={busy ? () => stop(id) : undefined}
+            onContinue={stopped ? () => continueTurn(id) : undefined}
             controls={
               <>
                 <ChatRunsOn thread={thread} busy={busy} />
@@ -217,7 +222,7 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
           const last = i === shown.length - 1;
           return <WireColor key={item.id} value={wires[start + i] ?? color}><Entry item={item} threadId={id} last={last} failed={last && thread.status === "failed"} /></WireColor>;
         })}
-        {thread.status === "working" && <Working since={thread.startedAt ?? Date.now()} />}
+        {thread.status === "working" && <Working since={thread.startedAt ?? Date.now()} last={all.at(-1)} />}
         {thread.queue.map((q, i) => (
           <div key={i} className="flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line">
             <p className="min-w-0 flex-1 whitespace-pre-wrap">{q.display || q.text || q.files?.map((f) => f.name).join(", ")}</p>
@@ -230,16 +235,32 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
   );
 }
 
-function Working({ since }: { since: number }) {
+function currentActivity(item?: Item): string {
+  if (!item) return "";
+  if (item.kind === "tool" && item.state === "running") {
+    return item.detail ? `${item.label} ${item.detail}` : item.label;
+  }
+  if (item.kind === "helper" && item.state === "running") {
+    return doing(item);
+  }
+  if (item.kind === "thinking" && item.live) return "Thinking";
+  if (item.kind === "text" && item.live) return "Writing";
+  if (item.kind === "shell" && item.state === "running") return item.command;
+  return "";
+}
+
+function Working({ since, last }: { since: number; last?: Item }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, []);
+  const activity = currentActivity(last);
   return (
-    <p role="status" className="flex gap-2 pt-1 text-sm text-soft">
+    <p role="status" className="flex min-w-0 items-center gap-2 pt-1 text-sm text-soft">
       <WorkingText />
-      <span className="tabular-nums">{duration(Math.max(0, Math.round((Date.now() - since) / 1000)))}</span>
+      <span className="shrink-0 tabular-nums">{duration(Math.max(0, Math.round((Date.now() - since) / 1000)))}</span>
+      {activity && <span className="min-w-0 truncate font-mono text-[13px] opacity-80">· {activity}</span>}
     </p>
   );
 }
@@ -345,15 +366,21 @@ export function Fold({ title, body }: { title: string; body: string }) {
 function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
   const [open, setOpen] = useState(false);
   const failed = item.state === "failed";
+  const running = item.state === "running";
   return (
     <div className="relative text-sm">
-      <Clip color={failed ? "var(--cut)" : undefined} top={5} />
-      <button type="button" aria-expanded={open} disabled={!item.output} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 rounded text-left text-soft enabled:hover:text-ink">
-        <span className={`shrink-0 font-medium ${failed ? "text-cut" : ""}`}>{item.label}{failed && ", failed"}</span>
+      <Clip color={failed ? "var(--cut)" : undefined} top={5} solid={running} />
+      <button type="button" aria-expanded={open} disabled={!item.output && !item.detail} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 rounded text-left text-soft enabled:hover:text-ink">
+        <span className={`shrink-0 font-medium ${failed ? "text-cut" : running ? "text-ink" : ""}`}>{item.label}{failed ? ", failed" : running ? "…" : ""}</span>
         <span className="min-w-0 truncate font-mono text-[13px]">{item.detail}</span>
-        {item.output && <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
+        {(item.output || item.detail) && <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
       </button>
-      {open && <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap select-text">{item.output}</pre>}
+      {open && (
+        <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap select-text">
+          {item.detail && <>{item.detail}{item.output ? "\n\n---\n\n" : ""}</>}
+          {item.output || (running ? "Still running…" : "")}
+        </pre>
+      )}
     </div>
   );
 }

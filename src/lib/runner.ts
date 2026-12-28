@@ -327,8 +327,15 @@ export function allowMore(threadId: string, more?: number) {
 /** Leaves it where it stopped. */
 export const stayCapped = (threadId: string) => patchThread(threadId, () => ({ capped: undefined }));
 
-/** `past` holds the snapshots of the messages this one replaces. */
-async function takeTurn(threadId: string, { text, display = text, goal: asGoal, files = [], resumes }: Message, past: Save[] = []) {
+/** Resumes a stopped chat without adding a user message bubble. */
+export function continueTurn(threadId: string) {
+  const thread = threadById(threadId);
+  if (!thread || runOf(threadId)) return;
+  takeTurn(threadId, { text: "continue", display: "" }, [], true);
+}
+
+/** `past` holds the snapshots of the messages this one replaces. `silent` skips adding a visible user message. */
+async function takeTurn(threadId: string, { text, display = text, goal: asGoal, files = [], resumes }: Message, past: Save[] = [], silent = false) {
   const { agents, settings } = useStore.getState();
   const goal = asGoal && { ...asGoal, cap: asGoal.cap ?? settings.goalMaxTokens };
   const full = capOf(threadById(threadId)!, goal);
@@ -343,10 +350,10 @@ async function takeTurn(threadId: string, { text, display = text, goal: asGoal, 
   const known = shrinking || text.startsWith("/") ? { before: "", after: "" } : notesFor(threadById(threadId)!, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id);
   // A team's replies end in marks of their own.
   let prompt = (inTeam || text.startsWith("/") ? "" : briefing(threadById(threadId)!, agent)) + known.before + notes + text + (inTeam ? "" : known.after);
-  if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [display, ...files.map((f) => f.name)].join("\n"));
+  if (!silent && useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [display, ...files.map((f) => f.name)].join("\n"));
   const { sessions, at } = threadById(threadId)!;
   const asked = uid();
-  addItem(threadId, { id: asked, kind: "user", text: display, ...(display !== text && { sent: text }), ...(goal && { goal }), ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
+  if (!silent) addItem(threadId, { id: asked, kind: "user", text: display, ...(display !== text && { sent: text }), ...(goal && { goal }), ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
   const startedAt = Date.now();
   patchThread(threadId, () => ({ status: "working", startedAt, updatedAt: startedAt, settled: false, limited: undefined, capped: undefined }));
 
