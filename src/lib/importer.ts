@@ -6,7 +6,7 @@ import { folderFor, go, uid, useStore } from "./store";
 import type { Agent, Head, Item, Mode, Model, Thread } from "./types";
 
 /** Apps that keep their chats on this computer. */
-export type ImportFrom = "claude" | "codex" | "agy";
+export type ImportFrom = "claude" | "codex" | "agy" | "droid";
 /** Services that send a copy of theirs as a file. */
 export type ExportFrom = "claude" | "chatgpt";
 
@@ -102,9 +102,10 @@ function agentFor(from: ImportFrom | ExportFrom) {
   const { agents } = useStore.getState();
   if (from === "claude") return claudeAgent(agents);
   if (from === "agy") return agents.find(isAgy);
+  if (from === "droid") return agents.find((a) => /\bdroid(\.exe)?$/i.test(a.command)) ?? claudeAgent(agents) ?? agents[0];
   return agents.find((a) => a.driver === "codex" && !a.server) ?? agents.find((a) => a.driver === "codex");
 }
-const NAMES = { claude: "Claude", codex: "Codex", chatgpt: "Codex", agy: "Gemini" };
+const NAMES = { claude: "Claude", codex: "Codex", chatgpt: "Codex", agy: "Gemini", droid: "Factory Droid" };
 
 /** The Claude that uses the person's own account, or failing that any that works the same way. */
 export const claudeAgent = (agents: Agent[]) => agents.find((a) => a.driver === "claude" && !a.server) ?? agents.find((a) => a.driver === "claude");
@@ -135,13 +136,14 @@ async function fromDesktop(chat: DesktopChat, from: ImportFrom, agent: Agent): P
   const rooted = !chat.loose && (chat.here || (await native.folderExists(root)));
   const project = rooted ? projectFor(root) : undefined;
   const cwd = chat.here ? chat.cwd : (project?.path ?? (await ownFolder(chat.title, start.id)));
+  const droidAgent = from === "droid" && /\bdroid(\.exe)?$/i.test(agent.command);
   return {
     ...start,
     projectId: project?.id ?? "",
     folder: project && folderFor(project.id),
     cwd,
-    model: agent.server || !chat.model ? "" : from === "claude" ? modelFor(chat.model, known) : chat.model,
-    effort: chat.effort,
+    model: agent.server || !chat.model || (from === "droid" && !droidAgent) ? "" : from === "claude" ? modelFor(chat.model, known) : chat.model,
+    effort: from === "droid" && !droidAgent ? "" : chat.effort,
     mode: MODES[chat.mode] ?? (from === "claude" ? "ask" : start.mode),
     plan: chat.mode === "plan",
     settled: chat.archived,

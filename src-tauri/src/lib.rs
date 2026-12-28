@@ -6,6 +6,7 @@ mod git;
 mod import;
 mod import_agy;
 mod import_codex;
+mod import_droid;
 mod notify;
 mod preview;
 mod project;
