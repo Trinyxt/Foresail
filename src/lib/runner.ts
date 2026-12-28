@@ -62,6 +62,9 @@ export const hopsOf = (run: string) => runs.get(run)?.hops ?? 0;
 
 export const runOf = (threadId: string) => [...runs].find(([, r]) => r.threadId === threadId)?.[0];
 
+/** When a chat's agent last let anything be heard. */
+export const heardAt = (threadId: string) => runs.get(runOf(threadId) ?? "")?.heard;
+
 /** How long output is gathered up before it's shown. */
 const FRAME = 33;
 
@@ -702,6 +705,18 @@ export function send(threadId: string, text: string, files: Attachment[] = [], p
   if (command) runShell(threadId, command);
   else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, display, goal, files, from }] }));
   else takeTurn(threadId, { text, display, goal, files, from }, past);
+}
+
+/** Whether a chat's last turn was stopped by the person, with nothing said since. */
+export function canContinue(thread: Pick<Thread, "status" | "items" | "queue" | "limited" | "capped">) {
+  const last = thread.items.at(-1);
+  return last?.kind === "end" && !!last.stopped && thread.status !== "working" && thread.status !== "waiting" && !thread.queue.length && !thread.limited && !thread.capped;
+}
+
+/** Carries on with it. That's a message like any other, so what it changes can be undone. */
+export function continueTurn(threadId: string) {
+  const thread = threadById(threadId);
+  if (thread && !runOf(threadId) && canContinue(thread)) takeTurn(threadId, { text: "Carry on from where you were stopped.", display: "Continue" });
 }
 
 /** Notes that another chat wants to hear how this turns out. */

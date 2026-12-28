@@ -41,7 +41,7 @@ export function Dot({ color, className = "" }: { color: string; className?: stri
   return <span aria-hidden className={`inline-block h-2.5 w-1.5 shrink-0 rounded-[2px] ${className}`} style={{ background: color }} />;
 }
 
-export const WorkingText = () => <span className="working">Working</span>;
+export const WorkingText = ({ children = "Working" }: { children?: string }) => <span className="working">{children}</span>;
 
 /** A button that opens a small panel next to it. */
 export function Popover({ label, trigger, children, up: usual = true, align = "left", width = 240, onOpen, wide }: {

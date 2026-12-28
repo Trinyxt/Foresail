@@ -206,7 +206,7 @@ export type Item =
   | { id: string; kind: "thinking"; text: string; live?: boolean }
   /** It kept failing in the same way. `told` is whether the app has said so to the agent. */
   | { id: string; kind: "stuck"; what: string; times: number; told: boolean }
-  | { id: string; kind: "tool"; label: string; detail: string; output?: string; state: "running" | "done" | "failed" }
+  | { id: string; kind: "tool"; label: string; detail: string; output?: string; state: "running" | "done" | "failed"; startedAt?: number }
   /** A subagent, with what it did. `task` is the short name of its work and `type` the kind of agent it is. */
   | { id: string; kind: "helper"; task: string; type?: string; prompt?: string; steps: Item[]; state: "running" | "done" | "failed" | "stopped"; startedAt: number; seconds?: number; /** The agent carries on while it works. */ background?: boolean; /** What Claude calls it, for stopping it. */ taskId?: string; /** What it reported, if that isn't among its steps. */ reply?: string }
   /** `helper` is the task of the subagent that wants to know. */

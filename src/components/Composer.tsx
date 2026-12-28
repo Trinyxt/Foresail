@@ -1,5 +1,5 @@
 import { isRemote, placeOf } from "../lib/places";
-import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, ShieldCheck, Stop } from "@phosphor-icons/react";
+import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, Play, ShieldCheck, Stop } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppCommand } from "../lib/commands";
 import { attachFile, attachPath } from "../lib/files";
@@ -14,13 +14,15 @@ import { ModelList } from "./ModelList";
 import { ProfileOptions } from "./Profiles";
 import { Dot, IconButton, Option, Popover, sends } from "./ui";
 
-export function Composer({ id, placeholder, controls, onSend, onStop, large, autoFocus = true, folder, commands, onCommands }: {
+export function Composer({ id, placeholder, controls, onSend, onStop, onContinue, large, autoFocus = true, folder, commands, onCommands }: {
   /** Whose unsent message this is. */
   id: string;
   placeholder: string;
   controls: ReactNode;
   onSend: (text: string, files: Attachment[]) => void | Promise<void>;
   onStop?: () => void;
+  /** There's a turn that was stopped, to carry on with. */
+  onContinue?: () => void;
   large?: boolean;
   autoFocus?: boolean;
   /** Whose files "@" offers. */
@@ -177,6 +179,7 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
 
   const empty = !text.trim() && !files.length;
   const showStop = onStop && empty;
+  const showContinue = !showStop && onContinue && empty;
   return (
     <div ref={frame} data-composer className="relative rounded-2xl bg-raised shadow-lift ring-1 ring-line transition-shadow focus-within:ring-ink/40">
       {listed && <CommandList most={room} commands={matches} at={chosen} typed={typed} below={large} onPoint={setAt} onChoose={(c) => choose(c, true)} />}
@@ -227,13 +230,13 @@ export function Composer({ id, placeholder, controls, onSend, onStop, large, aut
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">{controls}</div>
         <button
           type="button"
-          aria-label={showStop ? "Stop the agent" : shell ? "Run" : "Send"}
-          title={showStop ? "Stop the agent (Esc)" : `${shell ? "Run" : "Send"} (${sendKeys})`}
-          disabled={!showStop && (empty || busy || adding > 0)}
-          onClick={showStop ? onStop : () => submit()}
+          aria-label={showStop ? "Stop the agent" : showContinue ? "Continue" : shell ? "Run" : "Send"}
+          title={showStop ? "Stop the agent (Esc)" : showContinue ? "Continue where it stopped" : `${shell ? "Run" : "Send"} (${sendKeys})`}
+          disabled={showContinue ? busy : !showStop && (empty || busy || adding > 0)}
+          onClick={showStop ? onStop : showContinue ? onContinue : () => submit()}
           className="grid size-9 shrink-0 place-items-center rounded-lg bg-ink text-ground transition hover:opacity-85 active:scale-94 disabled:bg-ink/12 disabled:text-soft disabled:opacity-100"
         >
-          {showStop ? <Stop size={15} weight="fill" /> : <ArrowUp size={18} weight="bold" />}
+          {showStop ? <Stop size={15} weight="fill" /> : showContinue ? <Play size={15} weight="fill" /> : <ArrowUp size={18} weight="bold" />}
         </button>
       </div>
       {dragging && <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-2xl bg-raised text-sm font-medium ring-2 ring-ink ring-inset">Drop to attach</div>}

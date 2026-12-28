@@ -5,10 +5,11 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { allowMore, canSendNow, carryOnNow, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopShell } from "../lib/runner";
+import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopShell } from "../lib/runner";
 import { doing, lastAsk, type Helper } from "../lib/helpers";
 import { isStale } from "../lib/limits";
 import { removeNote } from "../lib/notes";
+import { busyWith } from "../lib/doing";
 import { go, patchThread, showSubagents, threadById, useHead, useStore } from "../lib/store";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { mark } from "../lib/search";
@@ -38,6 +39,8 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
   const agent = agents.find((a) => a.id === thread?.agentId);
   const team = !!agent && canTeam(agent) && !!thread?.team;
   const busy = thread?.status === "working" || thread?.status === "waiting";
+
+  const stopped = useStore((s) => { const t = s.threads.find((t) => t.id === id); return !!t && canContinue(t); });
 
   const host = placeOf(thread?.cwd ?? "")?.host;
   // Opens the connection before it's needed, and finds out where home is.
@@ -72,6 +75,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             onCommands={() => refreshCommands(agent, thread.cwd)}
             onSend={(text, files) => (setAway(false), send(id, text, files))}
             onStop={busy ? () => stop(id) : undefined}
+            onContinue={stopped ? () => (setAway(false), continueTurn(id)) : undefined}
             controls={
               <>
                 <ChatRunsOn thread={thread} busy={busy} />
@@ -217,7 +221,7 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
           const last = i === shown.length - 1;
           return <WireColor key={item.id} value={wires[start + i] ?? color}><Entry item={item} threadId={id} last={last} failed={last && thread.status === "failed"} /></WireColor>;
         })}
-        {thread.status === "working" && <Working since={thread.startedAt ?? Date.now()} />}
+        {thread.status === "working" && <Working thread={thread} items={all} />}
         {thread.queue.map((q, i) => (
           <div key={i} className="flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line">
             <p className="line-clamp-6 min-w-0 flex-1 whitespace-pre-wrap">{q.from && <span className="block text-[13px]">From {q.from.title}</span>}{q.display || q.text || q.files?.map((f) => f.name).join(", ")}</p>
@@ -230,17 +234,28 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
   );
 }
 
-function Working({ since }: { since: number }) {
+const minutes = (ms: number) => { const m = Math.floor(ms / 60_000); return m >= 60 && m % 60 === 0 ? (m === 60 ? "1 hour" : `${m / 60} hours`) : `${m} minutes`; };
+
+function Working({ thread, items }: { thread: Head; items: Item[] }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, []);
+  const now = Date.now();
+  const time = (ms: number) => duration(Math.max(0, Math.round(ms / 1000)));
+  const { what, since, quiet, stopsAt } = busyWith({ id: thread.id, items }, now);
+  const all = now - (thread.startedAt ?? now);
+  // Not said twice when the whole turn is this one step.
+  const both = !!since && now - since >= 10_000 && all - (now - since) >= 10_000;
   return (
-    <p role="status" className="flex gap-2 pt-1 text-sm text-soft">
-      <WorkingText />
-      <span className="tabular-nums">{duration(Math.max(0, Math.round((Date.now() - since) / 1000)))}</span>
-    </p>
+    <div className="pt-1 text-sm text-soft tabular-nums">
+      <p className="flex flex-wrap gap-x-2">
+        <span role="status"><WorkingText>{what}</WorkingText></span>
+        <span>{both ? `${time(now - since)}, ${time(all)} in total` : time(all)}</span>
+      </p>
+      {quiet && <p className="mt-0.5 text-[13px]">{`Nothing new for ${minutes(quiet)}.${stopsAt ? ` Foresail stops it at ${minutes(stopsAt)}, which you can change in Settings.` : ""}`}</p>}
+    </div>
   );
 }
 
@@ -352,16 +367,25 @@ function OpenChat({ said = "" }: { said?: string }) {
 function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
   const [open, setOpen] = useState(false);
   const failed = item.state === "failed";
+  const running = item.state === "running";
+  // One line has no room for all of it.
+  const long = item.detail.length > 60 || item.detail.includes("\n");
+  const more = !!item.output || long;
   return (
     <div className="relative text-sm">
-      <Clip color={failed ? "var(--cut)" : undefined} top={5} />
-      <button type="button" aria-expanded={open} disabled={!item.output} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 rounded text-left text-soft enabled:hover:text-ink">
-        <span className={`shrink-0 font-medium ${failed ? "text-cut" : ""}`}>{item.label}{failed && ", failed"}</span>
+      <Clip color={failed ? "var(--cut)" : undefined} top={5} solid={running} />
+      <button type="button" aria-expanded={open} disabled={!more} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 rounded text-left text-soft enabled:hover:text-ink">
+        <span className={`shrink-0 font-medium ${failed ? "text-cut" : running ? "text-ink" : ""}`}>{item.label}{failed && ", failed"}</span>
         <span className="min-w-0 truncate font-mono text-[13px]">{item.detail}</span>
-        {item.output && <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
+        {more && <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
       </button>
       {/^(Start a subchat|Message chat)$/.test(item.label) && <OpenChat said={item.output} />}
-      {open && <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap select-text">{item.output}</pre>}
+      {open && more && (
+        <div className="mt-2 max-h-72 divide-y divide-line overflow-auto rounded-lg bg-sunk px-4 font-mono text-[13px] leading-relaxed select-text">
+          {long && <pre className="py-3 break-words whitespace-pre-wrap">{item.detail}</pre>}
+          {item.output && <pre className="py-3 break-words whitespace-pre-wrap">{item.output}</pre>}
+        </div>
+      )}
     </div>
   );
 }

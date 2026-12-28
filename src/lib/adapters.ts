@@ -1,3 +1,4 @@
+import { startsWriting, stopsWriting } from "./doing";
 import { answerHere, describeOwn, noteFor, openBridge, OURS, toolsOf } from "./bridge";
 import { insideOf, isRemote, placeName } from "./places";
 import { agyArgs, agyCoderArgs, isAgy } from "./agy";
@@ -267,7 +268,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
     if (tool) used(tool);
     return block.name === "Agent" || block.name === "Task"
       ? { id: block.id, kind: "helper", task: block.input?.description ?? "", type: block.input?.subagent_type, prompt: block.input?.prompt, steps: [], state: "running", startedAt: Date.now() }
-      : { id: block.id, kind: "tool", ...describeTool(block.name, block.input, cwd), state: "running" };
+      : { id: block.id, kind: "tool", ...describeTool(block.name, block.input, cwd), state: "running", startedAt: Date.now() };
   };
   /** What each of its replies took. One comes in several pieces, which all say the same. */
   const replies = new Map<string, Tokens>();
@@ -359,6 +360,12 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
         size = 0;
         if (!fresh) fill(id, agent.id, undefined);
         addItem(id, { id: uid(), kind: "text", agentId: agent.id, text: "The conversation so far has been summarised to free up space." });
+      } else if (m.type === "stream_event" && m.event?.type === "content_block_start") {
+        const { type, name } = m.event.content_block ?? {};
+        if (type === "text" || type === "thinking") startsWriting(id, run, type);
+        if (type === "tool_use") startsWriting(id, run, "tool", describeTool(name, {}, cwd).label);
+      } else if (m.type === "stream_event" && /^(content_block|message)_stop$/.test(m.event?.type)) {
+        stopsWriting(id);
       } else if (m.type === "stream_event" && m.event?.type === "content_block_delta") {
         if (m.event.delta.type === "text_delta") text.append(m.event.delta.text);
         if (m.event.delta.type === "thinking_delta") thinking.append(m.event.delta.thinking);
@@ -585,8 +592,8 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
       if (!it || !/^item\./.test(m.type)) return;
       const finished = m.type === "item.completed";
       const upsert = (item: Extract<Item, { kind: "tool" }>) => {
-        if (threadById(id)?.items.some((i) => i.id === item.id)) patchItem(id, (i) => i.id === item.id, () => item);
-        else addItem(id, item);
+        if (threadById(id)?.items.some((i) => i.id === item.id)) patchItem(id, (i) => i.id === item.id, (i) => ({ ...item, startedAt: i.kind === "tool" ? i.startedAt : undefined }));
+        else addItem(id, { ...item, startedAt: Date.now() });
       };
       // Codex numbers items from zero on every turn, so the item count keeps the ids unique.
       const key = `${thread.items.length}:${it.id}`;

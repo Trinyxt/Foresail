@@ -21,15 +21,18 @@ import { RunsOn } from "./RunsOn";
 import { Composer, ModePicker, ProjectPicker, Toggle } from "./Composer";
 
 const DROP = 104;
+/** The most room one agent gets, so a few of them stay together. */
+const COLUMN = 150;
 
 /** Wires from the message box down to each chosen agent. */
 function Fan({ width, columns, picked }: { width: number; columns: number; picked: { id: string; color: string; column: number }[] }) {
   const mid = (picked.length - 1) / 2;
+  const row = Math.min(width, columns * COLUMN);
   return (
     <svg aria-hidden width={width} height={DROP} className="block overflow-visible">
       <AnimatePresence>
         {picked.map((p, k) => {
-          const to = ((p.column + 0.5) * width) / columns;
+          const to = (width - row) / 2 + ((p.column + 0.5) * row) / columns;
           const port = width / 2 + (k - mid) * 9;
           // An agent almost straight below gets a straight wire instead of a tiny kink.
           const from = Math.abs(to - port) < 16 ? to : port;
@@ -57,8 +60,10 @@ export function Home() {
   const place = placeOf(project?.path ?? "");
   const ready = readyAt({ found, keys }, project?.path);
   const usable = (id: string) => !problemWith(agents.find((a) => a.id === id), ready);
+  // Ones that aren't installed are on the Agents page, and turn up here once they are.
+  const shown = agents.filter((a) => found[a.command] !== null);
   const jobs = (id: string) => (draft.team ? ROLES.filter((r) => roleAgent(settings.team, r.id, agents)?.id === id).map((r) => r.name) : []);
-  const picked = agents.map((a, i) => ({ id: a.id, color: a.color, column: i })).filter((a) => (draft.team ? jobs(a.id).length > 0 : draft.agentIds.includes(a.id)) && usable(a.id));
+  const picked = shown.map((a, i) => ({ id: a.id, color: a.color, column: i })).filter((a) => (draft.team ? jobs(a.id).length > 0 : draft.agentIds.includes(a.id)) && usable(a.id));
   // Commands belong to an agent, so with several chosen the first one that has any sets the list.
   const chosen = picked.flatMap((p) => agents.find((a) => a.id === p.id) ?? []);
   const speaker = (draft.team ? roleAgent(settings.team, "plan", agents) : chosen.find((a) => a.driver === "claude")) ?? chosen[0];
@@ -100,7 +105,7 @@ export function Home() {
     try {
       const now = useStore.getState();
       if (now.draft.projectId !== "" && !now.projects.some((p) => p.id === now.draft.projectId) && !(await addProject())) throw new Error("Choose a folder first, or pick No folder.");
-      if (!picked.length) throw new Error("Pick an installed agent below first.");
+      if (!picked.length) throw new Error(shown.length ? "Pick an agent first." : "None of your agents are installed yet. Click Add to set one up.");
       if (!draft.team) setDraft({ agentIds: picked.map((p) => p.id) });
       await start();
     } catch (e) {
@@ -135,9 +140,9 @@ export function Home() {
             </>
           }
         />
-        {width > 0 && <Fan width={width} columns={agents.length + 1} picked={picked} />}
-        <div role="group" aria-label="Agents" className="grid" style={{ gridTemplateColumns: `repeat(${agents.length + 1}, minmax(0, 1fr))` }}>
-          {agents.map((a, i) => {
+        {width > 0 && <Fan width={width} columns={shown.length + 1} picked={picked} />}
+        <div role="group" aria-label="Agents" className="mx-auto grid" style={{ maxWidth: (shown.length + 1) * COLUMN, gridTemplateColumns: `repeat(${shown.length + 1}, minmax(0, 1fr))` }}>
+          {shown.map((a, i) => {
             const on = picked.some((p) => p.id === a.id);
             const missing = problemWith(a, ready);
             return (
@@ -152,13 +157,13 @@ export function Home() {
                 <Popover
                   label={`Model for ${a.name}`}
                   width={290}
-                  align={i > agents.length / 2 ? "right" : "left"}
+                  align={i > shown.length / 2 ? "right" : "left"}
                   trigger={<><span className="truncate" title={modelsOf(a, catalogs).find((m) => m.id === draft.models[a.id])?.name}>{modelsOf(a, catalogs).find((m) => m.id === (draft.models[a.id] ?? ""))?.name ?? draft.models[a.id]}</span><CaretDown size={11} className="shrink-0" /></>}
                 >
                   {(close) => <ModelList agent={a} value={draft.models[a.id] ?? ""} onPick={(m) => (setDraft({ models: { ...draft.models, [a.id]: m } }), close())} />}
                 </Popover>
               )}
-              {on && !draft.team && <EffortPicker agent={a} model={draft.models[a.id] ?? ""} value={draft.efforts[a.id]} align={i > agents.length / 2 ? "right" : "left"} onPick={(e) => setDraft({ efforts: { ...draft.efforts, [a.id]: e } })} />}
+              {on && !draft.team && <EffortPicker agent={a} model={draft.models[a.id] ?? ""} value={draft.efforts[a.id]} align={i > shown.length / 2 ? "right" : "left"} onPick={(e) => setDraft({ efforts: { ...draft.efforts, [a.id]: e } })} />}
               </div>
             );
           })}

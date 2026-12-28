@@ -1,5 +1,13 @@
 # What's new
 
+## 0.21.0 (2026-12-28)
+
+- See what an agent is doing while it works, such as "Running a command" or "Writing to a file", and how long it's been at it. It used to only say "Working"
+- When nothing new has come in for 2 minutes, the chat says so, and when Foresail will stop the agent
+- Continue where an agent was stopped, with the button that shows up in the message box. Thanks to Trinyxt for this one and the next
+- The step an agent is on stands out, and you can open any step to read the whole command
+- The new chat page only shows agents you have installed. The rest are on the Agents page
+
 ## 0.20.0 (2026-12-28)
 
 - Import chats from Factory Droid. Pick Droid under Import, and carry on with any of your agents. Thanks to Trinyxt for adding this
