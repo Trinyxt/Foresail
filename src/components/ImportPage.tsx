@@ -9,7 +9,7 @@ import { ago, Button } from "./ui";
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
-type App = "claude" | "gpt" | "agy";
+type App = "claude" | "gpt" | "agy" | "droid";
 interface Here { from: ImportFrom; kind: string; none: string }
 interface Sent { from: ExportFrom; kind: string; why: string; steps: string[] }
 
@@ -35,6 +35,7 @@ const APPS: Record<App, { name: string; here: Here; sent?: Sent }> = {
     },
   },
   agy: { name: "agy", here: { from: "agy", kind: "", none: "No agy chats on this computer. Chats you start with agy in a terminal show up here." } },
+  droid: { name: "Factory Droid", here: { from: "droid", kind: "", none: "No Factory Droid chats on this computer." } },
 };
 
 export function ImportPage() {
@@ -45,7 +46,7 @@ export function ImportPage() {
     <>
       <p className="mb-4 text-sm text-soft">Copies chats into Foresail so you can read them and carry on here. The originals in {name} stay as they are.</p>
       <div className="mb-4 flex flex-wrap gap-3">
-        <Choice label="Import from" value={app} options={[["claude", "Claude"], ["gpt", "GPT"], ["agy", "Gemini"]]} onPick={setApp} />
+        <Choice label="Import from" value={app} options={[["claude", "Claude"], ["gpt", "GPT"], ["agy", "Gemini"], ["droid", "Droid"]]} onPick={setApp} />
         {sent && <Choice label="Which chats" value={file ? 1 : 0} options={[[0, here.kind], [1, sent.kind]]} onPick={(v) => setFile(v === 1)} />}
       </div>
       {file && sent ? <SentChats key={sent.from} {...sent} /> : <ChatsHere key={here.from} {...here} />}

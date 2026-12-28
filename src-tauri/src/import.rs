@@ -82,6 +82,7 @@ pub struct Places {
     pub codex_loose: PathBuf,
     /// The terminal version and the desktop app each have their own.
     pub agy: Vec<PathBuf>,
+    pub droid: PathBuf,
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -90,6 +91,7 @@ pub enum From {
     Claude,
     Codex,
     Agy,
+    Droid,
 }
 
 /// Only for looking. The app it belongs to can be using it at the same time.
@@ -108,7 +110,7 @@ fn places(app: &AppHandle) -> Result<Places, String> {
     #[cfg(debug_assertions)]
     if let Ok(dir) = std::env::var("FORESAIL_IMPORT_FROM") {
         let dir = Path::new(&dir);
-        return Ok(Places { desktop: dir.join("Claude"), projects: dir.join("projects"), codex: dir.join("codex"), codex_loose: dir.join("loose"), agy: vec![dir.join("agy")] });
+        return Ok(Places { desktop: dir.join("Claude"), projects: dir.join("projects"), codex: dir.join("codex"), codex_loose: dir.join("loose"), agy: vec![dir.join("agy")], droid: dir.join("droid") });
     }
     let path = app.path();
     let home = path.home_dir().map_err(|e| e.to_string())?;
@@ -118,6 +120,7 @@ fn places(app: &AppHandle) -> Result<Places, String> {
         codex: std::env::var_os("CODEX_HOME").filter(|d| !d.is_empty()).map_or_else(|| home.join(".codex"), PathBuf::from),
         codex_loose: path.document_dir().unwrap_or_else(|_| home.join("Documents")).join("Codex"),
         agy: ["antigravity-cli", "antigravity"].map(|d| home.join(".gemini").join(d)).to_vec(),
+        droid: home.join(".factory").join("sessions"),
     })
 }
 
@@ -186,6 +189,7 @@ pub fn import_sessions(app: AppHandle, from: From) -> Result<Vec<Session>, Strin
         From::Claude => claude_sessions(&places),
         From::Codex => crate::import_codex::list(&places),
         From::Agy => crate::import_agy::list(&places),
+        From::Droid => crate::import_droid::list(&places),
     };
     let mut seen = HashSet::new();
     sessions.sort_by(|a, b| b.at.cmp(&a.at));
@@ -383,6 +387,7 @@ pub fn import_session(app: AppHandle, from: From, id: String) -> Result<Conversa
     match from {
         From::Codex => return crate::import_codex::read(&places, &id),
         From::Agy => return crate::import_agy::read(&places, &id),
+        From::Droid => return crate::import_droid::read(&places, &id),
         From::Claude => {}
     }
     let file = transcripts(&places.projects).remove(&id).ok_or("Its conversation isn't on this computer any more.")?;
