@@ -22,6 +22,9 @@ mod versions;
 
 use tauri::{Manager, RunEvent, WindowEvent};
 
+/// Whether ssh started this to ask something, and how to end if so.
+pub use ssh::answer as answer_ssh;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -75,7 +78,12 @@ pub fn run() {
             remote::remote_load,
             remote::remote_save,
             ssh::ssh_check,
-            ssh::ssh_console,
+            ssh::ssh_check_key,
+            ssh::ssh_keys,
+            ssh::ssh_use_key,
+            ssh::ssh_answer,
+            ssh::ssh_forget,
+            ssh::ssh_recall,
             ssh::ssh_folders,
             ssh::ssh_hosts,
             ssh::ssh_upload,

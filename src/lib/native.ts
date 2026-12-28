@@ -9,6 +9,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
+/** Something ssh wants to know before it connects. */
+export interface SshAsk { question: string; kind: "trust" | "password" | "passphrase" | "other" }
+
 export const desktop = isTauri();
 
 export interface StartOptions {
@@ -163,9 +166,21 @@ const real = {
   previewPicture: (id: string | null) => invoke<ArrayBuffer>("preview_picture", { id }),
   /** Names from the person's own SSH settings. */
   sshHosts: () => invoke<string[]>("ssh_hosts"),
-  sshCheck: (host: string, commands: string[]) => invoke<{ home: string; found: Record<string, string | null> }>("ssh_check", { host, commands }),
+  sshCheck: (host: string, commands: string[]) => invoke<{ asks: SshAsk | null; home: string; found: Record<string, string | null> }>("ssh_check", { host, commands }),
+  /** Keys in the person's own .ssh folder. */
+  sshKeys: () => invoke<string[]>("ssh_keys"),
+  /** Whether ssh can use a file as a key. Gives the private half when the public one was picked. */
+  sshCheckKey: (path: string) => invoke<string>("ssh_check_key", { path }),
+  /** Which key a computer is reached with, until the app closes. Null is whatever ssh would use. */
+  sshUseKey: (host: string, key: string | null) => invoke<void>("ssh_use_key", { host, key }),
+  pickKey: () => open({ title: "Choose a private key" }) as Promise<string | null>,
   sshFolders: (host: string, path: string) => invoke<string[]>("ssh_folders", { host, path }),
-  sshConsole: (host: string) => invoke<void>("ssh_console", { host }),
+  /** Answers what ssh asked, for the next time it connects. */
+  sshAnswer: (host: string, question: string, answer: string, keep: boolean) => invoke<void>("ssh_answer", { host, question, answer, keep }),
+  /** Lets go of a computer's saved password. */
+  sshForget: (host: string) => invoke<void>("ssh_forget", { host }),
+  /** Brings back saved passwords when the app starts. */
+  sshRecall: (hosts: string[]) => invoke<void>("ssh_recall", { hosts }),
   /** Copies a file there, and says where it is now. */
   sshUpload: (host: string, path: string) => invoke<string>("ssh_upload", { host, path }),
   dataDir: () => appDataDir(),

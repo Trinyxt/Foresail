@@ -1,4 +1,4 @@
-import { isRemote, placeName } from "../lib/places";
+import { isRemote, placeOf } from "../lib/places";
 import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, ShieldCheck, Stop } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppCommand } from "../lib/commands";
@@ -303,18 +303,20 @@ const Caret = () => <CaretDown size={11} className="shrink-0" />;
 export function ProjectPicker({ value, onPick, onAdd }: { value: string | null; onPick: (id: string) => void; onAdd: () => void }) {
   const projects = useStore((s) => s.projects);
   const current = projects.find((p) => p.id === value);
+  // Only those on the computer that's picked.
+  const host = placeOf(current?.path ?? "")?.host;
+  const here = projects.filter((p) => placeOf(p.path)?.host === host);
   return (
     <Popover label="Folder" up={false} width={300} trigger={<><FolderSimple size={16} className="shrink-0" /><span className="truncate">{current?.name ?? (value === "" ? "No folder" : "Choose a folder")}</span><Caret /></>}>
       {(close) => (
         <>
-          {projects.map((p) => (
-            <Option key={p.id} checked={p.id === value} hint={<span className="block truncate">{placeName(p.path)}</span>} onSelect={() => (onPick(p.id), close())}>{p.name}</Option>
+          {here.map((p) => (
+            <Option key={p.id} checked={p.id === value} hint={<span className="block truncate">{placeOf(p.path)?.folder ?? p.path}</span>} onSelect={() => (onPick(p.id), close())}>{p.name}</Option>
           ))}
           {/* Stays in reach, however many projects there are. */}
-          <div className={projects.length ? "sticky -bottom-1.5 -mb-1.5 mt-1.5 border-t border-line bg-raised py-1.5" : ""}>
-            <Option checked={value === ""} hint="Just a chat. Files it makes go in a place of its own." onSelect={() => (onPick(""), close())}>No folder</Option>
-            <Option onSelect={() => (close(), onAdd())}>{projects.length ? "Add another folder" : "Choose a folder"}</Option>
-            <Option hint="Over SSH" onSelect={() => (close(), useStore.setState({ placing: true }))}>Folder on another computer</Option>
+          <div className={here.length ? "sticky -bottom-1.5 -mb-1.5 mt-1.5 border-t border-line bg-raised py-1.5" : ""}>
+            {!host && <Option checked={value === ""} hint="Just a chat. Files it makes go in a place of its own." onSelect={() => (onPick(""), close())}>No folder</Option>}
+            <Option onSelect={() => (close(), host ? useStore.setState({ placing: { host } }) : onAdd())}>{here.length ? "Add another folder" : "Choose a folder"}</Option>
           </div>
         </>
       )}

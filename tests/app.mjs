@@ -28,6 +28,7 @@ const answers = {
     setTimeout(() => rust.alive.has(o.run) && rust.agent({ ...o, say, print, exit }), 5);
   },
   agent_stop: ({ run }) => void rust.alive.delete(run),
+  ssh_check: () => rust.ssh(),
   ssh_upload: ({ path }) => `/up/${path.split(/[\\/]/).pop()}`,
   snapshot: ({ cwd }) => ({ root: cwd, id: String(rust.snapshots.push({ ...rust.files }) - 1) }),
   files_changed: ({ turn }) => same(rust.snapshots[turn.before], rust.snapshots[turn.after]),

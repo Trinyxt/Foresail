@@ -1,5 +1,14 @@
 # What's new
 
+## 0.18.1 (2026-12-28)
+
+- Pick where agents run under "Runs on", below the message box: this PC, or any computer you've added over SSH. Each one has a name and its own settings
+- Move a chat you've already started to another computer, or back to this PC. The agent is told the conversation so far. Files stay where they are
+- Sign in with a password, or unlock a key that has a passphrase. Foresail asks when it needs one, and can remember it in Windows Credential Manager
+- The first time you connect to a computer, Foresail shows its fingerprint and asks if it's the right one, instead of opening a console window
+- Pick which SSH key each computer uses. Foresail only keeps where the file is, never the key
+- Clearer messages when a key can't be used, such as PuTTY keys, or ones other people on your PC can open
+
 ## 0.18.0 (2026-12-28)
 
 - Work on another computer over SSH. Choose "Folder on another computer" in the folder menu, and agents, the terminal, changes, commits and separate copies all happen there. It has to run Linux or macOS with your agents installed

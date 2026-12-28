@@ -44,7 +44,7 @@ In a version like 0.14.2:
 - **Keep the winner.** Compare what each one changed and bring the version you like into your project.
 - **Teams.** One model plans, another writes the code and a third checks it. They can be from different companies.
 - **Subagents.** `/swarm` splits a big task between lots of subagents. A panel on the side shows what each is doing, step by step. They can use a cheaper model than the chat, which you pick in Settings.
-- **On another computer.** Pick a folder on a Linux or macOS computer you can reach over SSH, and agents work there instead, with its files, terminal and Git.
+- **On another computer.** Pick a folder on a Linux or macOS computer you can reach over SSH, and agents work there instead, with its files, terminal and Git. Pick it under "Runs on", for a new chat or one you've already started. Keys, passphrases and passwords all work.
 - **Goals.** `/goal` keeps an agent going until the task is done and checked, for as many rounds as you allow.
 
 ### Stay in charge
@@ -142,7 +142,7 @@ Foresail itself only goes online for these:
 - **Services you added an API key for,** to list their models.
 - **Pictures from the web,** when an agent puts one in a reply.
 
-- **Computers you add over SSH,** when you work on them. Foresail uses the `ssh` that comes with Windows, with your own keys and settings. API keys and tools saved in Foresail stay on your PC, so agents that need them can't run there.
+- **Computers you add over SSH,** when you work on them. Foresail uses the `ssh` that comes with Windows, with your own keys and settings. Passwords you have it remember are kept in Windows Credential Manager. API keys and tools saved in Foresail stay on your PC, so agents that need them can't run there.
 
 Undo and comparing versions only work on your own PC. Files you attach to a chat on another computer are copied to `.foresail/files` there.
 

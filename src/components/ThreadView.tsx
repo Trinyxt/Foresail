@@ -16,10 +16,13 @@ import { useProfileIn } from "../lib/profiles";
 import { canUndo } from "../lib/undo";
 import { count, isLong, totalOf } from "../lib/usage";
 import { shrink } from "../lib/workflows";
+import { checkHost } from "../lib/hosts";
+import { placeOf } from "../lib/places";
 import type { Agent, Head, Item } from "../lib/types";
 import GradualBlur from "./bits/GradualBlur";
 import { FileChip } from "./FileChip";
 import { Prose } from "./Prose";
+import { ChatRunsOn } from "./RunsOn";
 import { TeamPicker } from "./TeamPicker";
 import { TerminalDrawer } from "./TerminalDrawer";
 import { EffortPicker } from "./EffortPicker";
@@ -35,6 +38,12 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
   const agent = agents.find((a) => a.id === thread?.agentId);
   const team = !!agent && canTeam(agent) && !!thread?.team;
   const busy = thread?.status === "working" || thread?.status === "waiting";
+
+  const host = placeOf(thread?.cwd ?? "")?.host;
+  // Which agents are on it isn't kept, so it's asked again each time the app runs.
+  useEffect(() => {
+    if (active && host && !useStore.getState().hosts[host]) checkHost(host).catch(() => {});
+  }, [active, host]);
 
   if (!thread) return <p className="m-auto text-soft">This chat has been deleted.</p>;
   return (
@@ -65,6 +74,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             onStop={busy ? () => stop(id) : undefined}
             controls={
               <>
+                <ChatRunsOn thread={thread} busy={busy} />
                 {!team && <AgentPicker agentId={thread.agentId} model={thread.model} folder={thread.cwd} profileId={thread.profileId} onProfile={(p) => (p ? useProfileIn(id, p) : patchThread(id, () => ({ profileId: undefined })))} onPick={(agentId, model) => patchThread(id, () => ({ agentId, model }))} />}
                 {!team && <EffortPicker agent={agent} model={thread.model} value={thread.effort} onPick={(effort) => patchThread(id, () => ({ effort }))} />}
                 {agent && canTeam(agent) && <TeamPicker on={team} onChange={(team) => patchThread(id, () => ({ team }))} />}

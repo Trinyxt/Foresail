@@ -47,6 +47,10 @@ export interface Settings {
   ownAccount: boolean;
   /** How Claude should act, in every chat. */
   instructions: string;
+  /** Computers to work on, besides this one. Missing until the first look at which there are. */
+  sshHosts?: SshHost[];
+  /** The key each computer is reached with, by its address. Only where the file is. */
+  sshKeys: Record<string, string>;
   /** Tools every agent can use. */
   shared: SharedTool[];
   profiles: Profile[];
@@ -98,7 +102,7 @@ export interface State {
   /** Pages each chat's terminal said are there, the newest first. */
   served: Record<string, string[]>;
   /** Choosing a folder on another computer. */
-  placing: boolean;
+  placing: Placing | null;
   /** What each agent said it offers, kept so the picker is full straight away next time. */
   catalogs: Record<string, Catalog>;
   /** Commands by agent and folder, read again each time the app runs. */
@@ -165,7 +169,7 @@ export const useStore = create<State>(() => ({
   draft: { projectId: null, agentIds: ["claude"], models: {}, efforts: {}, mode: "ask", plan: false, worktree: false, team: false },
   found: {},
   hosts: {},
-  placing: false,
+  placing: null,
   preview: null,
   previewWidth: 560,
   previews: {},
@@ -175,7 +179,7 @@ export const useStore = create<State>(() => ({
   limits: {},
   resets: {},
   keys: {},
-  settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, shared: [], profiles: [], checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], codex: [], skills: [] },
@@ -290,6 +294,18 @@ export const toggleTerminal = (id: string) => set((s) => ({ terminals: { ...s.te
 
 export const setDraft = (d: Partial<Draft>) => set((s) => ({ draft: { ...s.draft, ...d } }));
 
+/** What the window for other computers is open for. */
+export interface Placing {
+  /** Goes straight to its folders. Without one, a computer is added. */
+  host?: string;
+  /** Changes how it's connected to instead. */
+  edit?: boolean;
+  /** The chat that moves to the folder. Without one, it's for a new chat. */
+  threadId?: string;
+}
+
+export interface SshHost { /** As in an address: "me@box:2222". */ host: string; name: string }
+
 export const setSettings = (d: Partial<Settings>) => set((s) => ({ settings: { ...s.settings, ...d } }));
 
 export const patchTools = (fn: (log: State["toolLog"]) => State["toolLog"]) => set((s) => ({ toolLog: fn(s.toolLog) }));
@@ -305,13 +321,20 @@ const onAgy = (a: Agent): Agent => (a.driver === "text" && a.command === "gemini
 /** How the app used to get past another server's settings. It hid the person's tools and skills too. */
 const OLD_ACCOUNT_FIX = "--setting-sources=project,local";
 
-export async function addProject() {
+/** Asks for a folder on this computer. */
+export async function pickProject() {
   const path = await native.pickFolder();
   if (!path) return null;
   const existing = get().projects.find((p) => p.path === path);
   const project = existing ?? { id: uid(), name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, path };
   if (!existing) set((s) => ({ projects: [project, ...s.projects] }));
-  setDraft({ projectId: project.id });
+  return project;
+}
+
+/** Asks for one, for the next chat. */
+export async function addProject() {
+  const project = await pickProject();
+  if (project) setDraft({ projectId: project.id });
   return project;
 }
 

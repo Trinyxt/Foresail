@@ -3,7 +3,7 @@
 
 use crate::{agents::quiet, git::Change};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fmt::Write as _,
@@ -11,7 +11,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::Mutex,
+    sync::{Mutex, OnceLock},
     thread,
     time::{Duration, Instant},
 };
@@ -19,6 +19,34 @@ use tauri::{AppHandle, Manager};
 
 /// Where programs are on each computer, asked once while the app is open.
 static PATHS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// The key picked for each computer. The rest use whatever ssh would by itself.
+static KEYS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// What the person answered when ssh asked something, by computer.
+static ANSWERS: Mutex<Option<HashMap<String, Vec<Answer>>>> = Mutex::new(None);
+
+/// What ssh asked that hasn't been answered yet, by computer.
+static ASKED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// The name this app's entries have in Windows Credential Manager.
+static OWNER: OnceLock<String> = OnceLock::new();
+
+/// Set for the ssh program, which hands it on when it starts this app to ask something.
+const GIVEN: &str = "FORESAIL_SSH_ANSWERS";
+/// Comes before a question nobody has answered, among ssh's own messages.
+const ASKS: &str = "foresail-asks:";
+
+/// Only ever given to the very same question, word for word. Those say which computer or key they're about
+/// and show the fingerprint, so a password can't end up at a computer on the way, or at one that was swapped.
+#[derive(Clone, Serialize, Deserialize)]
+struct Answer {
+    question: String,
+    answer: String,
+    /// Kept for next time, once it has worked.
+    #[serde(default)]
+    keep: bool,
+}
 
 /// Answers are never this big, except for whole files.
 const MOST: u64 = 64 * 1024 * 1024;
@@ -54,10 +82,184 @@ fn program() -> Result<PathBuf, String> {
 }
 
 /// Tests use settings of their own, so they never touch the person's.
-fn own_settings() -> Vec<String> {
-    match std::env::var("FORESAIL_TEST_SSH") {
+fn own_settings(host: &str) -> Vec<String> {
+    let mut all = match std::env::var("FORESAIL_TEST_SSH") {
         Ok(file) if cfg!(debug_assertions) => vec!["-F".into(), file],
         _ => vec![],
+    };
+    if let Some(key) = KEYS.lock().unwrap().as_ref().and_then(|k| k.get(host)) {
+        all.extend(["-o".into(), identity(key), "-o".into(), "IdentitiesOnly=yes".into()]);
+    }
+    all
+}
+
+/// Written the way an ssh settings file has it, where a percent sign and a dollar sign mean something else.
+fn identity(key: &str) -> String {
+    format!("IdentityFile=\"{}\"", key.replace('\\', "/").replace('%', "%%"))
+}
+
+/// Picks the key a computer is reached with. None goes back to the usual ones.
+#[tauri::command(async)]
+pub fn ssh_use_key(host: String, key: Option<String>) {
+    let mut keys = KEYS.lock().unwrap();
+    let keys = keys.get_or_insert_default();
+    match key {
+        Some(key) => keys.insert(host, key),
+        None => keys.remove(&host),
+    };
+}
+
+/// What kind of file it is, from how it starts. The key itself isn't looked at.
+fn starts(path: &Path) -> String {
+    let mut head = vec![];
+    let _ = fs::File::open(path).and_then(|f| f.take(40).read_to_end(&mut head));
+    String::from_utf8_lossy(&head).into_owned()
+}
+
+fn is_key(path: &Path) -> bool {
+    let head = starts(path);
+    head.starts_with("-----BEGIN ") && head.contains("PRIVATE KEY")
+}
+
+fn check_key(path: &Path) -> Result<PathBuf, String> {
+    // The public half is easy to pick by mistake, and the other one is next to it.
+    let private = if path.extension().is_some_and(|e| e == "pub") { path.with_extension("") } else { path.to_path_buf() };
+    if is_key(&private) {
+        return if private.to_string_lossy().contains(['"', '$']) { Err("ssh can't use a file with a quote or a dollar sign in its name. Rename it, then pick it again.".into()) } else { Ok(private) };
+    }
+    if starts(&private).starts_with("PuTTY-User-Key-File") {
+        return Err("That's a PuTTY key, which ssh can't read. Open it in PuTTYgen, choose Export OpenSSH key under Conversions, and pick that file.".into());
+    }
+    Err(if private == path { "That isn't an SSH key. Pick the private key, the file without .pub at the end." } else { "That's only the public half of a key, and the private one isn't next to it." }.into())
+}
+
+/// Makes sure a file is a key ssh can use, and gives the private half when the public one was picked.
+#[tauri::command(async)]
+pub fn ssh_check_key(path: String) -> Result<String, String> {
+    check_key(Path::new(&path)).map(|p| p.display().to_string())
+}
+
+/// The keys in the person's .ssh folder.
+#[tauri::command(async)]
+pub fn ssh_keys(app: AppHandle) -> Vec<String> {
+    let folder = app.path().home_dir().map(|h| h.join(".ssh")).unwrap_or_default();
+    let mut all: Vec<String> = fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && check_key(p).is_ok_and(|k| k == *p)).map(|p| p.display().to_string()).collect();
+    all.sort();
+    all
+}
+
+/// Lines can come out broken up another way than they went in.
+fn plain(question: &str) -> String {
+    question.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn answers(host: &str) -> Vec<Answer> {
+    ANSWERS.lock().unwrap().as_ref().and_then(|a| a.get(host)).cloned().unwrap_or_default()
+}
+
+/// Has ssh ask this app, which starts a second time just for that, instead of a console nobody sees.
+fn asking(host: &str) -> Vec<(&'static str, String)> {
+    let app = match std::env::var("FORESAIL_TEST_ASK") {
+        Ok(app) if cfg!(debug_assertions) => app,
+        _ => std::env::current_exe().unwrap_or_default().display().to_string(),
+    };
+    let given = STANDARD.encode(serde_json::to_string(&answers(host)).unwrap_or_default());
+    vec![("SSH_ASKPASS", app), ("SSH_ASKPASS_REQUIRE", "force".into()), ("DISPLAY", "foresail".into()), (GIVEN, given)]
+}
+
+/// When ssh started this to ask something: gives the answer if there is one, and says what was asked if not.
+/// Gives back how to end, or nothing if the app was started normally.
+pub fn answer() -> Option<i32> {
+    let given = std::env::var(GIVEN).ok()?;
+    let question = plain(&std::env::args().nth(1).unwrap_or_default());
+    let all: Vec<Answer> = STANDARD.decode(given).ok().and_then(|a| serde_json::from_slice(&a).ok()).unwrap_or_default();
+    Some(match all.iter().find(|a| a.question == question) {
+        Some(a) => writeln!(std::io::stdout(), "{}", a.answer).is_err().into(),
+        None => {
+            let _ = writeln!(std::io::stderr(), "\n{ASKS}{}", STANDARD.encode(question));
+            1
+        }
+    })
+}
+
+#[derive(Serialize, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+enum Kind {
+    Trust,
+    Password,
+    Passphrase,
+    Other,
+}
+
+fn kind(question: &str) -> Kind {
+    let q = question.to_lowercase();
+    if q.contains("(yes/no") {
+        Kind::Trust
+    } else if q.contains("passphrase") {
+        Kind::Passphrase
+    } else if q.contains("password") {
+        Kind::Password
+    } else {
+        Kind::Other
+    }
+}
+
+fn kept(host: &str) -> Option<keyring::Entry> {
+    keyring::Entry::new(OWNER.get()?, &format!("ssh:{host}")).ok()
+}
+
+/// Lets go of everything answered for a computer.
+fn forget(host: &str) {
+    if let Some(all) = ANSWERS.lock().unwrap().as_mut() {
+        all.remove(host);
+    }
+    if let Some(entry) = kept(host) {
+        let _ = entry.delete_credential();
+    }
+}
+
+/// Answers what ssh asked, for the next time it connects.
+#[tauri::command(async)]
+pub fn ssh_answer(host: String, question: String, answer: String, keep: bool) {
+    let mut all = ANSWERS.lock().unwrap();
+    let mine = all.get_or_insert_default().entry(host).or_default();
+    mine.retain(|a| a.question != question);
+    mine.push(Answer { question, answer, keep });
+}
+
+#[tauri::command(async)]
+pub fn ssh_forget(host: String) {
+    forget(&host);
+}
+
+/// Brings back the passwords that were kept, when the app starts.
+#[tauri::command(async)]
+pub fn ssh_recall(app: AppHandle, hosts: Vec<String>) {
+    let _ = OWNER.set(app.config().identifier.clone());
+    for host in hosts {
+        let saved: Option<Vec<Answer>> = kept(&host).and_then(|e| e.get_password().ok()).and_then(|s| serde_json::from_str(&s).ok());
+        if let Some(saved) = saved {
+            ANSWERS.lock().unwrap().get_or_insert_default().insert(host, saved);
+        }
+    }
+}
+
+/// It connected, so what was answered is right.
+fn settle(host: &str) {
+    let mine = {
+        let mut all = ANSWERS.lock().unwrap();
+        let Some(mine) = all.as_mut().and_then(|a| a.get_mut(host)) else { return };
+        // ssh wrote down that this computer is trusted.
+        mine.retain(|a| kind(&a.question) != Kind::Trust);
+        if mine.is_empty() {
+            all.as_mut().unwrap().remove(host);
+            return;
+        }
+        mine.iter().filter(|a| a.keep).cloned().collect::<Vec<_>>()
+    };
+    if let Some(entry) = kept(host).filter(|_| !mine.is_empty()) {
+        // It still works without, until the app closes.
+        let _ = entry.set_password(&serde_json::to_string(&mine).unwrap_or_default());
     }
 }
 
@@ -76,12 +278,23 @@ fn first_line(script: &str) -> String {
     format!("{}\n", STANDARD.encode(script))
 }
 
-fn command(host: &str, tag: &str) -> Result<Command, String> {
-    let (name, port) = target(host)?;
+/// ssh with what every connection has. It only asks something when the person is there to answer,
+/// or has already. Otherwise it gives up at once instead of waiting for ever.
+fn ssh(host: &str, ask: bool) -> Result<Command, String> {
     let mut cmd = quiet(program()?);
-    cmd.args(own_settings());
-    // It can't ask for a password or whether to trust a computer here, so it says no instead of waiting for ever.
-    cmd.args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]);
+    cmd.args(own_settings(host));
+    if ask || !answers(host).is_empty() {
+        cmd.args(["-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1"]).envs(asking(host));
+    } else {
+        cmd.args(["-o", "BatchMode=yes"]);
+    }
+    Ok(cmd)
+}
+
+fn command(host: &str, tag: &str, ask: bool) -> Result<Command, String> {
+    let (name, port) = target(host)?;
+    let mut cmd = ssh(host, ask)?;
+    cmd.args(["-T", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]);
     if let Some(port) = port {
         cmd.args(["-p", port]);
     }
@@ -92,13 +305,18 @@ fn command(host: &str, tag: &str) -> Result<Command, String> {
 /// What went wrong with a connection, and what to do about it.
 fn explain(host: &str, said: &str) -> String {
     let has = |words: &str| said.contains(words);
-    if has("REMOTE HOST IDENTIFICATION HAS CHANGED") {
+    if has(ASKS) {
+        format!("{host} wants you to sign in again. Pick it under Runs on, below the message box.")
+    } else if has("REMOTE HOST IDENTIFICATION HAS CHANGED") {
         format!("{host} isn't the computer it was last time you connected. If you didn't set it up again or replace it, someone could be in between. Remove its old entry from your known_hosts file only if you know why it changed.")
     } else if has("Host key verification failed") {
-        // The window offers to help with this one, going by how it starts (hosts.ts).
-        format!("This PC hasn't connected to {host} before, so you need to check once that it's the right one.")
+        format!("This PC hasn't connected to {host} before. Pick it under Runs on, below the message box, to check that it's the right one.")
+    } else if has("bad permissions") {
+        format!("ssh won't use the key for {host}, because other people on this PC can open it. In the file's properties, under Security, leave only yourself.")
+    } else if has("no such identity") {
+        format!("The key picked for {host} isn't there any more. Pick another one.")
     } else if has("Permission denied") || has("Too many authentication failures") {
-        format!("{host} didn't let this PC in. It needs an SSH key that works without typing a password. If yours has one, unlock it with ssh-add first.")
+        format!("{host} didn't let this PC in. Check the name, the password and which key it uses.")
     } else if has("Could not resolve hostname") {
         format!("There's no computer called {host} that this PC can find.")
     } else if has("timed out") {
@@ -147,12 +365,25 @@ fn wait(mut child: Child, input: Vec<u8>, limit: Duration) -> Result<(Option<i32
 
 /// Runs a script on another computer and gives back what it printed.
 fn run_with(host: &str, script: &str, input: &[u8], limit: u64) -> Result<Vec<u8>, String> {
-    let child = command(host, "ask")?.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))?;
+    run_asking(host, script, input, limit, false)
+}
+
+fn run_asking(host: &str, script: &str, input: &[u8], limit: u64, ask: bool) -> Result<Vec<u8>, String> {
+    let child = command(host, "ask", ask)?.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))?;
     let (code, out, err) = wait(child, [first_line(script).as_bytes(), input].concat(), Duration::from_secs(limit))?;
     match code {
         Some(0) => Ok(out),
         // What ssh itself ends with when it's the connection that failed.
-        Some(255) | None => Err(explain(host, &err)),
+        Some(255) | None => {
+            let question = err.lines().filter_map(|l| l.trim().strip_prefix(ASKS)).next_back().and_then(|q| STANDARD.decode(q).ok()).and_then(|q| String::from_utf8(q).ok());
+            if let Some(question) = question {
+                ASKED.lock().unwrap().get_or_insert_default().insert(host.into(), question);
+            } else if err.contains("Permission denied") {
+                // A wrong password isn't tried again, since some computers shut you out after a few.
+                forget(host);
+            }
+            Err(explain(host, &err))
+        }
         Some(127) if out.is_empty() => Err(explain(host, &err)),
         _ => Err(err.trim().to_string()),
     }
@@ -176,10 +407,14 @@ export PATH
 "#;
 
 fn path_on(host: &str) -> Result<String, String> {
+    path_asking(host, false)
+}
+
+fn path_asking(host: &str, ask: bool) -> Result<String, String> {
     if let Some(known) = PATHS.lock().unwrap().as_ref().and_then(|all| all.get(host)) {
         return Ok(known.clone());
     }
-    let path = run(host, &format!("{FIND_PATH}printf %s \"$PATH\""))?;
+    let path = run_asking(host, &format!("{FIND_PATH}printf %s \"$PATH\""), &[], 60, ask).map(|out| String::from_utf8_lossy(&out).into_owned())?;
     PATHS.lock().unwrap().get_or_insert_default().insert(host.into(), path.clone());
     Ok(path)
 }
@@ -208,7 +443,15 @@ fn names(config: &str) -> Vec<String> {
 }
 
 #[derive(Serialize)]
+pub struct Ask {
+    question: String,
+    kind: Kind,
+}
+
+#[derive(Default, Serialize)]
 pub struct About {
+    /// What ssh wants to know before it connects. The rest is empty then.
+    asks: Option<Ask>,
     home: String,
     /// Which of the programs asked about are there.
     found: HashMap<String, Option<String>>,
@@ -221,7 +464,17 @@ pub fn ssh_check(host: String, commands: Vec<String>) -> Result<About, String> {
     if let Some(all) = PATHS.lock().unwrap().as_mut() {
         all.remove(&host);
     }
-    let path = path_on(&host)?;
+    if let Some(all) = ASKED.lock().unwrap().as_mut() {
+        all.remove(&host);
+    }
+    let path = match path_asking(&host, true) {
+        Ok(path) => path,
+        Err(e) => {
+            let question = ASKED.lock().unwrap().as_mut().and_then(|a| a.remove(&host)).ok_or(e)?;
+            return Ok(About { asks: Some(Ask { kind: kind(&question), question }), ..About::default() });
+        }
+    };
+    settle(&host);
     let mut script = format!("PATH={}\nprintf '%s\\n' \"$HOME\"\n", quote(&path));
     for c in &commands {
         let _ = writeln!(script, "command -v -- {} || echo", quote(c));
@@ -230,7 +483,7 @@ pub fn ssh_check(host: String, commands: Vec<String>) -> Result<About, String> {
     let mut lines = said.lines();
     let home = lines.next().filter(|h| h.starts_with('/')).ok_or_else(|| format!("{host} has to run Linux or macOS. This one doesn't seem to."))?.to_string();
     let found = commands.into_iter().map(|c| (c, lines.next().filter(|l| !l.is_empty()).map(String::from))).collect();
-    Ok(About { home, found })
+    Ok(About { asks: None, home, found })
 }
 
 /// The folders in a folder there.
@@ -240,27 +493,6 @@ pub fn ssh_folders(host: String, path: String) -> Result<Vec<String>, String> {
     let mut all: Vec<String> = run(&host, &script)?.split('\0').filter(|d| !d.is_empty()).take(5000).map(String::from).collect();
     all.sort_by_key(|d| d.to_lowercase());
     Ok(all)
-}
-
-/// Opens a console connected to that computer, for what only the person can answer: whether it's the right one.
-#[tauri::command(async)]
-pub fn ssh_console(host: String) -> Result<(), String> {
-    let (name, port) = target(&host)?;
-    let ssh = program()?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let port = port.map(|p| format!("-p {p} ")).unwrap_or_default();
-        let done = "echo; echo You are connected. Close this window and go back to Foresail.; read x";
-        // Every part has been checked, so nothing here can be taken for another command.
-        Command::new("cmd").raw_arg(format!("/d /s /c \"\"{}\" -t {port}-- {name} \"{done}\" & pause\"", ssh.display())).creation_flags(0x0000_0010).spawn().map_err(|e| e.to_string())?;
-        Ok(())
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (ssh, name, port);
-        Err("Connect to it once in a terminal.".into())
-    }
 }
 
 /// Puts a file from this PC on the other computer, and says where it went.
@@ -301,7 +533,7 @@ fn start_script(at: &Place, path: &str, tag: &str, program: &str, args: &[String
 pub fn start(at: &Place, run: &str, program: &str, args: &[String], env: &HashMap<String, String>) -> Result<(Command, String), String> {
     let path = path_on(&at.host)?;
     let tag = tag(run);
-    Ok((command(&at.host, &tag)?, first_line(&start_script(at, &path, &tag, program, args, env))))
+    Ok((command(&at.host, &tag, false)?, first_line(&start_script(at, &path, &tag, program, args, env))))
 }
 
 fn stop_script(tag: &str) -> String {
@@ -315,31 +547,32 @@ rm -f "$f""#
 
 /// Closing the connection doesn't stop what's running there, so it's told to in one of its own.
 pub fn stop(host: &str, run: &str) {
-    let Ok(mut child) = command(host, "stop").and_then(|mut c| c.stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())) else { return };
+    let Ok(mut child) = command(host, "stop", false).and_then(|mut c| c.stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())) else { return };
     if let Some(mut pipe) = child.stdin.take() {
         let _ = pipe.write_all(first_line(&stop_script(&tag(run))).as_bytes());
     }
 }
 
 /// What a terminal in that folder starts with.
-pub fn terminal(at: &Place) -> Result<Vec<String>, String> {
+pub fn terminal(at: &Place) -> Result<(Vec<String>, Vec<(&'static str, String)>), String> {
     let (name, port) = target(&at.host)?;
     let mut all: Vec<String> = vec![program()?.display().to_string()];
-    all.extend(own_settings());
+    all.extend(own_settings(&at.host));
     all.extend(["-t".into(), "-o".into(), "ServerAliveInterval=30".into()]);
     if let Some(port) = port {
         all.extend(["-p".into(), port.into()]);
     }
     let script = STANDARD.encode(format!("cd -- {} 2>/dev/null; exec \"${{SHELL:-/bin/sh}}\" -l", quote(&at.folder)));
     all.extend(["--".into(), name.into(), format!("exec sh -c 'eval \"$(printf %s {script} | base64 -d)\"'")]);
-    Ok(all)
+    // Without any answers, ssh asks in the terminal itself.
+    Ok((all, if answers(&at.host).is_empty() { vec![] } else { asking(&at.host) }))
 }
 
 /// Lets a page there be opened at a port here. Only from this PC.
 pub fn forward(host: &str, here: u16, port: u16) -> Result<Child, String> {
     let (name, at) = target(host)?;
-    let mut cmd = quiet(program()?);
-    cmd.args(own_settings()).args(["-N", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15"]);
+    let mut cmd = ssh(host, false)?;
+    cmd.args(["-N", "-T", "-o", "ConnectTimeout=15", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15"]);
     if let Some(at) = at {
         cmd.args(["-p", at]);
     }
@@ -412,6 +645,25 @@ mod tests {
     }
 
     #[test]
+    fn knows_a_key_when_it_sees_one() {
+        let at = std::env::temp_dir().join(format!("foresail-keys-{}", std::process::id()));
+        fs::create_dir_all(&at).unwrap();
+        for (name, text) in [("mine", "-----BEGIN OPENSSH PRIVATE KEY-----\nx"), ("mine.pub", "ssh-ed25519 AAAA me"), ("alone.pub", "ssh-ed25519 AAAA me"), ("a.ppk", "PuTTY-User-Key-File-3: ssh-ed25519"), ("config", "Host box"), ("cert.pem", "-----BEGIN CERTIFICATE-----")] {
+            fs::write(at.join(name), text).unwrap();
+        }
+        let check = |name: &str| check_key(&at.join(name));
+        assert_eq!((check("mine"), check("mine.pub")), (Ok(at.join("mine")), Ok(at.join("mine"))));
+        assert!(check("a.ppk").unwrap_err().contains("PuTTYgen") && check("alone.pub").unwrap_err().contains("public half"));
+        assert!(check("config").is_err() && check("cert.pem").is_err() && check("missing").is_err());
+        fs::remove_dir_all(&at).unwrap();
+        assert_eq!(identity(r"C:\my keys\100%"), "IdentityFile=\"C:/my keys/100%%\"");
+        ssh_use_key("keybox".into(), Some("C:/k".into()));
+        assert!(own_settings("keybox").contains(&"IdentityFile=\"C:/k\"".to_string()) && !own_settings("other").iter().any(|s| s.contains("Identit")));
+        ssh_use_key("keybox".into(), None);
+        assert!(!own_settings("keybox").iter().any(|s| s.contains("Identit")));
+    }
+
+    #[test]
     fn finds_names_in_ssh_settings() {
         assert_eq!(names("Host box dev-1\n  HostName 1.2.3.4\nhost=other\nHost * !no w?ld\n# Host off\nHost box\n"), ["box", "dev-1", "other"]);
     }
@@ -423,9 +675,58 @@ mod tests {
             ("Host key verification failed.", "This PC hasn't connected to box"),
             ("me@box: Permission denied (publickey).", "box didn't let this PC in"),
             ("ssh: connect to host box port 22: Connection timed out", "box didn't answer"),
+            ("\nforesail-asks:eA==\nme@box: Permission denied (password).", "box wants you to sign in again"),
             ("odd\n", "Couldn't connect to box. odd"),
         ] {
             assert!(explain("box", said).starts_with(start), "{}", explain("box", said));
+        }
+    }
+
+    #[test]
+    fn tells_questions_apart_and_keeps_answers_to_theirs() {
+        let trust = "The authenticity of host 'box (1.2.3.4)' can't be established.\r\nED25519 key fingerprint is SHA256:abc.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ";
+        assert_eq!([trust, "Enter passphrase for key 'C:/k': ", "me@box's password: ", "(me@box) Verification code: "].map(kind), [Kind::Trust, Kind::Passphrase, Kind::Password, Kind::Other]);
+        let trust = plain(trust);
+        assert!(trust.contains("established. ED25519") && !trust.ends_with(' '));
+        ssh_answer("askbox".into(), trust.clone(), "yes".into(), false);
+        ssh_answer("askbox".into(), "me@box's password:".into(), "old".into(), false);
+        ssh_answer("askbox".into(), "me@box's password:".into(), "new".into(), false);
+        assert_eq!(answers("askbox").iter().map(|a| a.answer.as_str()).collect::<Vec<_>>(), ["yes", "new"]);
+        settle("askbox");
+        assert_eq!(answers("askbox").len(), 1);
+        assert!(ssh("askbox", false).unwrap().get_args().any(|a| a == "BatchMode=no") && ssh("other", false).unwrap().get_args().any(|a| a == "BatchMode=yes"));
+        forget("askbox");
+        assert!(answers("askbox").is_empty());
+    }
+
+    /// Needs computers called "newbox" (never seen), "pwbox" (password "it's a \"test\" 1") and "lockbox" (key with that passphrase).
+    #[test]
+    #[ignore]
+    fn asks_what_ssh_wants_to_know() {
+        let secret = "it's a \"test\" 1";
+        let check = |host: &str| ssh_check(host.into(), vec![]);
+        let asks = |host: &str| check(host).unwrap().asks.unwrap_or_else(|| panic!("{host} asked nothing"));
+        let first = asks("newbox");
+        assert!(first.kind == Kind::Trust && first.question.contains("SHA256:"), "{}", first.question);
+        assert!(run("newbox", "true").unwrap_err().contains("hasn't connected to newbox"));
+        ssh_answer("newbox".into(), first.question.replace("SHA256:", "SHA256:x"), "yes".into(), false);
+        assert_eq!(asks("newbox").kind, Kind::Trust);
+        ssh_answer("newbox".into(), first.question, "yes".into(), false);
+        assert!(check("newbox").unwrap().home.starts_with('/'));
+        assert!(answers("newbox").iter().all(|a| kind(&a.question) != Kind::Trust));
+        forget("newbox");
+        run("newbox", "true").unwrap();
+        for (host, kind) in [("pwbox", Kind::Password), ("lockbox", Kind::Passphrase)] {
+            assert!(run(host, "true").is_err());
+            let ask = asks(host);
+            assert_eq!(ask.kind, kind);
+            ssh_answer(host.into(), ask.question.clone(), "wrong".into(), false);
+            assert!(check(host).is_err_and(|e| e.contains("didn't let this PC in")) && answers(host).is_empty());
+            ssh_answer(host.into(), ask.question, secret.into(), false);
+            assert!(check(host).unwrap().home.starts_with('/'));
+            assert_eq!(run(host, "echo hi").unwrap(), "hi\n");
+            forget(host);
+            assert!(run(host, "true").is_err());
         }
     }
 
@@ -444,6 +745,13 @@ mod tests {
     #[ignore]
     fn works_on_another_computer() {
         let host = "testbox";
+        // This one only lets the PC in with a key that's picked, from a folder with a space and a percent sign.
+        let key = std::env::var("FORESAIL_TEST_KEY").unwrap();
+        assert!(ssh_check("nokey".into(), vec![]).is_err_and(|e| e.contains("didn't let this PC in")));
+        ssh_use_key("nokey".into(), Some(key));
+        assert!(ssh_check("nokey".into(), vec![]).is_ok());
+        ssh_use_key("nokey".into(), Some("C:/gone".into()));
+        assert!(ssh_check("nokey".into(), vec![]).is_err_and(|e| e.contains("isn't there any more")));
         let about = ssh_check(host.into(), vec!["git".into(), "no-such-thing".into()]).unwrap();
         assert!(about.home.starts_with('/') && about.found["git"].is_some() && about.found["no-such-thing"].is_none());
         let base = format!("{}/foresail it's a test", about.home);

@@ -1,7 +1,10 @@
+import { native } from "./native";
+import { placeName } from "./places";
 import { expand } from "./prompts";
 import { runOf, send, stopGoal } from "./runner";
-import { addItem, closeOpenItems, go, patchThread, threadById, uid, useStore } from "./store";
-import type { Thread } from "./types";
+import { addItem, closeOpenItems, folderFor, go, patchThread, threadById, uid, useStore } from "./store";
+import { endTerminal } from "./terminals";
+import type { Attachment, Project, Thread } from "./types";
 import { count } from "./usage";
 
 const loops = new Map<string, number>();
@@ -100,6 +103,34 @@ export function forkThread(threadId: string, title: string) {
   };
   useStore.setState((s) => ({ threads: [copy, ...s.threads] }));
   go({ page: "thread", id });
+}
+
+/** Has a chat work somewhere else from now on, on this computer or another. Files stay where they are. */
+export async function moveChat(threadId: string, project: Project) {
+  const busy = () => ["working", "waiting"].includes(threadById(threadId)?.status ?? "") || !!runOf(threadId);
+  const from = threadById(threadId)?.cwd;
+  if (!from || from === project.path) return;
+  const stopped = "Wait until the agent is done, or stop it, then move the chat.";
+  if (busy()) throw new Error(stopped);
+  const repo = await native.repo(project.path);
+  // It may have been sent something while that was looked up.
+  if (busy()) throw new Error(stopped);
+  endTerminal(threadId);
+  useStore.setState((s) => {
+    const { [threadId]: _, ...previews } = s.previews;
+    const { [threadId]: __, ...served } = s.served;
+    return { previews, served };
+  });
+  // Attached files were copied to the last computer, so they're sent again where they're needed.
+  const here = (files?: Attachment[]) => files?.map(({ there: _, ...f }) => f);
+  const folder = folderFor(project.id);
+  patchThread(threadId, (t) => ({
+    cwd: project.path, projectId: project.id, branch: repo?.branch, folder, movedFrom: placeName(from),
+    // Agents keep their memory of a chat on the computer it was on, so they're told the conversation instead.
+    sessions: {}, at: undefined, rewind: undefined, counted: undefined, filled: undefined, longIsFine: undefined, briefed: undefined, unready: undefined,
+    items: t.items.map((i) => (i.kind === "user" && i.files ? { ...i, files: here(i.files) } : i)),
+    queue: t.queue.map((q) => ({ ...q, files: here(q.files) })),
+  }));
 }
 
 /** The conversation as Markdown. */

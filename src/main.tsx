@@ -4,6 +4,7 @@ import App from "./App";
 import "@xterm/xterm/css/xterm.css";
 import "./index.css";
 import { connectAlerts } from "./lib/alerts";
+import { giveKeys } from "./lib/hosts";
 import { connectTray, watchAway } from "./lib/away";
 import { connect } from "./lib/native";
 import { connectRunner, watchChats } from "./lib/runner";
@@ -18,6 +19,7 @@ connect()
   .then(connectRunner)
   .then(connectTerminals)
   .then(restore)
+  .then(giveKeys)
   .then(connectAlerts)
   .then(connectTray)
   .then(() => (keepUpdated(), findAgents(), watchChats(), connectRemote()));

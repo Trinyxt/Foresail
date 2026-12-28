@@ -1,4 +1,4 @@
-import { insideOf, isRemote } from "./places";
+import { insideOf, isRemote, placeName } from "./places";
 import { agyArgs, agyCoderArgs, isAgy } from "./agy";
 import { chatArgs } from "./claude";
 import { native, type StartOptions } from "./native";
@@ -137,7 +137,8 @@ function saidIn(before: Item[], most: number, did = false) {
 /** A short transcript, for an agent joining a thread it hasn't seen. */
 function catchUp(thread: Thread, prompt: string, most = 24_000) {
   const known = saidIn(thread.items.slice(0, lastAsk(thread.items)), most);
-  return known ? `Here is the conversation so far:\n\n${known}\n\nContinue from there. The new message is:\n\n${prompt}` : prompt;
+  const moved = thread.movedFrom ? `The work has moved from ${thread.movedFrom} to ${placeName(thread.cwd)}, which is the folder you're in now. Files from before may be different here, or missing.\n\n` : "";
+  return known ? `Here is the conversation so far:\n\n${known}\n\n${moved}Continue from there. The new message is:\n\n${prompt}` : prompt;
 }
 
 const withFiles = (prompt: string, paths: string[]) => (paths.length ? `${prompt}\n\nAttached files:\n${paths.map((p) => `- ${p}`).join("\n")}`.trim() : prompt);

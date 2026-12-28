@@ -2,5 +2,8 @@
 #![windows_subsystem = "windows"]
 
 fn main() {
+    if let Some(code) = foresail_lib::answer_ssh() {
+        std::process::exit(code);
+    }
     foresail_lib::run()
 }

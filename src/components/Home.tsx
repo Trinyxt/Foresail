@@ -12,11 +12,12 @@ import { Mooring } from "./Boat";
 import BlurText from "./bits/BlurText";
 import { EffortPicker } from "./EffortPicker";
 import { ModelList } from "./ModelList";
-import { checkHost } from "../lib/hosts";
+import { checkHost, nameOf } from "../lib/hosts";
 import { placeOf } from "../lib/places";
 import { ProfilePicker } from "./Profiles";
 import { TeamPicker } from "./TeamPicker";
 import { Popover } from "./ui";
+import { RunsOn } from "./RunsOn";
 import { Composer, ModePicker, ProjectPicker, Toggle } from "./Composer";
 
 const DROP = 104;
@@ -66,9 +67,12 @@ export function Home() {
     setError("");
     if (!place) return;
     let here = true;
-    checkHost(place.host).catch((e) => here && setError(String(e)));
+    checkHost(place.host).catch((e) => here && setError(e instanceof Error ? e.message : String(e)));
     return () => void (here = false);
   }, [place?.host]);
+  // It answered after all, once the person signed in.
+  const answers = useStore((s) => !!place && !!s.hosts[place.host]);
+  useEffect(() => void (answers && setError("")), [answers]);
 
   useLayoutEffect(() => {
     const el = column.current!;
@@ -77,6 +81,13 @@ export function Home() {
     return () => watch.disconnect();
   }, []);
 
+  /** Back to the folder used last on that computer, or on to choosing one. */
+  const runOn = (host?: string) => {
+    if (host === place?.host) return;
+    const last = projects.find((p) => placeOf(p.path)?.host === host);
+    if (last || !host) setDraft({ projectId: last?.id ?? null });
+    else useStore.setState({ placing: { host } });
+  };
   const pick = (id: string) => {
     if (draft.team) return setDraft({ team: false, agentIds: [id], profileId: undefined });
     const now = picked.map((p) => p.id);
@@ -114,6 +125,7 @@ export function Home() {
           onSend={(text: string, files: Attachment[]) => launch(() => startThreads(text, files))}
           controls={
             <>
+              <RunsOn host={place?.host} up={false} onPick={runOn} />
               <ProjectPicker value={draft.projectId} onPick={(projectId) => setDraft({ projectId })} onAdd={addProject} />
               <ModePicker up={false} value={draft.mode} agents={chosen} onPick={(mode) => setDraft({ mode })} />
               <ProfilePicker folder={project?.path} />
@@ -156,7 +168,7 @@ export function Home() {
           </button>
         </div>
         <p role="status" className="mt-6 min-h-6 text-center text-sm">
-          {error ? <span className="text-cut">{error}</span> : !draft.team && picked.length > 1 && <span className="text-soft">{draft.projectId === "" ? "Each agent works on its own, so you can compare what they do." : "Each agent works in its own copy, so you can compare what they do."}</span>}
+          {error ? <><span className="text-cut">{error}</span>{place && !answers && <button type="button" className="ml-2 rounded-md px-2 py-1 font-medium hover:bg-ink/8" onClick={() => useStore.setState({ placing: { host: place.host } })}>Connect to {nameOf(place.host)}</button>}</> : !draft.team && picked.length > 1 && <span className="text-soft">{draft.projectId === "" ? "Each agent works on its own, so you can compare what they do." : "Each agent works in its own copy, so you can compare what they do."}</span>}
         </p>
       </div>
     </div>

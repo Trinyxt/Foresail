@@ -270,6 +270,8 @@ export interface Thread {
   budget?: number;
   /** Stopped because it used as many tokens as it may. `begun` is whether the agent had started on the message. */
   capped?: { goal?: boolean; most: number; used: number; begun: boolean; agentId: string; message: Message };
+  /** Where it worked before it moved. The agent is told, since files it knew may not be here. */
+  movedFrom?: string;
   /** Works in a separate copy that still has to be made ready. */
   unready?: boolean;
   updatedAt: number;

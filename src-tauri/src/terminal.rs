@@ -91,7 +91,11 @@ pub fn terminal_open(
     let pair = native_pty_system().openpty(size(cols, rows)).map_err(|e| e.to_string())?;
     let mut cmd;
     if let Some(at) = &place {
-        cmd = CommandBuilder::from_argv(crate::ssh::terminal(at)?.into_iter().map(Into::into).collect());
+        let (line, answers) = crate::ssh::terminal(at)?;
+        cmd = CommandBuilder::from_argv(line.into_iter().map(Into::into).collect());
+        for (name, value) in answers {
+            cmd.env(name, value);
+        }
     } else {
         cmd = CommandBuilder::new(shell_program());
         #[cfg(windows)]
