@@ -1,3 +1,4 @@
+import { answerHere, describeOwn, noteFor, openBridge, OURS, toolsOf } from "./bridge";
 import { insideOf, isRemote, placeName } from "./places";
 import { agyArgs, agyCoderArgs, isAgy } from "./agy";
 import { chatArgs } from "./claude";
@@ -7,7 +8,7 @@ import { allowedEffort } from "./catalog";
 import { addItem, closeOpenItems, patchItem, patchThread, threadById, uid, useStore } from "./store";
 import { addStep, findHelper, lastAsk, patchDeep, patchHelper, took, wrote, type Helper } from "./helpers";
 import { BLOCKED } from "./team";
-import { toolsFor } from "./tools";
+import { takesTools, toolsFor } from "./tools";
 import type { Agent, Attachment, Filled, Item, Question, TeamRole, Thread, Tokens } from "./types";
 
 /** What one agent needs to take a turn, and how to read what it prints. */
@@ -83,8 +84,14 @@ const short = (path: string, cwd: string) => {
 };
 
 export function describeTool(name: string, input: Json, cwd: string): { label: string; detail: string } {
+  if (name.startsWith(`mcp__${OURS}__`)) {
+    const own = describeOwn(name.slice(OURS.length + 7), input);
+    return { ...own, detail: /^(Read|Write|Edit)$/.test(own.label) ? short(own.detail, cwd) : own.detail };
+  }
   const file = input?.file_path ?? input?.notebook_path ?? input?.path;
   switch (name) {
+    case "ToolSearch":
+      return { label: "Get tools ready", detail: "" };
     case "Bash":
     case "PowerShell":
       return { label: "Run", detail: input?.command ?? "" };
@@ -128,7 +135,7 @@ function saidIn(before: Item[], most: number, did = false) {
   const summary = summed?.kind === "text" ? `Summary of everything before this:\n\n${summed.text.slice(0, 16_000)}`.slice(0, Math.max(0, most)) : "";
   const past = before
     .slice(at + 1)
-    .flatMap((i) => (i.kind === "user" ? [`User: ${i.text}`] : i.kind === "text" ? [`Assistant: ${i.text}`] : did && i.kind === "tool" ? [`(${i.label}: ${i.detail.slice(0, 200)}${i.state === "failed" ? ", which failed" : i.state === "running" ? ", still going" : ""})`] : []))
+    .flatMap((i) => (i.kind === "user" ? [`${i.from ? `Another chat, "${i.from.title}"` : "User"}: ${i.text}`] : i.kind === "text" ? [`Assistant: ${i.text}`] : did && i.kind === "tool" ? [`(${i.label}: ${i.detail.slice(0, 200)}${i.state === "failed" ? ", which failed" : i.state === "running" ? ", still going" : ""})`] : []))
     .join("\n\n");
   const room = most - summary.length;
   return [summary, room > 0 && past.slice(-room)].filter(Boolean).join("\n\n");
@@ -188,8 +195,11 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   const session = fresh ? undefined : thread.sessions[agent.id];
   const mode = (role ? role === "plan" : thread.plan) ? "plan" : { ask: "manual", edits: "acceptEdits", auto: "auto", full: "bypassPermissions" }[thread.mode];
 
-  const tools = toolsFor(agent, cwd);
-  const args = [...chatArgs(agent, thread), ...tools.args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--permission-mode", mode];
+  const by = { run, threadId: id, agent, role };
+  const way = openBridge(by);
+  const tools = toolsFor(agent, way);
+  const away = isRemote(cwd);
+  const args = [...chatArgs(agent, thread, way && noteFor(by)), ...tools.args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio", "--permission-mode", mode];
   if (thread.model) args.push("--model", thread.model);
   const effort = effortFor(thread, agent);
   if (effort) args.push("--effort", effort);
@@ -203,10 +213,12 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   // A turn that's cut short leaves no reply to come back to.
   if (!fresh) patchThread(id, (t) => ({ at: without(t.at, agent.id), rewind: without(t.rewind, agent.id), ...(from && { sessions: without(t.sessions, agent.id) }) }));
 
-  const rules = readRules(thread);
+  // What only looks is always fine, and so are edits once those are. The rest it asks about by itself.
+  const own = tools.bridge ? toolsOf(by).filter((t) => t.reads || (mode === "acceptEdits" && /^(write|edit)_file$/.test(t.name))).map((t) => `mcp__${OURS}__${t.name}`) : [];
+  const rules = [...readRules(thread), ...own];
   if (rules.length) args.push("--allowedTools", ...rules);
 
-  if (role && BLOCKED[role].length) args.push("--disallowedTools", ...BLOCKED[role]);
+  if (role && BLOCKED[role].length) args.push("--disallowedTools", ...BLOCKED[role], ...(away ? [`mcp__${OURS}__write_file`, `mcp__${OURS}__edit_file`] : []));
 
   const full = withFiles(prompt, pathsToMention(files));
   // A command has to come first in the message to count as one.
@@ -309,7 +321,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
 
   return {
     // Without this they only send which tools they use, not what they write. Older versions ignore it.
-    start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, secrets: tools.secrets, ...server, env: { ...server.env, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" } },
+    start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, secrets: tools.secrets, bridge: tools.bridge, ...server, env: { ...server.env, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" } },
     say(id, words, files, images) {
       unread.add(id);
       return native.write(run, JSON.stringify({ type: "user", uuid: id, priority: "next", message: withPictures(withFiles(words, pathsToMention(files)), files, images) }));
@@ -420,6 +432,7 @@ function reply(run: string, requestId: string, response: Json) {
 }
 
 export async function answerAsk(run: string, threadId: string, item: Extract<Item, { kind: "ask" }>, allow: boolean) {
+  if (answerHere(threadId, item.id, allow)) return;
   await reply(run, item.id, allow ? { behavior: "allow", updatedInput: item.input } : { behavior: "deny", message: "The user said no to this. Ask what they would prefer." });
   patchItem(threadId, (i) => i.id === item.id, (i) => ({ ...i, state: allow ? "allowed" : "denied" }) as Item);
   patchThread(threadId, (t) => ({ ...waitingOrWorking(t), plan: item.tool === "ExitPlanMode" && allow ? false : t.plan }));
@@ -492,13 +505,15 @@ function followHelpers(threadId: string, agentId: string, cwd: string, heard: ()
   };
 }
 
-function codex({ thread, agent, prompt, files, role, helperModel, spent, using, counted, used, heard, done }: TurnContext): Turn {
+function codex({ run, thread, agent, prompt, files, role, helperModel, spent, using, counted, used, heard, done }: TurnContext): Turn {
   const { id, cwd } = thread;
   // The checker starts with a clear head, outside the conversation.
   const fresh = role === "check";
   let session = fresh ? undefined : thread.sessions[agent.id];
   // `codex exec` can't stop to ask, so its sandbox sets the limits instead.
-  const sandbox = (role ? role === "plan" : thread.plan) || thread.mode === "ask" ? "read-only" : thread.mode === "full" ? "danger-full-access" : "workspace-write";
+  // On another computer it only has the app's tools, which do ask.
+  const away = isRemote(cwd);
+  const sandbox = away || (role ? role === "plan" : thread.plan) || thread.mode === "ask" ? "read-only" : thread.mode === "full" ? "danger-full-access" : "workspace-write";
   // An imported chat carries on in a copy, so the one it came from stays as it is. It's let go of now:
   // if this fails, trying again tells the conversation so far instead.
   const from = session && thread.rewind?.[agent.id] ? session : undefined;
@@ -509,11 +524,13 @@ function codex({ thread, agent, prompt, files, role, helperModel, spent, using, 
   const effort = effortFor(thread, agent);
   if (effort) args.push("-c", `model_reasoning_effort=${effort}`);
   if (helperModel) args.push("-c", `agents.default_subagent_model=${helperModel}`);
-  const tools = toolsFor(agent, cwd);
+  const way = openBridge({ run, threadId: id, agent, role });
+  const tools = toolsFor(agent, way);
   args.push(...tools.args);
-  for (const f of files) if (f.image) args.push(`--image=${f.there ?? f.path}`);
+  if (away) args.push("-c", "features.shell_tool=false");
+  for (const f of files) if (f.image) args.push(`--image=${f.path}`);
   args.push("-");
-  const full = withFiles(prompt, pathsToMention(files));
+  const full = (way && !session ? `${noteFor({ threadId: id, role })}\n\n---\n\n` : "") + withFiles(prompt, pathsToMention(files));
   const helpers = followHelpers(id, agent.id, cwd, heard);
   /** What it took since the last time that was counted, going by the running total of its session. */
   const since = (total: Tokens) => {
@@ -522,7 +539,7 @@ function codex({ thread, agent, prompt, files, role, helperModel, spent, using, 
     return { fresh: more("fresh"), reused: more("reused"), written: more("written") };
   };
   // Codex only says what it took when it's done. Until then it's in the file it keeps.
-  const meter = counted && !isRemote(cwd)
+  const meter = counted
     ? window.setInterval(async () => {
         if (threadById(id)?.status !== "working") return clearInterval(meter);
         const total = session && (await native.codexFilled(session).catch(() => null))?.total;
@@ -532,7 +549,7 @@ function codex({ thread, agent, prompt, files, role, helperModel, spent, using, 
   let over = false;
 
   return {
-    start: { args, input: session || fresh ? full : catchUp(thread, full), keepOpen: false, secrets: tools.secrets, ...serverFor(agent) },
+    start: { args, input: session || fresh ? full : catchUp(thread, full), keepOpen: false, secrets: tools.secrets, bridge: tools.bridge, ...serverFor(agent) },
     line(raw) {
       const m = parse(raw);
       if (!m) return;
@@ -579,7 +596,7 @@ function codex({ thread, agent, prompt, files, role, helperModel, spent, using, 
       if (it.type === "command_execution") upsert({ id: key, kind: "tool", label: "Run", detail: unwrap(it.command ?? ""), output: it.aggregated_output, state });
       if (it.type === "file_change") upsert({ id: key, kind: "tool", label: "Edit", detail: (it.changes ?? []).map((c: Json) => short(c.path, cwd)).join(", "), state });
       if (it.type === "mcp_tool_call") used(String(it.server));
-      if (it.type === "mcp_tool_call") upsert({ id: key, kind: "tool", label: `${it.server} ${it.tool}`, detail: "", state });
+      if (it.type === "mcp_tool_call") upsert({ id: key, kind: "tool", ...(it.server === OURS ? { ...describeTool(`mcp__${OURS}__${it.tool}`, it.arguments, cwd), output: (resultText(it.result?.content) || it.error?.message || "").slice(0, 20_000) || undefined } : { label: `${it.server} ${it.tool}`, detail: "" }), state: it.result?.isError || it.result?.is_error ? "failed" : state });
       if (it.type === "collab_tool_call" && it.tool === "spawn_agent") {
         for (const helper of it.receiver_thread_ids ?? []) helpers.add(helper, it.prompt ?? "");
         if (state === "failed" && !it.receiver_thread_ids?.length) upsert({ id: key, kind: "tool", label: "Start a subagent", detail: it.prompt ?? "", state });
@@ -593,15 +610,16 @@ function codex({ thread, agent, prompt, files, role, helperModel, spent, using, 
 
 /* ---- Anything else: whatever it prints is the reply ---- */
 
-function plain({ thread, agent, prompt, files, role }: TurnContext): Turn {
+function plain({ run, thread, agent, prompt, files, role }: TurnContext): Turn {
   const text = live(thread.id, "text", agent.id);
   const viaArgs = agent.args.some((a) => a.includes("{prompt}"));
-  const words = withFiles(prompt, files.map((f) => f.there ?? f.source ?? f.path));
+  const way = takesTools(agent) ? openBridge({ run, threadId: thread.id, agent, role }) : undefined;
+  const words = (way ? `${noteFor({ threadId: thread.id, role })}\n\n---\n\n` : "") + withFiles(prompt, files.map((f) => f.there ?? f.source ?? f.path));
   // Windows takes about 32,000 characters on a command line.
   const full = role === "check" ? words : catchUp(thread, words, viaArgs ? Math.min(24_000, 29_000 - words.length) : undefined);
-  const { env, secrets } = toolsFor(agent, thread.cwd);
+  const { env, secrets, bridge } = toolsFor(agent, way);
   return {
-    start: { env, secrets, args: [...(isAgy(agent) ? [...agyArgs(agent, thread.model, effortFor(thread, agent)), ...(role === "code" ? agyCoderArgs(agent) : [])] : []), ...agent.args.map((a) => a.replaceAll("{prompt}", full).replaceAll("{model}", thread.model))], input: viaArgs ? null : full, keepOpen: false },
+    start: { env, secrets, bridge, args: [...(isAgy(agent) ? [...agyArgs(agent, thread.model, effortFor(thread, agent)), ...(role === "code" ? agyCoderArgs(agent) : [])] : []), ...agent.args.map((a) => a.replaceAll("{prompt}", full).replaceAll("{model}", thread.model))], input: viaArgs ? null : full, keepOpen: false },
     // eslint-disable-next-line no-control-regex
     line: (raw) => text.append(raw.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "") + "\n"),
   };
@@ -612,7 +630,7 @@ function plain({ thread, agent, prompt, files, role }: TurnContext): Turn {
 export function sideRun(thread: Thread, agent: Agent, question: string): Pick<StartOptions, "args" | "input" | "server" | "env"> & { read: (out: string) => { text: string; ok: boolean } } {
   const viaArgs = agent.driver === "text" && agent.args.some((a) => a.includes("{prompt}"));
   const known = saidIn(thread.items, Math.max(0, viaArgs ? Math.min(24_000, 28_000 - question.length) : 24_000), true);
-  const words = `${known ? `Here is a conversation between me and an agent that's working for me${thread.status === "working" ? ", and still at it" : ""}:\n\n${known}\n\n---\n\n` : ""}I have a question on the side. Answer it briefly, as that agent would. Only read what you need to: don't change any files, and don't carry on with the work.\n\n${question}`;
+  const words = `${known ? `Here is a conversation between me and an agent that's working for me${thread.status === "working" ? ", and still at it" : ""}:\n\n${known}\n\n---\n\n` : ""}I have a question on the side. Answer it briefly, as that agent would. Only read what you need to: don't change any files, and don't carry on with the work.${isRemote(thread.cwd) ? " The project's files are on another computer, and you can't reach them for this." : ""}\n\n${question}`;
   if (agent.driver === "text")
     return {
       args: [...(isAgy(agent) ? agyArgs(agent, thread.model, effortFor(thread, agent)) : []), ...agent.args.map((a) => a.replaceAll("{prompt}", words).replaceAll("{model}", thread.model))],

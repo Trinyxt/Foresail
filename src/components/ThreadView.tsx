@@ -1,4 +1,4 @@
-import { ArrowClockwise, ArrowCounterClockwise, ArrowDown, CaretRight, PencilSimple, X } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowCounterClockwise, ArrowDown, CaretRight, ChatsCircle, PencilSimple, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
@@ -9,7 +9,7 @@ import { allowMore, canSendNow, carryOnNow, decidePlan, editMessage, nudgeNow, r
 import { doing, lastAsk, type Helper } from "../lib/helpers";
 import { isStale } from "../lib/limits";
 import { removeNote } from "../lib/notes";
-import { patchThread, showSubagents, threadById, useHead, useStore } from "../lib/store";
+import { go, patchThread, showSubagents, threadById, useHead, useStore } from "../lib/store";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
 import { mark } from "../lib/search";
 import { useProfileIn } from "../lib/profiles";
@@ -18,7 +18,7 @@ import { count, isLong, totalOf } from "../lib/usage";
 import { shrink } from "../lib/workflows";
 import { checkHost } from "../lib/hosts";
 import { placeOf } from "../lib/places";
-import type { Agent, Head, Item } from "../lib/types";
+import type { Agent, Head, Item, Sender } from "../lib/types";
 import GradualBlur from "./bits/GradualBlur";
 import { FileChip } from "./FileChip";
 import { Prose } from "./Prose";
@@ -40,7 +40,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
   const busy = thread?.status === "working" || thread?.status === "waiting";
 
   const host = placeOf(thread?.cwd ?? "")?.host;
-  // Which agents are on it isn't kept, so it's asked again each time the app runs.
+  // Opens the connection before it's needed, and finds out where home is.
   useEffect(() => {
     if (active && host && !useStore.getState().hosts[host]) checkHost(host).catch(() => {});
   }, [active, host]);
@@ -220,7 +220,7 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
         {thread.status === "working" && <Working since={thread.startedAt ?? Date.now()} />}
         {thread.queue.map((q, i) => (
           <div key={i} className="flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line">
-            <p className="min-w-0 flex-1 whitespace-pre-wrap">{q.display || q.text || q.files?.map((f) => f.name).join(", ")}</p>
+            <p className="line-clamp-6 min-w-0 flex-1 whitespace-pre-wrap">{q.from && <span className="block text-[13px]">From {q.from.title}</span>}{q.display || q.text || q.files?.map((f) => f.name).join(", ")}</p>
             {thread.status === "working" || thread.status === "waiting" ? <span className="flex items-center gap-2 text-[13px] leading-6">{canSendNow(id, q) && <button type="button" title={agent?.driver === "claude" ? `${agent.name} reads it before its next step` : `Stops ${agent?.name ?? "the agent"} and has it carry on with this in mind`} onClick={() => sendNow(id, q)} className="h-6 rounded-md px-2 font-medium text-ink hover:bg-ink/8">Send now</button>}Sends next</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Send now</button>}
             <button type="button" aria-label="Remove from queue" className="grid size-6 place-items-center rounded hover:bg-ink/8 hover:text-ink" onClick={() => patchThread(id, (t) => ({ queue: t.queue.filter((_, k) => k !== i) }))}><X size={14} /></button>
           </div>
@@ -327,7 +327,7 @@ function replyBefore(threadId: string, endId: string) {
 
 function retry(threadId: string) {
   const last = threadById(threadId)?.items.findLast((i) => i.kind === "user" && !i.steer);
-  if (last?.kind === "user") send(threadId, last.sent ?? last.text, last.files, undefined, { display: last.text, goal: last.goal });
+  if (last?.kind === "user") send(threadId, last.sent ?? last.text, last.files, undefined, { display: last.text, goal: last.goal, from: last.from });
 }
 
 export function Fold({ title, body }: { title: string; body: string }) {
@@ -342,6 +342,13 @@ export function Fold({ title, body }: { title: string; body: string }) {
   );
 }
 
+/** A way to the chat an agent started or wrote to. */
+function OpenChat({ said = "" }: { said?: string }) {
+  const id = /\(chat ([0-9a-f-]{8})\)/.exec(said)?.[1];
+  const to = useStore((s) => (id ? s.threads.find((t) => t.id.startsWith(id))?.id : undefined));
+  return to ? <button type="button" onClick={() => go({ page: "thread", id: to })} className="mt-1 text-[13px] font-medium text-ink underline decoration-line decoration-2 underline-offset-2 hover:decoration-ink">Open chat</button> : null;
+}
+
 function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
   const [open, setOpen] = useState(false);
   const failed = item.state === "failed";
@@ -353,6 +360,7 @@ function Tool({ item }: { item: Extract<Item, { kind: "tool" }> }) {
         <span className="min-w-0 truncate font-mono text-[13px]">{item.detail}</span>
         {item.output && <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
       </button>
+      {/^(Start a subchat|Message chat)$/.test(item.label) && <OpenChat said={item.output} />}
       {open && <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap select-text">{item.output}</pre>}
     </div>
   );
@@ -412,6 +420,24 @@ function Since({ at }: { at: number }) {
 }
 
 /** A message you sent. Editing it goes back to that point in the conversation. */
+/** What another chat's agent wrote. Long ones start folded, since they're for the agent more than for you. */
+function FromChat({ from, text }: { from: Sender; text: string }) {
+  const [open, setOpen] = useState(false);
+  const there = useStore((s) => s.threads.some((t) => t.id === from.id));
+  const long = text.length > 420 || text.split("\n").length > 6;
+  return (
+    <>
+      <p className="mb-1 flex min-w-0 items-center gap-1.5 text-[13px] text-soft">
+        <ChatsCircle size={14} className="shrink-0" />
+        <span className="shrink-0">{from.report ? "Reply from" : "From"}</span>
+        {there ? <button type="button" onClick={() => go({ page: "thread", id: from.id })} className="min-w-0 truncate font-medium text-ink underline decoration-line decoration-2 underline-offset-2 hover:decoration-ink">{from.title}</button> : <span className="min-w-0 truncate font-medium">{from.title}</span>}
+      </p>
+      <div className={`prose-agent leading-relaxed break-words select-text ${long && !open ? "max-h-36 overflow-hidden mask-b-from-60%" : ""}`}><Markdown remarkPlugins={[remarkGfm]} components={{ img: () => null }}>{text}</Markdown></div>
+      {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 text-[13px] font-medium text-soft hover:text-ink">{open ? "Show less" : "Show all"}</button>}
+    </>
+  );
+}
+
 function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -464,13 +490,13 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
     );
   return (
     <div className="group flex items-end gap-1 pt-5 pb-1 first:pt-0">
-      <div className="relative max-w-[85%] rounded-xl bg-raised px-4 py-2.5">
+      <div className={`relative max-w-[85%] rounded-xl px-4 py-2.5 ${item.from ? "ring-1 ring-line ring-inset" : "bg-raised"}`}>
         <Clip top={17} solid turn />
-        {item.text && <p className="leading-relaxed break-words whitespace-pre-wrap select-text">{item.text}</p>}
+        {item.from ? <FromChat from={item.from} text={item.text} /> : item.text && <p className="leading-relaxed break-words whitespace-pre-wrap select-text">{item.text}</p>}
         {files}
       </div>
       <div className="flex shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-        {!item.steer && <IconButton label="Edit message" className="size-7!" onClick={() => setDraft(item.text)}><PencilSimple size={15} /></IconButton>}
+        {!item.steer && !item.from && <IconButton label="Edit message" className="size-7!" onClick={() => setDraft(item.text)}><PencilSimple size={15} /></IconButton>}
         {undoable && <IconButton label="Undo changes from here" className="size-7!" onClick={undo}><ArrowCounterClockwise size={15} /></IconButton>}
         <CopyButton label="Copy message" text={() => item.text} />
       </div>

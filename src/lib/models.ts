@@ -63,7 +63,7 @@ async function ask(agent: Agent, cwd: string) {
   const q = QUESTIONS[agent.driver];
   if (!q) return;
   return probe(
-    { command: agent.command, args: [...(agent.driver === "claude" ? claudeArgs(agent) : agent.args), ...q.args], cwd, input: q.input.map((l) => JSON.stringify(l) + "\n").join(""), keepOpen: true, ...serverFor(agent) },
+    { onPc: true, command: agent.command, args: [...(agent.driver === "claude" ? claudeArgs(agent) : agent.args), ...q.args], cwd, input: q.input.map((l) => JSON.stringify(l) + "\n").join(""), keepOpen: true, ...serverFor(agent) },
     q.read,
   );
 }

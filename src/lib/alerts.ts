@@ -28,6 +28,9 @@ function news(thread: Thread) {
     return `Failed${error?.kind === "error" ? `: ${error.text}` : ""}`;
   }
   // You stopped it yourself, so you know.
+  // The chat it did this for has heard, and says so itself when it's all done.
+  const asked = thread.items.findLast((i) => i.kind === "user" && !i.steer);
+  if (thread.status === "idle" && asked?.kind === "user" && asked.from && !asked.from.report) return "";
   if (thread.status !== "idle" || end?.kind !== "end" || end.stopped) return "";
   const step = thread.items.findLast((i) => i.kind === "step" || i.kind === "user");
   return `Finished in ${duration(end.seconds)}${step?.kind === "step" && step.verdict === "unclear" ? ", but the checker couldn't tell if it's right" : lastCheck(thread.items)?.state === "failed" ? ", but the project's checks fail" : ""}`;

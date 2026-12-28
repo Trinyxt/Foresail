@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import logo from "../assets/logo.svg";
 import { layoutSidebar, newFolder, patchFolder, ROW, startDrag, type Entry } from "../lib/folders";
 import { clickChat, startSelecting, stopSelecting, toggleAll } from "../lib/select";
-import { go, panesOf, patchThread, useStore, usePick, useHeads } from "../lib/store";
+import { familyOf, go, panesOf, patchThread, useStore, usePick, useHeads } from "../lib/store";
 import type { Head } from "../lib/types";
 import { relaunch } from "../lib/updates";
 import { SLIDE } from "./LeadWire";
@@ -21,7 +21,7 @@ const STEP = 16;
 const TURN = 10;
 /** Folders start at the far left, so they stand out from chats. The wires pass behind them. */
 const FOLDER = 8;
-const edge = (inset?: boolean) => PLUG + (inset ? STEP : 0) + 4;
+const edge = (depth = 0) => PLUG + depth * STEP + 4;
 
 export function Status({ thread }: { thread: Head }) {
   if (thread.status === "working") return <WorkingText />;
@@ -54,7 +54,7 @@ function TickAll({ label, ids, className }: { label: string; ids: string[]; clas
 }
 
 /** What the pointer rests on says the rest: which agent, and where. `tick` only makes it draw again, so how long ago stays right. */
-const Row = memo(function Row({ thread, agent, project, selected, inset }: { thread: Head; agent?: string; project?: string; selected: boolean; inset?: boolean; tick: number }) {
+const Row = memo(function Row({ thread, agent, project, selected, depth, kids, news }: { thread: Head; agent?: string; project?: string; selected: boolean; depth: number; /** How many chats are under it, and the one of those to say something about while they're tucked away. */ kids: number; news?: Head; tick: number }) {
   const renaming = useStore((s) => s.renaming?.id === thread.id && s.renaming.place === "row");
   const menu = useStore((s) => s.menu?.id === thread.id && s.menu.place === "row");
   const openMenu = (x: number, y: number) => useStore.setState({ menu: { id: thread.id, x, y, place: "row" } });
@@ -62,7 +62,7 @@ const Row = memo(function Row({ thread, agent, project, selected, inset }: { thr
   const chosen = useStore((s) => !!s.selecting?.includes(thread.id));
   const loud = selected || thread.unread || thread.status === "waiting";
   return (
-    <div style={{ height: ROW, paddingLeft: thread.settled ? 8 : edge(inset) }} className="pr-2">
+    <div style={{ height: ROW, paddingLeft: thread.settled ? 8 : edge(depth) }} className="pr-2">
       <div data-row={thread.id} data-menu={menu || undefined} onContextMenu={(e) => (e.preventDefault(), openMenu(e.clientX, e.clientY))} onPointerDown={(e) => !thread.settled && !renaming && !choosing && startDrag(e, "thread", thread.id, thread.title)} className="group relative h-[34px]">
         {renaming ? (
           <RenameInput thread={thread} className="h-[34px] w-full text-sm font-medium" />
@@ -70,23 +70,28 @@ const Row = memo(function Row({ thread, agent, project, selected, inset }: { thr
           <>
             <button
               type="button"
+              aria-labelledby={`row-${thread.id}`}
               title={[thread.title, [agent, project].filter(Boolean).join(" in ")].filter(Boolean).join("\n")}
               {...(choosing && { role: "checkbox", "aria-checked": chosen })}
               aria-current={(!choosing && selected) || undefined}
               onClick={(e) => clickChat(thread.id, e, rowsInOrder)}
               onKeyDown={(e) => {
                 if (choosing) return;
-                if (e.key === "Delete") useStore.setState({ deleting: [thread.id] });
+                if (e.key === "Delete") useStore.setState({ deleting: familyOf(thread.id) });
                 else if (e.key === "F2") useStore.setState({ renaming: { id: thread.id, place: "row" } });
               }}
-              className="flex h-full w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors group-hover:bg-ink/6 group-data-menu:bg-ink/6 aria-checked:bg-ink/8 aria-[current]:bg-raised"
-            >
-              <span className={`min-w-0 flex-1 truncate ${loud ? "font-semibold" : ""}`}>{thread.title}</span>
+              className="block h-full w-full rounded-lg transition-colors group-hover:bg-ink/6 group-data-menu:bg-ink/6 aria-checked:bg-ink/8 aria-[current]:bg-raised"
+            />
+            {/* On top of the button, so the arrow can sit right after the name and still be a button of its own. */}
+            <div className="pointer-events-none absolute inset-0 flex items-center gap-2 px-2.5 text-left text-sm">
+              <span id={`row-${thread.id}`} className={`min-w-0 truncate ${loud ? "font-semibold" : ""}`}>{thread.title}</span>
+              {kids > 0 && <button type="button" aria-expanded={!thread.folded} aria-label={`Subchats of ${thread.title}`} title={thread.folded ? "Show subchats" : "Hide subchats"} onClick={() => patchThread(thread.id, () => ({ folded: !thread.folded }))} className="pointer-events-auto -mx-1 grid size-6 shrink-0 place-items-center rounded-md text-soft hover:bg-ink/10 hover:text-ink"><CaretRight size={11} weight="bold" className={`transition-transform ${thread.folded ? "" : "rotate-90"}`} /></button>}
+              <span className="flex-1" />
               {/* Chats in split view share a title, so the agent tells them apart. */}
               {thread.group && agent && <span className="max-w-20 shrink-0 truncate text-[13px] text-soft">{agent}</span>}
-              <span className={`shrink-0 text-[13px] tabular-nums ${choosing ? "" : "group-hover:opacity-0 group-focus-within:opacity-0 group-data-menu:opacity-0"}`}><Status thread={thread} /></span>
+              <span className={`shrink-0 text-[13px] tabular-nums ${choosing ? "" : "group-hover:opacity-0 group-focus-within:opacity-0 group-data-menu:opacity-0"}`}>{news ? <Status thread={news} /> : thread.folded && kids && thread.status === "idle" && !thread.unread && !thread.limited ? kids : <Status thread={thread} />}</span>
               {choosing && <Tick on={chosen} />}
-            </button>
+            </div>
             {!choosing && <Dots label={thread.title} open={menu} onOpen={openMenu} />}
           </>
         )}
@@ -123,10 +128,10 @@ const inStep = (path: SVGPathElement | null) => path?.getAnimations().forEach((a
  * The branch off an agent's cable that plugs in here. It's part of the row, so it goes wherever the row goes.
  * Only the chats on screen and the ones at work are lit. That's what makes one easy to follow.
  */
-const Wire = memo(function Wire({ lane, gap, color, lit, busy, inset, under }: { lane: number; gap: number; color: string; lit: boolean; busy: boolean; inset?: boolean; under?: boolean }) {
+const Wire = memo(function Wire({ lane, gap, color, lit, busy, depth, under }: { lane: number; gap: number; color: string; lit: boolean; busy: boolean; depth?: number; under?: boolean }) {
   // The half keeps the edges sharp where branches share a cable.
   const x = laneX(lane, gap);
-  const end = edge(inset) - 4;
+  const end = edge(depth) - 4;
   const r = Math.min(TURN, end - x - 2);
   const at = 17;
   // A folder is plugged in from below.
@@ -140,6 +145,9 @@ const Wire = memo(function Wire({ lane, gap, color, lit, busy, inset, under }: {
   );
 });
 
+/** The chat to say something about, when several are tucked away. */
+const newsOf = (all: Head[]) => all.find((t) => t.status === "waiting") ?? all.find((t) => t.status === "failed") ?? all.find((t) => t.status === "working") ?? all.find((t) => t.unread);
+
 function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>; below: boolean }) {
   const { folder, threads } = entry;
   const renaming = useStore((s) => s.renamingFolder === folder.id);
@@ -147,7 +155,7 @@ function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>
   const openMenu = (x: number, y: number) => useStore.setState({ menu: { id: folder.id, x, y, place: "folder" } });
   const choosing = useStore((s) => !!s.selecting) && threads.length > 0;
   const closed = !!folder.closed;
-  const news = closed && (threads.find((t) => t.status === "waiting") ?? threads.find((t) => t.status === "failed") ?? threads.find((t) => t.status === "working") ?? threads.find((t) => t.unread));
+  const news = closed && newsOf(threads);
   return (
     <div style={{ height: ROW, paddingLeft: FOLDER }} className="relative bg-ground pr-2">
       {/* The wires fade out on their way behind it, and back in. Right below another folder there are none to fade. */}
@@ -213,10 +221,11 @@ export function Sidebar() {
   const { entries, height, lanes, settled } = useMemo(() => layoutSidebar(threads, folders, shown, full), [threads, folders, shown.join(), full]);
   const gap = Math.min(6, 20 / Math.max(lanes - 1, 1));
   const colorOf = (t: Head) => agents.find((a) => a.id === t.agentId)?.color ?? "var(--line)";
-  const lit = (e: Entry) => (e.kind === "thread" ? [e.thread] : e.kind === "folder" && e.folder.closed ? e.threads : []).some((t) => shown.includes(t.id) || t.status === "working");
+  /** The chats a row stands for: also those tucked away in it. */
+  const chats = (e: Entry) => (e.kind === "thread" ? [e.thread, ...(e.thread.folded ? e.kids : [])] : e.kind === "folder" ? e.threads : []);
+  const lit = (e: Entry) => (e.kind === "folder" && !e.folder.closed ? [] : chats(e)).some((t) => shown.includes(t.id) || t.status === "working");
   const cables = Array.from({ length: lanes }, (_, lane): Cable => {
     const on = entries.filter((e) => (e.kind === "thread" || e.kind === "folder") && e.lane === lane);
-    const chats = (e: Entry) => (e.kind === "thread" ? [e.thread] : e.kind === "folder" ? e.threads : []);
     return { color: colorOf(chats(on[0])[0]), lit: on.some(lit), busy: on.filter((e) => chats(e).some((t) => t.status === "working")).map((e) => e.y) };
   });
   const order = entries.map((e) => `${e.key} ${e.y}`).join();
@@ -235,7 +244,7 @@ export function Sidebar() {
     return () => clearTimeout(timer);
   }, [opened]);
 
-  const row = (t: Head, inset?: boolean) => <Row key={t.id} tick={now} thread={t} agent={agents.find((a) => a.id === t.agentId)?.name} project={projects.find((p) => p.id === t.projectId)?.name} inset={inset} selected={shown.includes(t.id)} />;
+  const row = (t: Head, depth = 0, kids: Head[] = []) => <Row key={t.id} tick={now} thread={t} agent={agents.find((a) => a.id === t.agentId)?.name} project={projects.find((p) => p.id === t.projectId)?.name} depth={depth} kids={kids.length} news={t.folded && t.status !== "waiting" ? newsOf(kids) : undefined} selected={shown.includes(t.id) || (!!t.folded && kids.some((k) => shown.includes(k.id)))} />;
 
   return (
     <nav aria-label="Chats" className="flex h-full w-[300px] flex-col">
@@ -269,14 +278,14 @@ export function Sidebar() {
               </motion.li>
             ))}
             {entries.map((e, i) => (
-              <motion.li style={{ zIndex: e.kind === "folder" ? 2 : lit(e) ? 1 : 0 }} key={e.key} data-y={e.y} data-drop={e.kind === "folder" ? e.key : e.kind === "label" ? (e.key === "rest" ? "" : undefined) : e.kind !== "thread" ? e.folder : e.thread.pinned ? undefined : (e.folder ?? "")} initial={false} animate={{ y: e.y }} transition={SLIDE} className={`absolute inset-x-0 top-0 ${dragged === e.key ? "opacity-50" : ""}`}>
-                {e.kind === "thread" && <Wire lane={e.lane} gap={gap} color={colorOf(e.thread)} lit={lit(e)} busy={e.thread.status === "working"} inset={!!e.folder} />}
-                {e.kind === "thread" && row(e.thread, !!e.folder)}
+              <motion.li style={{ zIndex: e.kind === "folder" ? 2 : lit(e) ? 1 : 0 }} key={e.key} data-y={e.y} data-drop={e.kind === "folder" ? e.key : e.kind === "label" ? (e.key === "rest" ? "" : undefined) : e.kind !== "thread" ? (e.folder ?? "") : e.thread.pinned ? undefined : (e.folder ?? "")} initial={false} animate={{ y: e.y }} transition={SLIDE} className={`absolute inset-x-0 top-0 ${dragged === e.key ? "opacity-50" : ""}`}>
+                {e.kind === "thread" && <Wire lane={e.lane} gap={gap} color={colorOf(e.thread)} lit={lit(e)} busy={chats(e).some((t) => t.status === "working")} depth={e.depth} />}
+                {e.kind === "thread" && row(e.thread, e.depth, e.kids)}
                 {e.kind === "folder" && <FolderRow entry={e} below={entries[i - 1]?.kind === "folder"} />}
-                {e.kind === "empty" && <p className="flex h-[34px] items-center text-sm text-soft" style={{ paddingLeft: edge(true) + 10 }}>Drag chats here</p>}
+                {e.kind === "empty" && <p className="flex h-[34px] items-center text-sm text-soft" style={{ paddingLeft: edge(1) + 10 }}>Drag chats here</p>}
                 {/* With nothing under it, it only matters while there's something to drop. */}
                 {e.kind === "label" && (e.key === "pinned" || e.y + 40 < height || dragged) && <h2 style={{ paddingLeft: edge() + 10 }} className="flex h-10 items-end pb-1.5 text-[13px] text-soft">{e.key === "pinned" ? "Pinned" : "Chats"}</h2>}
-                {e.kind === "more" && <div style={{ paddingLeft: edge(true) }} className="pr-2"><button type="button" onClick={() => setFull(e.hidden ? [...full, e.folder] : full.filter((f) => f !== e.folder))} className="flex h-[34px] w-full items-center rounded-lg px-2.5 text-left text-sm text-soft hover:bg-ink/6 hover:text-ink">{e.hidden ? `Show ${e.hidden} more` : "Show fewer"}</button></div>}
+                {e.kind === "more" && <div style={{ paddingLeft: edge(e.depth) }} className="pr-2"><button type="button" onClick={() => setFull(e.hidden ? [...full, e.of] : full.filter((f) => f !== e.of))} className="flex h-[34px] w-full items-center rounded-lg px-2.5 text-left text-sm text-soft hover:bg-ink/6 hover:text-ink">{e.hidden ? `Show ${e.hidden} more` : "Show fewer"}</button></div>}
               </motion.li>
             ))}
           </ul>
@@ -292,7 +301,7 @@ export function Sidebar() {
                 </button>
                 {choosing && <TickAll label="All archived chats" ids={settled.map((t) => t.id)} className="top-0 right-2.5" />}
               </div>
-              {showArchived && <ul>{settled.map((t) => <li key={t.id}>{row(t, true)}</li>)}</ul>}
+              {showArchived && <ul>{settled.map((t) => <li key={t.id}>{row(t)}</li>)}</ul>}
             </div>
           )}
         </div>

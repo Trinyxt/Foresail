@@ -14,6 +14,20 @@ let ids = 0;
 /** What the pretend Rust side has been told to do, and what it does about it. */
 export const rust = { calls: [], alive: new Map(), alerts: [], files: {}, snapshots: [], agent: () => {}, starting: async () => {}, saved: null };
 
+const asked = new Map();
+/** What an agent gets back when it uses one of the app's own tools. */
+export async function use(run, name, args = {}) {
+  const call = ++ids;
+  const m = await new Promise((say) => (asked.set(call, say), listeners["bridge-line"]({ payload: { call, run, line: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) } })));
+  if (m.error) return `ERROR ${m.error.message}`;
+  return `${m.result.isError ? "ERROR " : ""}${m.result.content[0].text}`;
+}
+/** The names of the tools an agent was given. */
+export async function given(run) {
+  const call = ++ids;
+  return (await new Promise((say) => (asked.set(call, say), listeners["bridge-line"]({ payload: { call, run, line: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' } })))).result.tools.map((t) => t.name);
+}
+
 const same = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => a[f] !== b[f]).sort();
 const answers = {
   "plugin:event|listen": ({ event, handler }) => void (listeners[event] = callbacks.get(handler)),
@@ -28,6 +42,10 @@ const answers = {
     setTimeout(() => rust.alive.has(o.run) && rust.agent({ ...o, say, print, exit }), 5);
   },
   agent_stop: ({ run }) => void rust.alive.delete(run),
+  bridge_program: () => ["C:/Foresail.exe", "--agent-tools"],
+  bridge_answer: ({ call, line }) => void asked.get(call)?.(JSON.parse(line)),
+  ssh_run: (o) => rust.sshRun(o),
+  read_upload: ({ path }) => btoa(rust.files[path] ?? ""),
   ssh_check: () => rust.ssh(),
   ssh_upload: ({ path }) => `/up/${path.split(/[\\/]/).pop()}`,
   snapshot: ({ cwd }) => ({ root: cwd, id: String(rust.snapshots.push({ ...rust.files }) - 1) }),
@@ -53,9 +71,10 @@ globalThis.__TAURI_INTERNALS__ = {
 
 // Test files run at the same time, and would trip over each other in one folder.
 export const server = await createServer({ cacheDir: `node_modules/.vite/${basename(process.argv[1])}`, server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true, include: [] } });
-export const [store, runner, alerts, team, commands, workflows] = await Promise.all(["store", "runner", "alerts", "team", "commands", "workflows"].map((f) => server.ssrLoadModule(`/src/lib/${f}.ts`)));
+export const [store, runner, alerts, team, commands, workflows, bridge] = await Promise.all(["store", "runner", "alerts", "team", "commands", "workflows", "bridge"].map((f) => server.ssrLoadModule(`/src/lib/${f}.ts`)));
 await runner.connectRunner();
 await alerts.connectAlerts();
+await bridge.connectBridge();
 
 export const chat = (id) => store.useStore.getState().threads.find((t) => t.id === id);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -66,7 +85,7 @@ export async function until(what, limit = 5000) {
 
 /** Starts over with one chat. */
 export function fresh(thread = {}, agents) {
-  Object.assign(rust, { calls: [], alerts: [], files: {}, snapshots: [], agent: () => {}, starting: async () => {} });
+  Object.assign(rust, { calls: [], alerts: [], files: {}, snapshots: [], agent: () => {}, starting: async () => {}, sshRun: () => ({ code: 0, out: "" }) });
   rust.alive.clear();
   const { settings, agents: usual } = store.useStore.getState();
   store.useStore.setState({

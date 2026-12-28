@@ -1,3 +1,4 @@
+import { isRemote } from "./places";
 import type { Comment } from "./comments";
 import type { UpdateState } from "./updates";
 import { create } from "zustand";
@@ -54,6 +55,8 @@ export interface Settings {
   /** Tools every agent can use. */
   shared: SharedTool[];
   profiles: Profile[];
+  /** Agents can start subchats, and message other chats. */
+  chatTools: boolean;
   /** Tools switched on or off by hand. */
   tools: Record<string, boolean>;
   skillsOff: string[];
@@ -179,7 +182,7 @@ export const useStore = create<State>(() => ({
   limits: {},
   resets: {},
   keys: {},
-  settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, checkFixes: 2, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], codex: [], skills: [] },
@@ -253,7 +256,28 @@ export function addItem(threadId: string, item: Item) {
 
 export function go(view: View) {
   set({ view, palette: false });
-  if (view.page === "thread") patchThread(view.id, () => ({ unread: false }));
+  if (view.page !== "thread") return;
+  patchThread(view.id, () => ({ unread: false }));
+  const parent = threadById(view.id)?.parentId;
+  if (parent && threadById(parent)?.folded) patchThread(parent, () => ({ folded: false }));
+}
+
+/** Which chats are shown under another one. A subchat stands by itself once the chat it was under is gone or put away. */
+export function kidsOf<T extends Head>(threads: T[]) {
+  const open = new Set(threads.flatMap((t) => (t.settled || t.parentId ? [] : [t.id])));
+  const kids = new Map<string, T[]>();
+  // New chats go in front, and these read better in the order they were started.
+  for (const t of threads.toReversed()) if (!t.settled && t.parentId && open.has(t.parentId)) kids.set(t.parentId, [...(kids.get(t.parentId) ?? []), t]);
+  return kids;
+}
+
+/** A chat and its subchats. */
+export const familyOf = (id: string) => get().threads.filter((t) => t.id === id || t.parentId === id).map((t) => t.id);
+
+/** Puts a chat away together with its subchats, or brings them back. */
+export function archive(id: string, settled: boolean) {
+  const all = familyOf(id);
+  set((s) => ({ threads: s.threads.map((t) => (all.includes(t.id) ? { ...t, settled } : t)) }));
 }
 
 /** The threads showing next to this one, itself included. */
@@ -345,13 +369,21 @@ export const filesOf = (t: Thread) => [...t.items, ...t.queue].flatMap((i) => ("
 export function sortThreads<T extends Head>(threads: T[]) {
   // Chats in split view move as one, so they don't trade places whenever one of them finishes.
   const latest = new Map<string, number>();
-  const key = (t: Head) => t.group ?? t.id;
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  // So do subchats, which come right after the chat they're under.
+  const above = (t: Head) => (t.parentId && !t.settled && byId.get(t.parentId)?.settled === false ? byId.get(t.parentId)! : undefined);
+  const key = (t: Head) => (above(t) ?? t).group ?? (above(t) ?? t).id;
+  const order = (a: Head, b: Head) => {
+    const [x, y] = [above(a), above(b)];
+    return x && y ? place.get(b.id)! - place.get(a.id)! : x ? 1 : y ? -1 : place.get(a.id)! - place.get(b.id)!;
+  };
   for (const t of threads) latest.set(key(t), Math.max(latest.get(key(t)) ?? 0, t.updatedAt));
   const place = new Map(threads.map((t, i) => [t.id, i]));
   // Within a split view, the same order as on screen.
-  const byTime = [...threads].sort((a, b) => (key(a) === key(b) ? place.get(a.id)! - place.get(b.id)! : latest.get(key(b))! - latest.get(key(a))!));
+  const byTime = [...threads].sort((a, b) => (key(a) === key(b) ? order(a, b) : latest.get(key(b))! - latest.get(key(a))!));
   const open = byTime.filter((t) => !t.settled);
-  return { open: [...open.filter((t) => t.pinned), ...open.filter((t) => !t.pinned)], settled: byTime.filter((t) => t.settled) };
+  const pinned = (t: Head) => !!(above(t) ?? t).pinned;
+  return { open: [...open.filter(pinned), ...open.filter((t) => !pinned(t))], settled: byTime.filter((t) => t.settled) };
 }
 
 export function closeOpenItems(items: Item[], ok = false): Item[] {
@@ -406,11 +438,13 @@ export async function restore() {
         queue: t.queue.map((q) => (typeof q === "string" ? { text: q } : q)),
         // They used to be kept with everything else.
         items: ended(t.items ?? chats[t.id] ?? []),
+        // Agents used to run on the other computer, and what they remember is still there. They read the chat again instead.
+        ...(!("agentsHere" in s) && isRemote(t.cwd) && { sessions: {} }),
       }));
       for (const id of Object.keys(chats)) written.set(id, null);
       const threads = saved.map((t) =>
         // Agents stop with the app, so nothing can still be running. Messages that were waiting stay until they're sent by hand.
-        desktop && (t.status === "working" || t.status === "waiting") ? { ...t, status: "idle" as const, items: closeOpenItems(t.items) } : t,
+        desktop && (t.status === "working" || t.status === "waiting") ? { ...t, status: "idle" as const, owes: undefined, items: closeOpenItems(t.items) } : t,
       );
       set((now) => ({
         theme: s.theme ?? now.theme,
@@ -451,7 +485,7 @@ export async function restore() {
     timer = 0;
     const start = performance.now();
     const { theme, agents, projects, threads, folders, draft, catalogs, limits, settings, tools, toolLog, comments } = get();
-    const state = JSON.stringify({ filed: true, theme, agents, projects, threads: headsOf(threads), folders, draft, catalogs, limits, settings, tools, toolLog, comments });
+    const state = JSON.stringify({ filed: true, agentsHere: true, theme, agents, projects, threads: headsOf(threads), folders, draft, catalogs, limits, settings, tools, toolLog, comments });
     const changed = threads.filter((t) => written.get(t.id) !== t.items);
     const chats = Object.fromEntries(changed.map((t) => [t.id, JSON.stringify(t.items)]));
     const here = new Set(threads.map((t) => t.id));

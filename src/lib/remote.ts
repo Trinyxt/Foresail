@@ -283,7 +283,7 @@ const STEPS = 30;
 function slim(i: Item, depth = 0): Slim | null {
   const { id } = i;
   switch (i.kind) {
-    case "user": return { id, kind: i.kind, text: cut(i.text, 20_000), ...(i.files && { files: i.files.map((f) => f.name) }) };
+    case "user": return { id, kind: i.kind, text: cut(i.from ? `From "${i.from.title}":\n\n${i.text}` : i.text, 20_000), ...(i.files && { files: i.files.map((f) => f.name) }) };
     case "text": return { id, kind: i.kind, text: cut(i.text, 40_000), agentId: i.agentId, live: i.live };
     case "tool": return { id, kind: i.kind, label: i.label, detail: cut(i.detail, 300), state: i.state };
     case "helper": {

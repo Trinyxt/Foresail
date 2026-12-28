@@ -51,23 +51,31 @@ test("every agent gets the shared tools, and never sees a key on its command lin
   settings({ shared: [NOTES, WEB], tools: {} });
   useStore.setState({ found: { npx: "C:/node/npx.cmd" } });
   const agent = (id) => useStore.getState().agents.find((a) => a.id === id);
-  const claude = tools.toolsFor(agent("claude"), "C:/p");
+  const claude = tools.toolsFor(agent("claude"));
   assert.deepEqual(JSON.parse(claude.args[1]).mcpServers, {
     notes: { command: "cmd", args: ["/c", "npx", "-y", "a b"], env: { NOTES_KEY: "${NOTES_KEY}" } },
     "web-docs": { type: "http", url: "https://example.com/mcp", headers: { Authorization: "${FORESAIL_TOOL_WEB_DOCS_AUTHORIZATION}" } },
   });
   assert.deepEqual(claude.secrets, [{ id: "n1", name: "NOTES_KEY", as: "NOTES_KEY" }, { id: "w1", name: "Authorization", as: "FORESAIL_TOOL_WEB_DOCS_AUTHORIZATION" }]);
-  const codex = tools.toolsFor(agent("codex"), "C:/p").args.filter((a) => a !== "-c");
+  const codex = tools.toolsFor(agent("codex")).args.filter((a) => a !== "-c");
   assert.deepEqual(codex, ['mcp_servers.notes.command="cmd"', 'mcp_servers.notes.args=["/c","npx","-y","a b"]', 'mcp_servers.notes.env_vars=["NOTES_KEY"]', 'mcp_servers.web-docs.url="https://example.com/mcp"', 'mcp_servers.web-docs.env_http_headers={"Authorization"="FORESAIL_TOOL_WEB_DOCS_AUTHORIZATION"}']);
-  assert.deepEqual(JSON.parse(tools.toolsFor(agent("opencode"), "C:/p").env.OPENCODE_CONFIG_CONTENT).mcp.notes.command, ["cmd", "/c", "npx", "-y", "a b"]);
-  assert.deepEqual(tools.toolsFor(agent("gemini"), "C:/p"), { args: [], env: {}, secrets: [] });
-  // Nothing on this computer goes to another one.
-  assert.deepEqual(tools.toolsFor(agent("claude"), "ssh://box/home/me"), { args: [], env: {}, secrets: [] });
+  assert.deepEqual(JSON.parse(tools.toolsFor(agent("opencode")).env.OPENCODE_CONFIG_CONTENT).mcp.notes.command, ["cmd", "/c", "npx", "-y", "a b"]);
+  assert.deepEqual(tools.toolsFor(agent("gemini")), { args: [], env: {}, secrets: [] });
+  // The app's own ones come along, and what lets an agent in is never on a command line.
+  const way = { command: "C:/Foresail.exe", flag: "--agent-tools", token: "secret-word", away: true };
+  const own = tools.toolsFor(agent("claude"), way);
+  assert.deepEqual(JSON.parse(own.args[1]).mcpServers.foresail, { command: "C:/Foresail.exe", args: ["--agent-tools"], env: { FORESAIL_BRIDGE: "${FORESAIL_BRIDGE}" }, alwaysLoad: true });
+  assert.equal(own.bridge, "secret-word");
+  const [cx, oc] = [tools.toolsFor(agent("codex"), way), tools.toolsFor(agent("opencode"), way)];
+  assert.ok(cx.args.includes('mcp_servers.foresail.default_tools_approval_mode="approve"') && cx.args.includes('mcp_servers.foresail.env_vars=["FORESAIL_BRIDGE"]'));
+  assert.equal(JSON.parse(oc.env.OPENCODE_CONFIG_CONTENT).tools.bash, false);
+  assert.ok(![own, cx, oc].some((o) => JSON.stringify([o.args, o.env]).includes("secret-word")));
+  assert.match(tools.problemWithTool({ ...NOTES, id: "x", name: "foresail" }, []), /Pick another/);
   // An agent's own tool by that name stays its own, and switching it off here covers both.
   extras({ codex: [{ name: "notes", on: true }, { name: "old", on: true }], tools: ["notes"] });
   settings({ tools: { "codex old": false, "web-docs": false } });
-  assert.deepEqual(tools.toolsFor(agent("codex"), "C:/p").args, ["-c", "mcp_servers.old.enabled=false"]);
-  assert.deepEqual(tools.toolsFor(agent("claude"), "C:/p").args, []);
+  assert.deepEqual(tools.toolsFor(agent("codex")).args, ["-c", "mcp_servers.old.enabled=false"]);
+  assert.deepEqual(tools.toolsFor(agent("claude")).args, []);
   assert.match(tools.problemWithTool({ ...NOTES, id: "x" }, [NOTES]), /already/);
   assert.match(tools.problemWithTool({ ...NOTES, secrets: ["PATH"] }, []), /PATH/);
   assert.match(tools.problemWithTool({ ...WEB, url: "http://example.com" }, []), /https/);
@@ -175,6 +183,6 @@ test("a profile's instructions reach the agent once, and again when they change"
   runner.send("c", "one");
   await until(idle);
   const { args } = starts()[0];
-  assert.equal(args[args.indexOf("--append-system-prompt") + 1], "Only look for bugs.");
+  assert.match(args[args.indexOf("--append-system-prompt") + 1], /Only look for bugs\.$/);
   settings({ profiles: [] });
 });

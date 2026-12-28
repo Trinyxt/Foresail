@@ -23,7 +23,7 @@ function useSummary() {
 /** The profiles as choices in a menu. */
 export function ProfileOptions({ value, folder, onPick }: { folder?: string; value: string | undefined; onPick: (p: Profile | null) => void }) {
   const { settings, agents, found, keys } = usePick("settings", "agents", "found", "keys");
-  const ready = readyAt({ found, keys, hosts: useStore((s) => s.hosts) }, folder);
+  const ready = readyAt({ found, keys }, folder);
   const summary = useSummary();
   return settings.profiles.map((p) => {
     const agent = agents.find((a) => a.id === p.agentId);

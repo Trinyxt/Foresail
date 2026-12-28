@@ -18,22 +18,24 @@ test("folders on other computers are told apart and named", () => {
   assert.equal(pictures.pictureFile("C:/mine/a.png", CWD), null);
 });
 
-test("agents are ready going by the computer the folder is on", () => {
+test("agents work on another computer from this one, if they take the app's tools", () => {
   fresh();
   useStore.setState({ found: { claude: "x", codex: null }, hosts: { "me@box:2222": { home: "/home/me", found: { claude: null, codex: "/usr/bin/codex" } } } });
   const { agents } = useStore.getState();
   const says = (id, path) => catalog.problemWith(agents.find((a) => a.id === id), catalog.readyAt(useStore.getState(), path));
-  assert.deepEqual([says("claude"), says("codex"), says("claude", CWD), says("codex", CWD)], ["", "Not installed", "Not installed", ""]);
-  assert.equal(catalog.problemWith({ ...agents[0], server: { url: "x" } }, catalog.readyAt(useStore.getState(), CWD)), "Only on this PC");
+  assert.deepEqual([says("claude"), says("codex"), says("claude", CWD), says("codex", CWD), says("gemini", CWD)], ["", "Not installed", "", "Not installed", "Can't work over SSH"]);
 });
 
-test("a chat on another computer sends its files there, and runs its commands in that shell", async () => {
+test("a chat on another computer keeps its agent here, sends its files there, and runs its commands in that shell", async () => {
   fresh({ cwd: CWD });
   rust.agent = ({ say, exit }) => (claudeSays(say, "Ok."), exit());
   runner.send("c", "look at this", [{ name: "a.pdf", path: "C:\\mine\\a.pdf" }]);
   await until(idle);
   const [run] = starts();
-  assert.equal(run.cwd, CWD);
+  assert.deepEqual([run.cwd, run.onPc, run.bridge.length > 31], [CWD, true, true]);
+  // None of Claude's own tools for files and commands, which would be about this PC.
+  assert.ok(!run.args[run.args.indexOf("--tools") + 1].split(",").some((t) => /^(Bash|PowerShell|Read|Edit|Write|Glob|Grep|NotebookEdit|Monitor)$/.test(t)));
+  assert.match(run.args[run.args.indexOf("--append-system-prompt") + 1], /on another computer, me@box:2222, in \/home\/me\/app/);
   assert.match(run.input, /\/up\/a\.pdf/);
   assert.doesNotMatch(run.input, /mine/);
   assert.equal(chat("c").items[0].files[0].there, "/up/a.pdf");
@@ -41,7 +43,8 @@ test("a chat on another computer sends its files there, and runs its commands in
   rust.agent = ({ print, exit }) => (print("hi"), exit());
   runner.send("c", "!ls -la");
   await until(() => starts().some((s) => s.command === "sh"));
-  assert.deepEqual(starts().find((s) => s.command === "sh").args, ["-c", "ls -la"]);
+  const shell = starts().find((s) => s.command === "sh");
+  assert.deepEqual([shell.args, shell.onPc], [["-c", "ls -la"], undefined]);
 });
 
 test("finds the pages a project serves", () => {

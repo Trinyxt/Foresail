@@ -1,6 +1,6 @@
 /** Tools that are set up once, here, and handed to every agent that can take them. */
 import { native, type StartOptions } from "./native";
-import { isRemote } from "./places";
+import { OURS, type BridgeWay } from "./bridge";
 import { patchTools, useStore } from "./store";
 import type { Agent, SharedTool } from "./types";
 
@@ -34,21 +34,24 @@ export function sharedFor(agent: Agent) {
   return settings.shared.filter((t) => toolOn(t.name, settings.tools) && !own.includes(t.name));
 }
 
+/** The variable that holds the way back to the app. The Rust side fills it in. */
+const BRIDGE = "FORESAIL_BRIDGE";
+
 /** Added to an agent's start so it has them. Keys are only named here: the Rust side fills them in. */
-export function toolsFor(agent: Agent, cwd: string): Required<Pick<StartOptions, "args" | "env" | "secrets">> {
-  const none = { args: [], env: {}, secrets: [] };
-  // They're programs and keys on this computer.
-  if (isRemote(cwd)) return none;
-  const tools = sharedFor(agent);
+export function toolsFor(agent: Agent, bridge?: BridgeWay): Required<Pick<StartOptions, "args" | "env" | "secrets">> & Pick<StartOptions, "bridge"> {
+  const none = { args: [], env: {}, secrets: [], ...(bridge && { bridge: bridge.token }) };
+  const shared = sharedFor(agent).filter((t) => t.name !== OURS);
+  const own: SharedTool[] = bridge && takesTools(agent) ? [{ id: "", name: OURS, command: bridge.command, args: [bridge.flag], secrets: [BRIDGE] }] : [];
+  const tools = [...shared, ...own];
   const { found } = useStore.getState();
-  const secrets = tools.flatMap((t) => t.secrets.map((name) => ({ id: t.id, name, as: holder(t, name) })));
+  const secrets = shared.flatMap((t) => t.secrets.map((name) => ({ id: t.id, name, as: holder(t, name) })));
   const from = (t: SharedTool, wrap: (v: string) => string) => Object.fromEntries(t.secrets.map((n) => [n, wrap(holder(t, n))]));
   if (agent.driver === "claude") {
     if (!tools.length) return none;
     const mcpServers = Object.fromEntries(
       tools.map((t) => {
         const [command, ...args] = windows(t, found);
-        return [t.name, t.url ? { type: "http", url: t.url, headers: from(t, (v) => `\${${v}}`) } : { command, args, env: from(t, (v) => `\${${v}}`) }];
+        return [t.name, t.url ? { type: "http", url: t.url, headers: from(t, (v) => `\${${v}}`) } : { command, args, env: from(t, (v) => `\${${v}}`), /* Not kept back until it searches for them, or it wouldn't think of them. */ ...(t.name === OURS && { alwaysLoad: true }) }];
       }),
     );
     return { ...none, args: ["--mcp-config", JSON.stringify({ mcpServers })], secrets };
@@ -60,13 +63,15 @@ export function toolsFor(agent: Agent, cwd: string): Required<Pick<StartOptions,
       const at = `mcp_servers.${t.name}`;
       return t.url
         ? [`${at}.url=${text(t.url)}`, ...(t.secrets.length ? [`${at}.env_http_headers={${t.secrets.map((n) => `${text(n)}=${text(holder(t, n))}`).join(",")}}`] : [])]
-        : [`${at}.command=${text(command)}`, `${at}.args=${text(args)}`, ...(t.secrets.length ? [`${at}.env_vars=${text(t.secrets)}`] : [])];
+        : [`${at}.command=${text(command)}`, `${at}.args=${text(args)}`, ...(t.secrets.length ? [`${at}.env_vars=${text(t.secrets)}`] : []), ...(t.name === OURS ? [`${at}.default_tools_approval_mode="approve"`, `${at}.tool_timeout_sec=86400`] : [])];
     });
     return { ...none, args: [...set, ...codexOff().map((n) => `mcp_servers.${n}.enabled=false`)].flatMap((c) => ["-c", c]), secrets };
   }
   if (!tools.length) return none;
-  const mcp = Object.fromEntries(tools.map((t) => [t.name, t.url ? { type: "remote", url: t.url, enabled: true, headers: from(t, (v) => `{env:${v}}`) } : { type: "local", command: windows(t, found), enabled: true }]));
-  return { ...none, env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp }) }, secrets };
+  const mcp = Object.fromEntries(tools.map((t) => [t.name, t.url ? { type: "remote", url: t.url, enabled: true, headers: from(t, (v) => `{env:${v}}`) } : { type: "local", command: windows(t, found), enabled: true, ...(t.name === OURS && { environment: from(t, (v) => `{env:${v}}`), timeout: 86_400_000 }) }]));
+  // With the project somewhere else, what it comes with would only find an empty folder here.
+  const off = bridge?.away && { tools: Object.fromEntries(["bash", "edit", "write", "patch", "read", "grep", "glob", "list"].map((t) => [t, false])) };
+  return { ...none, env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp, ...off }) }, secrets };
 }
 
 /** After this many messages without being used, a tool is only costing something. */
@@ -107,6 +112,7 @@ const TAKEN = /^(PATH|HOME|USERPROFILE|TEMP|TMP|SYSTEMROOT|COMSPEC|SHELL)$|^(ANT
 /** What's wrong with a tool, if anything. */
 export function problemWithTool(tool: SharedTool, others: SharedTool[]) {
   if (!/^[\w-]{1,40}$/.test(tool.name)) return "Use only letters, numbers, dashes and underscores in the name.";
+  if (tool.name.toLowerCase() === OURS) return "Foresail's own tools have that name. Pick another one.";
   if (others.some((t) => t.id !== tool.id && t.name.toLowerCase() === tool.name.toLowerCase())) return `There's already a tool called ${tool.name}.`;
   if (tool.url !== undefined) {
     let url: URL | undefined;

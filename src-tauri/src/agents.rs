@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, Mutex},
     thread,
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 struct Running {
     child: Arc<Mutex<Child>>,
@@ -120,6 +120,15 @@ fn pump(app: AppHandle, run: String, stream: &'static str, source: impl std::io:
     })
 }
 
+/// An empty folder that's always the same one for a folder on another computer, since agents find their chats by it.
+fn scratch(app: &AppHandle, cwd: &str) -> Result<String, String> {
+    use sha2::Digest;
+    let name: String = sha2::Sha256::digest(cwd.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let at = app.path().app_data_dir().map_err(|e| e.to_string())?.join("away").join(name);
+    std::fs::create_dir_all(&at).map_err(|e| e.to_string())?;
+    Ok(at.display().to_string())
+}
+
 #[tauri::command(async)]
 pub fn agent_start(
     app: AppHandle,
@@ -133,8 +142,15 @@ pub fn agent_start(
     server: Option<String>,
     env: Option<HashMap<String, String>>,
     secrets: Option<Vec<crate::tools::Secret>>,
+    on_pc: Option<bool>,
+    bridge: Option<String>,
 ) -> Result<(), String> {
-    let place = crate::ssh::place(&cwd);
+    let mut place = crate::ssh::place(&cwd);
+    let mut cwd = cwd;
+    if on_pc == Some(true) && place.take().is_some() {
+        // Agents stay on this PC and reach the folder with the tools they're given. They still need somewhere to be.
+        cwd = scratch(&app, &cwd)?;
+    }
     let mut input = input;
     let mut cmd;
     if let Some(at) = &place {
@@ -157,6 +173,9 @@ pub fn agent_start(
         }
         cmd.envs(env.unwrap_or_default());
         cmd.envs(crate::tools::variables(&app, secrets.unwrap_or_default())?);
+        if let Some(token) = &bridge {
+            cmd.env(crate::bridge::GIVEN, app.state::<crate::bridge::Bridge>().open(&app, token, &run)?);
+        }
         if let Some(id) = server {
             cmd.env_remove("ANTHROPIC_API_KEY").env_remove("ANTHROPIC_AUTH_TOKEN");
             cmd.envs(crate::providers::variables(&app, &id)?);
@@ -164,7 +183,10 @@ pub fn agent_start(
     }
     let host = place.map(|p| p.host);
 
-    let mut child = cmd.spawn().map_err(|e| format!("Couldn't start {command}: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| {
+        app.state::<crate::bridge::Bridge>().close(&run);
+        format!("Couldn't start {command}: {e}")
+    })?;
     let pid = child.id();
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
@@ -200,6 +222,7 @@ pub fn agent_start(
         if let (Some(host), Some(255), false) = (&host, code, stopped) {
             crate::ssh::stop(host, &run);
         }
+        app.state::<crate::bridge::Bridge>().close(&run);
         let _ = app.emit("agent-exit", Exit { run, code });
     });
     Ok(())

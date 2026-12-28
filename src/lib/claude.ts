@@ -1,4 +1,6 @@
+import { CLAUDE_KEEPS } from "./afar";
 import { native } from "./native";
+import { isRemote } from "./places";
 import { usualModel } from "./providers";
 import { probe } from "./runner";
 import { useStore } from "./store";
@@ -33,14 +35,16 @@ export function claudeArgs(agent: Agent, off: { tools?: string[]; skills?: boole
 }
 
 /** The same, for a chat: with the person's instructions, and only the tools and skills left on. */
-export function chatArgs(agent: Agent, thread: Thread) {
+export function chatArgs(agent: Agent, thread: Thread, note = "") {
   const { settings, tools, extras, projects, found } = get();
   const off = allTools(tools, extras.tools).map((t) => t.name).filter((n) => !toolOn(n, settings.tools));
-  const rules = [settings.instructions, projects.find((p) => p.id === thread.projectId)?.instructions, profileOf(thread, agent)?.instructions].map((r) => r?.trim()).filter(Boolean).join("\n\n");
+  const rules = [note, settings.instructions, projects.find((p) => p.id === thread.projectId)?.instructions, profileOf(thread, agent)?.instructions].map((r) => r && r.trim()).filter(Boolean).join("\n\n");
   // Installed through npm, Claude is a batch file, and those can't be given more than one line.
   const oneLine = /\.(cmd|bat)$/i.test(found[agent.command] ?? "");
   return [
     ...claudeArgs(agent, { tools: off, skills: true }),
+    // Its own tools for files and commands would only find an empty folder here.
+    ...(isRemote(thread.cwd) ? ["--tools", CLAUDE_KEEPS.join(",")] : []),
     // Claude otherwise keeps the instructions a chat began with, even after they're changed here.
     "--system-prompt-snapshot", "off",
     ...(rules ? ["--append-system-prompt", oneLine ? rules.replace(/\s*\n\s*/g, " / ") : rules] : []),
@@ -60,7 +64,7 @@ export async function checkTools(connect: boolean) {
   set({ checkingTools: connect });
   const own = get().extras.tools;
   const cwd = await native.dataDir();
-  const { args, secrets } = toolsFor(agent, cwd);
+  const { args, secrets } = toolsFor(agent);
   const start = { command: agent.command, secrets, args: [...claudeArgs(agent, { tools: connect ? [] : own }), ...args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"], cwd, input: ask("start", "initialize") + ask("tools", "mcp_status"), keepOpen: true };
   const settled = (t: Tool) => t.status !== "pending";
   await probe(

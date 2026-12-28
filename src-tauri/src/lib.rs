@@ -1,4 +1,5 @@
 mod agents;
+mod bridge;
 mod checks;
 mod extras;
 mod files;
@@ -24,6 +25,8 @@ use tauri::{Manager, RunEvent, WindowEvent};
 
 /// Whether ssh started this to ask something, and how to end if so.
 pub use ssh::answer as answer_ssh;
+/// Whether an agent started this for its tools, and how to end if so.
+pub use bridge::serve as serve_tools;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -34,6 +37,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(agents::Agents::default())
         .manage(terminal::Terminals::default())
+        .manage(bridge::Bridge::default())
         .manage(updates::Updates::default())
         .manage(notify::Alerts::default())
         .manage(undo::Snapshots::default())
@@ -53,6 +57,8 @@ pub fn run() {
             agents::agent_write,
             agents::agent_finish,
             agents::agent_stop,
+            bridge::bridge_answer,
+            bridge::bridge_program,
             extras::claude_extras,
             files::save_upload,
             files::read_upload,
@@ -78,6 +84,8 @@ pub fn run() {
             remote::remote_load,
             remote::remote_save,
             ssh::ssh_check,
+            ssh::ssh_run,
+            ssh::ssh_stop,
             ssh::ssh_check_key,
             ssh::ssh_keys,
             ssh::ssh_use_key,

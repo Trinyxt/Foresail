@@ -361,7 +361,7 @@ export function Toggle({ on, onChange, icon, children, hint }: { on: boolean; on
 
 export function AgentPicker({ folder, agentId, model, trigger, profileId, onProfile, onPick }: { folder?: string; profileId?: string; onProfile?: (p: Profile | null) => void; agentId: string; model: string; /** Said instead of what's picked now. */ trigger?: string; onPick: (agentId: string, model: string) => void }) {
   const { agents, found, catalogs, keys, settings } = usePick("agents", "found", "catalogs", "keys", "settings");
-  const ready = readyAt({ found, keys, hosts: useStore((s) => s.hosts) }, folder);
+  const ready = readyAt({ found, keys }, folder);
   const profile = settings.profiles.find((p) => p.id === profileId && p.agentId === agentId);
   const current = agents.find((a) => a.id === agentId);
   const [seen, setSeen] = useState(agentId);

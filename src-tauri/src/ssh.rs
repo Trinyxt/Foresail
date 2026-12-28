@@ -8,10 +8,11 @@ use std::{
     collections::HashMap,
     fmt::Write as _,
     fs,
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    sync::{Mutex, OnceLock},
+    net::{TcpListener, TcpStream},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{mpsc, Arc, Mutex, OnceLock},
     thread,
     time::{Duration, Instant},
 };
@@ -28,6 +29,39 @@ static ANSWERS: Mutex<Option<HashMap<String, Vec<Answer>>>> = Mutex::new(None);
 
 /// What ssh asked that hasn't been answered yet, by computer.
 static ASKED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// The one connection to each computer, which everything else goes through.
+static HELD: Mutex<Option<HashMap<String, Arc<Mutex<Line>>>>> = Mutex::new(None);
+
+/// How long a connection that failed isn't tried again by itself, so nobody's firewall gets fed up with this PC.
+const REST: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+enum Line {
+    #[default]
+    Closed,
+    Open(Held),
+    /// That computer doesn't allow anything to go through, so each thing connects by itself.
+    Barred,
+    Failed(Instant, String),
+}
+
+struct Held {
+    child: Child,
+    /// It ends when this closes, so it never outlives the app.
+    _stays: ChildStdin,
+    through: Through,
+}
+
+/// How to reach a computer through the connection that's there already.
+#[derive(Clone, Debug, PartialEq)]
+struct Through {
+    /// Where its own SSH server answers, on this PC.
+    port: u16,
+    /// What its key is filed under, so it's checked just like the first time.
+    alias: String,
+    user: String,
+}
 
 /// The name this app's entries have in Windows Credential Manager.
 static OWNER: OnceLock<String> = OnceLock::new();
@@ -101,12 +135,17 @@ fn identity(key: &str) -> String {
 /// Picks the key a computer is reached with. None goes back to the usual ones.
 #[tauri::command(async)]
 pub fn ssh_use_key(host: String, key: Option<String>) {
-    let mut keys = KEYS.lock().unwrap();
-    let keys = keys.get_or_insert_default();
-    match key {
-        Some(key) => keys.insert(host, key),
-        None => keys.remove(&host),
+    let before = {
+        let mut keys = KEYS.lock().unwrap();
+        let keys = keys.get_or_insert_default();
+        match key.clone() {
+            Some(key) => keys.insert(host.clone(), key),
+            None => keys.remove(&host),
+        }
     };
+    if before != key {
+        hang_up(&host);
+    }
 }
 
 /// What kind of file it is, from how it starts. The key itself isn't looked at.
@@ -157,13 +196,24 @@ fn answers(host: &str) -> Vec<Answer> {
     ANSWERS.lock().unwrap().as_ref().and_then(|a| a.get(host)).cloned().unwrap_or_default()
 }
 
+/// Through the connection that's held, ssh calls the computer by what its key is filed under.
+fn also_as(all: Vec<Answer>, through: Option<&Through>) -> Vec<Answer> {
+    let Some(t) = through else { return all };
+    let called = all.iter().filter(|a| kind(&a.question) == Kind::Password).filter_map(|a| {
+        let question = if a.question.starts_with('(') { format!("({}@{}){}", t.user, t.alias, a.question.split_once(')')?.1) } else { format!("{}@{}'s password:", t.user, t.alias) };
+        Some(Answer { question, answer: a.answer.clone(), keep: false })
+    });
+    let called: Vec<Answer> = called.collect();
+    [all, called].concat()
+}
+
 /// Has ssh ask this app, which starts a second time just for that, instead of a console nobody sees.
-fn asking(host: &str) -> Vec<(&'static str, String)> {
+fn asking(host: &str, through: Option<&Through>) -> Vec<(&'static str, String)> {
     let app = match std::env::var("FORESAIL_TEST_ASK") {
         Ok(app) if cfg!(debug_assertions) => app,
         _ => std::env::current_exe().unwrap_or_default().display().to_string(),
     };
-    let given = STANDARD.encode(serde_json::to_string(&answers(host)).unwrap_or_default());
+    let given = STANDARD.encode(serde_json::to_string(&also_as(answers(host), through)).unwrap_or_default());
     vec![("SSH_ASKPASS", app), ("SSH_ASKPASS_REQUIRE", "force".into()), ("DISPLAY", "foresail".into()), (GIVEN, given)]
 }
 
@@ -230,6 +280,7 @@ pub fn ssh_answer(host: String, question: String, answer: String, keep: bool) {
 #[tauri::command(async)]
 pub fn ssh_forget(host: String) {
     forget(&host);
+    hang_up(&host);
 }
 
 /// Brings back the passwords that were kept, when the app starts.
@@ -280,24 +331,171 @@ fn first_line(script: &str) -> String {
 
 /// ssh with what every connection has. It only asks something when the person is there to answer,
 /// or has already. Otherwise it gives up at once instead of waiting for ever.
-fn ssh(host: &str, ask: bool) -> Result<Command, String> {
+fn ssh(host: &str, ask: bool, through: Option<&Through>) -> Result<Command, String> {
     let mut cmd = quiet(program()?);
     cmd.args(own_settings(host));
     if ask || !answers(host).is_empty() {
-        cmd.args(["-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1"]).envs(asking(host));
+        cmd.args(["-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1"]).envs(asking(host, through));
     } else {
         cmd.args(["-o", "BatchMode=yes"]);
     }
     Ok(cmd)
 }
 
-fn command(host: &str, tag: &str, ask: bool) -> Result<Command, String> {
-    let (name, port) = target(host)?;
-    let mut cmd = ssh(host, ask)?;
-    cmd.args(["-T", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]);
-    if let Some(port) = port {
-        cmd.args(["-p", port]);
+/// Which way ssh goes: through the connection that's held, or straight there.
+fn way(port: Option<&str>, through: Option<&Through>) -> Vec<String> {
+    match (through, port) {
+        (Some(t), _) => ["-p", &t.port.to_string(), "-o", "HostName=127.0.0.1", "-o", &format!("HostKeyAlias={}", t.alias), "-o", &format!("User={}", t.user), "-o", "ProxyJump=none", "-o", "ProxyCommand=none"].map(String::from).into(),
+        (None, Some(port)) => vec!["-p".into(), port.into()],
+        _ => vec![],
     }
+}
+
+/// What ssh makes of an address, after everything in the person's settings.
+fn settings_of(host: &str) -> Result<HashMap<String, String>, String> {
+    let (name, port) = target(host)?;
+    let said = quiet(program()?).args(own_settings(host)).args(way(port, None)).args(["-G", "--", name]).stdin(Stdio::null()).output().map_err(|e| format!("Couldn't start ssh: {e}"))?;
+    let mut all = HashMap::new();
+    for (key, value) in String::from_utf8_lossy(&said.stdout).lines().filter_map(|l| l.trim().split_once(' ')) {
+        all.entry(key.to_lowercase()).or_insert_with(|| value.to_string());
+    }
+    Ok(all)
+}
+
+/// Whether an SSH server answers at a port here.
+fn answers_at(port: u16) -> bool {
+    let Ok(mut to) = TcpStream::connect(("127.0.0.1", port)) else { return false };
+    let _ = to.set_read_timeout(Some(Duration::from_secs(10)));
+    let mut start = [0u8; 4];
+    to.read_exact(&mut start).is_ok() && &start == b"SSH-"
+}
+
+/// Connects, and leaves a way in to that computer's own SSH server open. Also says which address and port that server has there.
+fn dial(host: &str, ask: bool, to: &str) -> Result<(Child, ChildStdin, u16, Option<(String, String)>), String> {
+    let (name, port) = target(host)?;
+    let here = TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
+    let mut cmd = ssh(host, ask, None)?;
+    cmd.args(["-T", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]).args(way(port, None));
+    cmd.args(["-L", &format!("127.0.0.1:{here}:{to}"), "--", name, &remote("hold")]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))?;
+    let mut stays = child.stdin.take().unwrap();
+    // It stays a moment longer than the app, for whatever still has to be stopped there.
+    let _ = stays.write_all(first_line("printf '\n@@%s@@\n' \"$SSH_CONNECTION\"; cat >/dev/null; sleep 5").as_bytes());
+    let (tell, told) = mpsc::channel();
+    let out = BufReader::new(child.stdout.take().unwrap());
+    thread::spawn(move || {
+        for line in out.lines().map_while(Result::ok) {
+            if let Some(at) = line.trim().strip_prefix("@@").and_then(|l| l.strip_suffix("@@")) {
+                let _ = tell.send(at.to_string());
+            }
+        }
+    });
+    let mut err = child.stderr.take().unwrap();
+    let said = Arc::new(Mutex::new(vec![]));
+    let into = said.clone();
+    let errors = thread::spawn(move || {
+        let mut some = [0u8; 4096];
+        while let Ok(n @ 1..) = err.read(&mut some) {
+            let mut all = into.lock().unwrap();
+            if all.len() < 64 * 1024 {
+                all.extend_from_slice(&some[..n]);
+            }
+        }
+    });
+    match told.recv_timeout(Duration::from_secs(60)) {
+        Ok(at) => {
+            let mut parts = at.split(' ').skip(2);
+            Ok((child, stays, here, parts.next().zip(parts.next()).map(|(a, p)| (a.into(), p.into()))))
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = errors.join();
+            let all = String::from_utf8_lossy(&said.lock().unwrap()).into_owned();
+            Err(turned_down(host, &all))
+        }
+    }
+}
+
+/// The connection to a computer that everything goes through, opened if there isn't one.
+/// Nothing if that computer doesn't allow it.
+fn hold(host: &str, ask: bool) -> Result<Option<Through>, String> {
+    let slot = HELD.lock().unwrap().get_or_insert_default().entry(host.into()).or_default().clone();
+    // Whoever comes second waits for the first, and goes through the same one.
+    let mut line = slot.lock().unwrap();
+    if let Line::Open(held) = &mut *line
+        && matches!(held.child.try_wait(), Ok(None))
+    {
+        return Ok(Some(held.through.clone()));
+    }
+    match &*line {
+        Line::Barred => return Ok(None),
+        Line::Failed(at, why) if !ask && at.elapsed() < REST => return Err(why.clone()),
+        _ => *line = Line::Closed,
+    }
+    let known = settings_of(host)?;
+    let of = |name: &str| known.get(name).cloned().unwrap_or_default();
+    let (name, port) = (of("hostname"), of("port"));
+    let alias = match of("hostkeyalias") {
+        a if !a.is_empty() && a != "none" => a,
+        _ if port == "22" || port.is_empty() => name.to_lowercase(),
+        _ => format!("[{}]:{port}", name.to_lowercase()),
+    };
+    let mut to = format!("localhost:{}", if port.is_empty() { "22" } else { &port });
+    for second in [false, true] {
+        let (mut child, stays, here, at) = match dial(host, ask, &to) {
+            Ok(all) => all,
+            Err(why) => {
+                // Someone who's there to answer questions doesn't have to wait.
+                if !ask {
+                    *line = Line::Failed(Instant::now(), why.clone());
+                }
+                return Err(why);
+            }
+        };
+        if answers_at(here) {
+            let through = Through { port: here, alias, user: of("user") };
+            *line = Line::Open(Held { child, _stays: stays, through: through.clone() });
+            return Ok(Some(through));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        // Its server can be at another address or port over there than it is from here.
+        let Some((address, port)) = at.filter(|_| !second) else { break };
+        let real = if address.contains(':') { format!("[{address}]:{port}") } else { format!("{address}:{port}") };
+        if real == to {
+            break;
+        }
+        to = real;
+    }
+    *line = Line::Barred;
+    Ok(None)
+}
+
+/// Closes the connection to a computer. The next thing that needs one opens it again.
+fn hang_up(host: &str) {
+    let slot = HELD.lock().unwrap().as_mut().and_then(|all| all.remove(host));
+    if let Some(slot) = slot {
+        thread::spawn(move || {
+            if let Line::Open(mut held) = std::mem::take(&mut *slot.lock().unwrap()) {
+                let _ = held.child.kill();
+                let _ = held.child.wait();
+            }
+        });
+    }
+}
+
+/// Some things that let the first connection in turn down the ones going through it, like a code that only works once.
+fn bar(host: &str) {
+    hang_up(host);
+    HELD.lock().unwrap().get_or_insert_default().insert(host.into(), Arc::new(Mutex::new(Line::Barred)));
+}
+
+fn command(host: &str, tag: &str, ask: bool) -> Result<Command, String> {
+    let through = hold(host, ask)?;
+    let (name, port) = target(host)?;
+    let mut cmd = ssh(host, ask, through.as_ref())?;
+    cmd.args(["-T", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]).args(way(port, through.as_ref()));
     cmd.args(["--", name, &remote(tag)]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     Ok(cmd)
 }
@@ -349,18 +547,41 @@ fn wait(mut child: Child, input: Vec<u8>, limit: Duration) -> Result<(Option<i32
         all
     });
     let end = Instant::now() + limit;
+    let mut late = false;
     let code = loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) => break status.code(),
             None if Instant::now() > end => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("It took too long to answer.".into());
+                late = true;
+                break None;
             }
             None => thread::sleep(Duration::from_millis(15)),
         }
     };
-    Ok((code, out.join().unwrap_or_default(), String::from_utf8_lossy(&err.join().unwrap_or_default()).into_owned()))
+    let said = String::from_utf8_lossy(&err.join().unwrap_or_default()).into_owned();
+    Ok((code, out.join().unwrap_or_default(), if late { format!("{said}\n{LATE}") } else { said }))
+}
+
+const LATE: &str = "It took too long to answer.";
+
+/// Remembers what ssh wants to know, and says what went wrong.
+fn turned_down(host: &str, err: &str) -> String {
+    let question = err.lines().filter_map(|l| l.trim().strip_prefix(ASKS)).next_back().and_then(|q| STANDARD.decode(q).ok()).and_then(|q| String::from_utf8(q).ok());
+    if let Some(question) = question {
+        ASKED.lock().unwrap().get_or_insert_default().insert(host.into(), question);
+    } else if err.contains("Permission denied") {
+        // A wrong password isn't tried again, since some computers shut you out after a few.
+        forget(host);
+    }
+    explain(host, err)
+}
+
+/// Whether what went wrong is only wrong for something that goes through the held connection.
+fn only_inside(host: &str, code: Option<i32>, err: &str) -> bool {
+    let through = HELD.lock().unwrap().as_ref().and_then(|all| all.get(host)).is_some_and(|slot| matches!(slot.try_lock().as_deref(), Ok(Line::Open(_))));
+    through && code == Some(255) && ["Permission denied", "Too many authentication failures", "Host key verification failed", ASKS].iter().any(|w| err.contains(w))
 }
 
 /// Runs a script on another computer and gives back what it printed.
@@ -369,21 +590,16 @@ fn run_with(host: &str, script: &str, input: &[u8], limit: u64) -> Result<Vec<u8
 }
 
 fn run_asking(host: &str, script: &str, input: &[u8], limit: u64, ask: bool) -> Result<Vec<u8>, String> {
-    let child = command(host, "ask", ask)?.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))?;
-    let (code, out, err) = wait(child, [first_line(script).as_bytes(), input].concat(), Duration::from_secs(limit))?;
+    let go = || wait(command(host, "ask", ask)?.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))?, [first_line(script).as_bytes(), input].concat(), Duration::from_secs(limit));
+    let (mut code, mut out, mut err) = go()?;
+    if only_inside(host, code, &err) {
+        bar(host);
+        (code, out, err) = go()?;
+    }
     match code {
         Some(0) => Ok(out),
         // What ssh itself ends with when it's the connection that failed.
-        Some(255) | None => {
-            let question = err.lines().filter_map(|l| l.trim().strip_prefix(ASKS)).next_back().and_then(|q| STANDARD.decode(q).ok()).and_then(|q| String::from_utf8(q).ok());
-            if let Some(question) = question {
-                ASKED.lock().unwrap().get_or_insert_default().insert(host.into(), question);
-            } else if err.contains("Permission denied") {
-                // A wrong password isn't tried again, since some computers shut you out after a few.
-                forget(host);
-            }
-            Err(explain(host, &err))
-        }
+        Some(255) | None => Err(turned_down(host, &err)),
         Some(127) if out.is_empty() => Err(explain(host, &err)),
         _ => Err(err.trim().to_string()),
     }
@@ -556,28 +772,70 @@ pub fn stop(host: &str, run: &str) {
 /// What a terminal in that folder starts with.
 pub fn terminal(at: &Place) -> Result<(Vec<String>, Vec<(&'static str, String)>), String> {
     let (name, port) = target(&at.host)?;
+    // If that doesn't work, ssh says why in the terminal itself, or asks there.
+    let through = hold(&at.host, false).ok().flatten();
     let mut all: Vec<String> = vec![program()?.display().to_string()];
     all.extend(own_settings(&at.host));
     all.extend(["-t".into(), "-o".into(), "ServerAliveInterval=30".into()]);
-    if let Some(port) = port {
-        all.extend(["-p".into(), port.into()]);
-    }
+    all.extend(way(port, through.as_ref()));
     let script = STANDARD.encode(format!("cd -- {} 2>/dev/null; exec \"${{SHELL:-/bin/sh}}\" -l", quote(&at.folder)));
     all.extend(["--".into(), name.into(), format!("exec sh -c 'eval \"$(printf %s {script} | base64 -d)\"'")]);
     // Without any answers, ssh asks in the terminal itself.
-    Ok((all, if answers(&at.host).is_empty() { vec![] } else { asking(&at.host) }))
+    Ok((all, if answers(&at.host).is_empty() { vec![] } else { asking(&at.host, through.as_ref()) }))
 }
 
 /// Lets a page there be opened at a port here. Only from this PC.
 pub fn forward(host: &str, here: u16, port: u16) -> Result<Child, String> {
     let (name, at) = target(host)?;
-    let mut cmd = ssh(host, false)?;
-    cmd.args(["-N", "-T", "-o", "ConnectTimeout=15", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15"]);
-    if let Some(at) = at {
-        cmd.args(["-p", at]);
-    }
+    let through = hold(host, false)?;
+    let mut cmd = ssh(host, false, through.as_ref())?;
+    cmd.args(["-N", "-T", "-o", "ConnectTimeout=15", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15"]).args(way(at, through.as_ref()));
     cmd.args(["-L", &format!("127.0.0.1:{here}:localhost:{port}"), "--", name]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     cmd.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))
+}
+
+#[derive(Serialize)]
+pub struct Ran {
+    /// Nothing when it was stopped for taking too long.
+    code: Option<i32>,
+    out: String,
+}
+
+/// The most of what a command prints that's worth an agent's while. The start says what it is, the end how it went.
+fn brief(out: &[u8]) -> String {
+    const START: usize = 8_000;
+    const END: usize = 22_000;
+    if out.len() <= START + END {
+        return String::from_utf8_lossy(out).into_owned();
+    }
+    format!("{}\n\n[{} characters left out here]\n\n{}", String::from_utf8_lossy(&out[..START]), out.len() - START - END, String::from_utf8_lossy(&out[out.len() - END..]))
+}
+
+/// Runs a command for an agent, in the folder its chat works in.
+#[tauri::command(async)]
+pub fn ssh_run(id: String, cwd: String, script: String, input: Option<String>, limit: u64) -> Result<Ran, String> {
+    let at = place(&cwd).ok_or("That folder isn't on another computer.")?;
+    let path = path_on(&at.host)?;
+    let tag = tag(&id);
+    let args = ["-c", "exec 2>&1; command -v bash >/dev/null && exec bash -c \"$1\"; exec sh -c \"$1\"", "sh", &script].map(String::from);
+    let first = first_line(&start_script(&at, &path, &tag, "sh", &args, &HashMap::new()));
+    let child = command(&at.host, &tag, false)?.spawn().map_err(|e| format!("Couldn't start ssh: {e}"))?;
+    let (code, out, err) = wait(child, [first, input.unwrap_or_default()].concat().into_bytes(), Duration::from_secs(limit.clamp(1, 3600)))?;
+    if code.is_none() {
+        stop(&at.host, &id);
+    } else if out.is_empty() && !err.trim().is_empty() {
+        // What the command itself says all comes the other way.
+        return Err(if code == Some(255) { turned_down(&at.host, &err) } else { err.trim().into() });
+    }
+    Ok(Ran { code, out: brief(&out) })
+}
+
+/// Stops a command that was started for an agent.
+#[tauri::command(async)]
+pub fn ssh_stop(id: String, cwd: String) {
+    if let Some(at) = place(&cwd) {
+        stop(&at.host, &id);
+    }
 }
 
 pub fn exists(at: &Place) -> bool {
@@ -664,6 +922,20 @@ mod tests {
     }
 
     #[test]
+    fn goes_through_the_connection_that_is_there() {
+        let t = Through { port: 5000, alias: "[1.2.3.4]:2222".into(), user: "me".into() };
+        assert_eq!(way(Some("2222"), None), ["-p", "2222"]);
+        let inside = way(Some("2222"), Some(&t));
+        assert!(inside.starts_with(&["-p".into(), "5000".into()]) && inside.contains(&"HostKeyAlias=[1.2.3.4]:2222".into()) && inside.contains(&"ProxyJump=none".into()));
+        let given = |question: &str| also_as(vec![Answer { question: question.into(), answer: "x".into(), keep: true }], Some(&t)).into_iter().map(|a| a.question).collect::<Vec<_>>();
+        assert_eq!(given("me@box's password:"), ["me@box's password:", "me@[1.2.3.4]:2222's password:"]);
+        assert_eq!(given("(me@box) Password:"), ["(me@box) Password:", "(me@[1.2.3.4]:2222) Password:"]);
+        assert_eq!(given("Enter passphrase for key 'k':").len(), 1);
+        assert_eq!(brief(b"short"), "short");
+        assert!(brief(&[b'x'; 40_000]).contains("[10000 characters left out here]"));
+    }
+
+    #[test]
     fn finds_names_in_ssh_settings() {
         assert_eq!(names("Host box dev-1\n  HostName 1.2.3.4\nhost=other\nHost * !no w?ld\n# Host off\nHost box\n"), ["box", "dev-1", "other"]);
     }
@@ -694,7 +966,7 @@ mod tests {
         assert_eq!(answers("askbox").iter().map(|a| a.answer.as_str()).collect::<Vec<_>>(), ["yes", "new"]);
         settle("askbox");
         assert_eq!(answers("askbox").len(), 1);
-        assert!(ssh("askbox", false).unwrap().get_args().any(|a| a == "BatchMode=no") && ssh("other", false).unwrap().get_args().any(|a| a == "BatchMode=yes"));
+        assert!(ssh("askbox", false, None).unwrap().get_args().any(|a| a == "BatchMode=no") && ssh("other", false, None).unwrap().get_args().any(|a| a == "BatchMode=yes"));
         forget("askbox");
         assert!(answers("askbox").is_empty());
     }
@@ -794,6 +1066,16 @@ mod tests {
         let _ = child.kill();
         let (mut c, first) = start(&at, "r3", "no-such-thing", &[], &HashMap::new()).unwrap();
         assert!(wait(c.spawn().unwrap(), first.into_bytes(), Duration::from_secs(20)).unwrap().2.contains("isn't installed on testbox"));
+        // An agent's command: both kinds of output, how it ended, and nothing left behind when it takes too long.
+        let cwd = format!("ssh://{host}{}", at.folder);
+        let go = |id: &str, script: &str, limit: u64| ssh_run(id.into(), cwd.clone(), script.into(), Some("typed".into()), limit).unwrap();
+        let ran = go("t1", "pwd; echo no >&2; cat; exit 4", 20);
+        assert_eq!((ran.code, ran.out), (Some(4), format!("{}\nno\ntyped", at.folder)));
+        let ran = go("t2", "echo started; sleep 987", 4);
+        assert_eq!((ran.code, ran.out.as_str()), (None, "started\n"));
+        assert!(until("0"));
+        assert!(ssh_run("t3".into(), format!("ssh://{host}/nope"), "true".into(), None, 9).is_err_and(|e| e.contains("isn't on testbox")));
+        assert!(matches!(&*HELD.lock().unwrap().as_ref().unwrap()[host].lock().unwrap(), Line::Open(_)));
         run(host, &format!("rm -rf {} \"$HOME/.foresail/worktrees/app/t-1\" {}", quote(&base), quote(there.rsplit_once('/').unwrap().0))).unwrap();
     }
 }

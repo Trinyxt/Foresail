@@ -4,6 +4,7 @@ import App from "./App";
 import "@xterm/xterm/css/xterm.css";
 import "./index.css";
 import { connectAlerts } from "./lib/alerts";
+import { connectBridge } from "./lib/bridge";
 import { giveKeys } from "./lib/hosts";
 import { connectTray, watchAway } from "./lib/away";
 import { connect } from "./lib/native";
@@ -17,6 +18,7 @@ import { keepUpdated } from "./lib/updates";
 watchAway();
 connect()
   .then(connectRunner)
+  .then(connectBridge)
   .then(connectTerminals)
   .then(restore)
   .then(giveKeys)

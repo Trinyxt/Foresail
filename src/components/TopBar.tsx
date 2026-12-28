@@ -1,7 +1,7 @@
-import { Archive, Browser, CaretDown, ChatCircleDots, GitDiff, Minus, SidebarSimple, Square, TreeStructure, TerminalWindow, Trash, X } from "@phosphor-icons/react";
+import { Archive, Browser, CaretDown, CaretRight, ChatCircleDots, GitDiff, Minus, SidebarSimple, Square, TreeStructure, TerminalWindow, Trash, X } from "@phosphor-icons/react";
 import { helpersIn } from "../lib/helpers";
 import { desktop, win } from "../lib/native";
-import { flush, panesOf, patchThread, showSubagents, togglePanel, togglePreview, toggleTerminal, useStore, usePick, useHeads } from "../lib/store";
+import { archive, familyOf, flush, go, panesOf, showSubagents, togglePanel, togglePreview, toggleTerminal, useStore, usePick, useHeads } from "../lib/store";
 import { RenameInput } from "./ThreadMenu";
 import { TokenCounter } from "./Usage";
 import { IconButton } from "./ui";
@@ -10,6 +10,7 @@ export function TopBar() {
   const { preview, view, projects, sidebar, panel, aside, subagents, agents, terminals, shells, renaming, menu } = usePick("preview", "view", "projects", "sidebar", "panel", "aside", "subagents", "agents", "terminals", "shells", "renaming", "menu");
   const threads = useHeads();
   const thread = view.page === "thread" ? threads.find((t) => t.id === view.id) : undefined;
+  const parent = threads.find((t) => t.id === thread?.parentId);
   const project = projects.find((p) => p.id === thread?.projectId);
   // Only the numbers, or this would be drawn again for every word an agent writes.
   const helpers = useStore((s) => helpersIn(s.threads.find((t) => t.id === thread?.id)?.items).length);
@@ -26,6 +27,7 @@ export function TopBar() {
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-2 px-1">
         {thread && (
           <>
+            {parent && <><button type="button" title={`Under ${parent.title}`} onClick={() => go({ page: "thread", id: parent.id })} className="h-8 max-w-[30%] min-w-0 shrink truncate rounded-md px-2 text-[15px] text-soft transition-colors hover:bg-ink/8 hover:text-ink">{parent.title}</button><CaretRight aria-hidden size={11} weight="bold" className="-mx-1 shrink-0 text-soft" /></>}
             {renaming?.id === thread.id && renaming.place === "title" ? (
               <RenameInput thread={thread} className="h-8 w-full max-w-[420px] text-[15px] font-semibold" />
             ) : (
@@ -57,10 +59,10 @@ export function TopBar() {
         <>
           {/* In split view each chat has its own. */}
           {panesOf(thread.id, threads).length < 2 && <TokenCounter thread={thread} />}
-          <IconButton label="Delete chat" onClick={() => useStore.setState({ deleting: [thread.id] })}>
+          <IconButton label="Delete chat" onClick={() => useStore.setState({ deleting: familyOf(thread.id) })}>
             <Trash size={18} />
           </IconButton>
-          <IconButton label={thread.settled ? "Take out of archive" : "Archive"} aria-pressed={thread.settled} onClick={() => patchThread(thread.id, (t) => ({ settled: !t.settled }))}>
+          <IconButton label={thread.settled ? "Take out of archive" : "Archive"} aria-pressed={thread.settled} onClick={() => archive(thread.id, !thread.settled)}>
             <Archive size={18} weight={thread.settled ? "fill" : "regular"} />
           </IconButton>
           <IconButton label={shells[thread.id] && !terminals[thread.id] ? "Terminal (Ctrl+J), still running" : "Terminal (Ctrl+J)"} aria-pressed={!!terminals[thread.id]} className="relative" onClick={() => toggleTerminal(thread.id)}>

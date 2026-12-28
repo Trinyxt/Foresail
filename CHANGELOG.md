@@ -1,5 +1,14 @@
 # What's new
 
+## 0.19.0 (2026-12-28)
+
+- Subchats. Start a chat under another one from its menu, or put one there that you already have. They're tucked in below it in the sidebar, and archived or deleted together with it
+- Agents can work together across chats. Claude, Codex and OpenCode can start subchats, read your other chats and send them messages, and replies come back by themselves. A chat can never get another one to do more than it may do itself. You can switch this off in Settings
+- Nothing has to be installed on computers you reach over SSH any more. Agents stay on this PC with your own sign-in, and work on the files and run commands over there. Agents you added with an API key, and tools you set up in Foresail, now work there too
+- SSH keeps one connection open for everything: agents, files, the terminal and previews. That helps with servers whose firewall limits how often you may connect
+- In "Ask first", Codex and OpenCode now ask before they change files or run commands on another computer
+- Gemini and other agents that can't take tools from Foresail don't work over SSH any more
+
 ## 0.18.1 (2026-12-28)
 
 - Pick where agents run under "Runs on", below the message box: this PC, or any computer you've added over SSH. Each one has a name and its own settings

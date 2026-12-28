@@ -1,19 +1,17 @@
-import { placeOf } from "./places";
+import { isRemote } from "./places";
 import type { State } from "./store";
 import { usualModel } from "./providers";
+import { takesTools } from "./tools";
 import type { Agent, Catalog, Model } from "./types";
 
 /** Why an agent can't be used yet, in a few words. */
 type Ready = { found: Record<string, string | null>; keys: Record<string, string>; away?: boolean };
 
-/** What's known about agents where a folder is, for `problemWith`. */
-export function readyAt({ found, keys, hosts }: Pick<State, "found" | "keys" | "hosts">, path = ""): Ready {
-  const place = placeOf(path);
-  return place ? { found: hosts[place.host]?.found ?? {}, keys, away: true } : { found, keys };
-}
+/** What's known about agents, for `problemWith`. They always run on this PC. For a folder elsewhere they need the app's tools to reach it. */
+export const readyAt = ({ found, keys }: Pick<State, "found" | "keys">, path = ""): Ready => ({ found, keys, away: isRemote(path) });
 
 export const problemWith = (agent: Agent | undefined, { found, keys, away }: Ready) =>
-  !agent ? "" : away && agent.server ? "Only on this PC" : found[agent.command] === null ? "Not installed" : !agent.server ? "" : keys[agent.id] === "none" ? "Needs a key" : keys[agent.id] === "refused" ? "Key not accepted" : "";
+  !agent ? "" : found[agent.command] === null ? "Not installed" : away && !takesTools(agent) ? "Can't work over SSH" : !agent.server ? "" : keys[agent.id] === "none" ? "Needs a key" : keys[agent.id] === "refused" ? "Key not accepted" : "";
 
 /** Everything the agent reported, plus any models added by hand. */
 export function modelsOf(agent: Agent | undefined, catalogs: Record<string, Catalog>): Model[] {

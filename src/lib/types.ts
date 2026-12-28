@@ -101,6 +101,19 @@ export interface Message {
   files?: Attachment[];
   /** The message this carries on with, after a usage limit. */
   resumes?: Message;
+  /** Which chat's agent wrote this, when it wasn't you. */
+  from?: Sender;
+  /** More from other chats that came in while the agent was busy, read together with this one. */
+  along?: Message[];
+}
+
+export interface Sender {
+  id: string;
+  title: string;
+  /** What a subchat had to say when it was done. Nobody waits for an answer to it. */
+  report?: boolean;
+  /** How many messages between chats led up to this one, since you last said something. */
+  hops: number;
 }
 
 export interface Catalog {
@@ -185,7 +198,7 @@ export interface Save {
 }
 
 export type Item =
-  | { id: string; kind: "user"; text: string; /** What the agent was sent, when that isn't what's shown. */ sent?: string; goal?: Message["goal"]; files?: Attachment[]; /** Sent while the agent was working, as part of the same turn. */ steer?: boolean; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
+  | { id: string; kind: "user"; text: string; /** What the agent was sent, when that isn't what's shown. */ sent?: string; goal?: Message["goal"]; files?: Attachment[]; /** Sent while the agent was working, as part of the same turn. */ steer?: boolean; /** Another chat's agent wrote it. */ from?: Sender; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
   /** A side question and its answer. Not part of the conversation. */
   | { id: string; kind: "aside"; question: string; answer?: string; state: "running" | "done" | "failed" }
   | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped"; /** The project's checks, run by the app after an agent changed files. */ check?: boolean; /** Gets a separate copy of the project ready. */ setup?: boolean; seconds?: number; /** Who was asked to fix what failed. */ sentTo?: string }
@@ -257,6 +270,12 @@ export interface Thread {
   importedFrom?: string;
   /** The sidebar folder it's in. */
   folder?: string;
+  /** The chat it was started from. It sits under that one in the sidebar. */
+  parentId?: string;
+  /** Its subchats are tucked away. */
+  folded?: boolean;
+  /** Chats that get to hear how the current work went, once it's done. */
+  owes?: string[];
   /** Kept at the top of the open threads. */
   pinned?: boolean;
   queue: Message[];

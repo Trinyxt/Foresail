@@ -140,6 +140,9 @@ function General() {
         <Row name="Nudge agents going in circles" hint="When the same thing fails 3 times in the same way, Foresail tells Claude to try something else. For other agents, it tells you.">
           <Switch label="Nudge agents going in circles" on={settings.nudge} onChange={(nudge) => setSettings({ nudge })} />
         </Row>
+        <Row name="Let chats work together" hint="Agents can start subchats, look up your other chats and message them. They never get to do more than the chat they're in. Adds a few hundred tokens to each chat. Works with Claude, Codex and OpenCode.">
+          <Switch label="Let chats work together" on={settings.chatTools} onChange={(chatTools) => setSettings({ chatTools })} />
+        </Row>
         <Row name="Longest goal" hint="How many rounds /goal carries on for by itself. Each round uses more of your limit.">
           <Choice label="Longest goal" value={settings.goalMaxRounds} options={[[5, "5"], [20, "20"], [50, "50"], [0, "No limit"]]} onPick={(goalMaxRounds) => setSettings({ goalMaxRounds })} />
         </Row>

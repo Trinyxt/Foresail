@@ -77,7 +77,7 @@ export async function connectWith(host: string, key: string) {
   }
 }
 
-/** Finds out which agents a computer has. */
+/** Makes sure a computer can be reached. */
 export async function checkHost(host: string) {
   await native.sshUseKey(host, keyOf(host));
   const about = await ask(host);
@@ -86,7 +86,7 @@ export async function checkHost(host: string) {
 }
 
 function ask(host: string) {
-  const now = asking.get(host) ?? native.sshCheck(host, [...new Set(useStore.getState().agents.map((a) => a.command))])
+  const now = asking.get(host) ?? native.sshCheck(host, [])
     .then((about) => (about.asks || useStore.setState((s) => ({ hosts: { ...s.hosts, [host]: about } })), about))
     .finally(() => asking.get(host) === now && asking.delete(host));
   asking.set(host, now);

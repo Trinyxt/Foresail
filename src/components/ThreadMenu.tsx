@@ -1,11 +1,12 @@
 import { placeName } from "../lib/places";
-import { Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
+import { Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, ArrowBendDownRight, ArrowBendUpLeft, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { deleteFolder, moveToFolder, newFolder, patchFolder, placeFolder, visibleFolders } from "../lib/folders";
+import { deleteFolder, moveToFolder, moveUnder, newFolder, patchFolder, placeFolder, visibleFolders } from "../lib/folders";
 import { deleteThreads } from "../lib/runner";
 import { startSelecting } from "../lib/select";
-import { leaveSplit, openBeside, panesOf, patchThread, useHead, useHeads, useStore } from "../lib/store";
+import { archive, familyOf, leaveSplit, openBeside, panesOf, patchThread, useHead, useHeads, useStore } from "../lib/store";
+import { newSubchat } from "../lib/talk";
 import { hasCopy } from "../lib/versions";
 import type { Folder as FolderType, Head } from "../lib/types";
 import { Submenu } from "./Submenu";
@@ -88,11 +89,16 @@ function ThreadItems({ thread, place }: { thread: Head; place: "row" | "title" }
   const open = view.page === "thread" ? view.id : "";
   const together = panesOf(thread.id, threads).length > 1;
   const inside = folders.some((f) => f.id === thread.folder);
+  const parent = threads.find((t) => t.id === thread.parentId);
+  const opened = threads.find((t) => t.id === open);
   return (
     <>
-      {!thread.settled && <Item icon={thread.pinned ? <PushPinSlash size={16} /> : <PushPin size={16} />} run={() => patchThread(thread.id, (t) => ({ pinned: !t.pinned }))}>{thread.pinned ? "Unpin" : "Pin to top"}</Item>}
+      {!thread.settled && <Item icon={<ArrowBendDownRight size={16} />} run={() => newSubchat(thread.id)}>New subchat</Item>}
+      {!thread.settled && !parent && <Item icon={thread.pinned ? <PushPinSlash size={16} /> : <PushPin size={16} />} run={() => patchThread(thread.id, (t) => ({ pinned: !t.pinned }))}>{thread.pinned ? "Unpin" : "Pin to top"}</Item>}
       <Item icon={<PencilSimple size={16} />} run={() => useStore.setState({ renaming: { id: thread.id, place } })}>Rename</Item>
-      {!thread.settled && (
+      {parent && <Item icon={<ArrowBendUpLeft size={16} />} run={() => patchThread(thread.id, () => ({ parentId: undefined }))}>Make it a chat of its own</Item>}
+      {!thread.settled && opened && !opened.settled && open !== thread.id && opened.parentId !== thread.id && thread.parentId !== (opened.parentId ?? open) && <Item icon={<ArrowBendDownRight size={16} />} run={() => moveUnder(thread.id, open)}>Put under the open chat</Item>}
+      {!thread.settled && !parent && (
         <Submenu label="Move to folder" icon={<Folder size={16} />}>
           {folders.map((f) => <Item key={f.id} checked={f.id === thread.folder} run={() => moveToFolder(thread.id, f.id)}>{f.name}</Item>)}
           <div className={folders.length ? "mt-1 border-t border-line pt-1" : ""}>
@@ -103,9 +109,9 @@ function ThreadItems({ thread, place }: { thread: Head; place: "row" | "title" }
       )}
       {together ? <Item icon={<Columns size={16} />} run={() => leaveSplit(thread.id)}>Take out of split view</Item> : open && open !== thread.id && <Item icon={<Columns size={16} />} run={() => openBeside(thread.id)}>Open beside this one</Item>}
       {hasCopy(thread, projects) && <Item icon={<DownloadSimple size={16} />} run={() => useStore.setState({ comparing: thread.id })}>Bring into project</Item>}
-      <Item icon={<Archive size={16} />} run={() => patchThread(thread.id, (t) => ({ settled: !t.settled }))}>{thread.settled ? "Take out of archive" : "Archive"}</Item>
+      <Item icon={<Archive size={16} />} run={() => archive(thread.id, !thread.settled)}>{thread.settled ? "Take out of archive" : "Archive"}</Item>
       {place === "row" && <Item icon={<CheckSquare size={16} />} run={() => startSelecting([thread.id])}>Select</Item>}
-      <div className="mt-1 border-t border-line pt-1"><Item icon={<Trash size={16} />} run={() => useStore.setState({ deleting: [thread.id] })} danger>Delete</Item></div>
+      <div className="mt-1 border-t border-line pt-1"><Item icon={<Trash size={16} />} run={() => useStore.setState({ deleting: familyOf(thread.id) })} danger>Delete</Item></div>
     </>
   );
 }

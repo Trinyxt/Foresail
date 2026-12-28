@@ -55,7 +55,7 @@ export function Home() {
   const column = useRef<HTMLDivElement>(null);
   const project = projects.find((p) => p.id === draft.projectId);
   const place = placeOf(project?.path ?? "");
-  const ready = readyAt({ found, keys, hosts: useStore((s) => s.hosts) }, project?.path);
+  const ready = readyAt({ found, keys }, project?.path);
   const usable = (id: string) => !problemWith(agents.find((a) => a.id === id), ready);
   const jobs = (id: string) => (draft.team ? ROLES.filter((r) => roleAgent(settings.team, r.id, agents)?.id === id).map((r) => r.name) : []);
   const picked = agents.map((a, i) => ({ id: a.id, color: a.color, column: i })).filter((a) => (draft.team ? jobs(a.id).length > 0 : draft.agentIds.includes(a.id)) && usable(a.id));

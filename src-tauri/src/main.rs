@@ -5,5 +5,8 @@ fn main() {
     if let Some(code) = foresail_lib::answer_ssh() {
         std::process::exit(code);
     }
+    if let Some(code) = foresail_lib::serve_tools() {
+        std::process::exit(code);
+    }
     foresail_lib::run()
 }

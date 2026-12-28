@@ -26,6 +26,10 @@ export interface StartOptions {
   env?: Record<string, string>;
   /** Saved keys of shared tools, and the variables they go in. */
   secrets?: { id: string; name: string; as: string }[];
+  /** Stays on this PC, also for a folder on another computer. That's every agent. */
+  onPc?: boolean;
+  /** The word that lets it use Foresail's own tools. */
+  bridge?: string;
 }
 export interface Change {
   path: string;
@@ -73,6 +77,15 @@ const real = {
       starting.delete(o.run);
     }
   },
+  /** What agents start for Foresail's own tools, and its first argument. */
+  bridgeProgram: () => invoke<[string, string] | null>("bridge_program"),
+  async onBridge(heard: (call: number, run: string, line: string) => void) {
+    await listen<{ call: number; run: string; line: string }>("bridge-line", ({ payload: p }) => heard(p.call, p.run, p.line));
+  },
+  bridgeAnswer: (call: number, line: string) => invoke<void>("bridge_answer", { call, line }),
+  /** Runs a command on another computer to the end. No code means it took too long. */
+  sshRun: (id: string, cwd: string, script: string, input: string | null, limit: number) => invoke<{ code: number | null; out: string }>("ssh_run", { id, cwd, script, input, limit }),
+  sshStop: (id: string, cwd: string) => invoke<void>("ssh_stop", { id, cwd }),
   write: (run: string, line: string) => invoke<void>("agent_write", { run, line }),
   finish: (run: string) => invoke<void>("agent_finish", { run }),
   stop(run: string) {

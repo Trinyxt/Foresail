@@ -1,4 +1,4 @@
-import { sortThreads, threadById, uid, useStore } from "./store";
+import { kidsOf, sortThreads, threadById, uid, useStore } from "./store";
 import type { Folder, Head } from "./types";
 
 export const ROW = 36;
@@ -8,32 +8,55 @@ const LABEL = 40;
 const FEW = 5;
 
 export type Entry =
-  | { kind: "thread"; key: string; y: number; thread: Head; lane: number; folder?: string }
+  /** `depth` is how many steps further in it sits, and `kids` the chats under it. */
+  | { kind: "thread"; key: string; y: number; thread: Head; lane: number; folder?: string; depth: number; kids: Head[] }
   /** A closed folder has one wire for everything inside. */
   | { kind: "folder"; key: string; y: number; folder: Folder; threads: Head[]; lane?: number; height: number }
   | { kind: "empty"; key: string; y: number; folder: string }
-  | { kind: "more"; key: string; y: number; folder: string; hidden: number }
+  /** `of` is the folder or chat that has more. */
+  | { kind: "more"; key: string; y: number; of: string; folder?: string; depth: number; hidden: number }
   | { kind: "label"; key: "pinned" | "rest"; y: number };
 
 /** Folders made for a project only show while they have chats. */
 export function visibleFolders(threads: Head[], folders: Folder[]) {
-  const used = new Set(threads.filter((t) => !t.settled && !t.pinned).map((t) => t.folder));
+  const under = new Set([...kidsOf(threads).values()].flat().map((t) => t.id));
+  const used = new Set(threads.filter((t) => !t.settled && !t.pinned && !under.has(t.id)).map((t) => t.folder));
   return folders.filter((f) => !f.projectId || used.has(f.id));
 }
 
 /** Where everything in the sidebar goes: pinned chats, then folders, then the rest. `opened` are the chats on screen, `full` the folders showing everything. */
 export function layoutSidebar(threads: Head[], all: Folder[], opened: string[] = [], full: string[] = []) {
   const folders = visibleFolders(threads, all);
-  const { open, settled } = sortThreads(threads);
+  const { open: every, settled } = sortThreads(threads);
+  const kids = kidsOf(threads);
+  const under = new Set([...kids.values()].flat().map((t) => t.id));
+  const open = every.filter((t) => !under.has(t.id));
   const known = new Set(folders.map((f) => f.id));
   const entries: Entry[] = [];
   let y = 0;
   // One cable for each agent, which its chats branch off.
   const cables: string[] = [];
   const laneOf = (t: Head) => (cables.includes(t.agentId) ? cables.indexOf(t.agentId) : cables.push(t.agentId) - 1);
-  const add = (thread: Head, folder?: string) => {
-    entries.push({ kind: "thread", key: thread.id, y, thread, lane: laneOf(thread), folder });
+  const put = (thread: Head, depth: number, folder?: string) => {
+    const mine = kids.get(thread.id) ?? [];
+    entries.push({ kind: "thread", key: thread.id, y, thread, lane: laneOf(thread), folder, depth, kids: mine });
     y += ROW;
+    return mine;
+  };
+  /** Anything that's on screen or wants attention is never hidden. */
+  const few = (all: Head[], of: string, wants: (t: Head) => boolean = (t) => t.status !== "idle" || t.unread || opened.includes(t.id)) => (full.includes(of) ? all : all.filter((t, i) => i < FEW || wants(t)));
+  const more = (all: Head[], shown: Head[], of: string, depth: number, folder?: string) => {
+    if (all.length <= FEW || (shown.length === all.length && !full.includes(of))) return;
+    entries.push({ kind: "more", key: `${of} more`, y, of, folder, depth, hidden: all.length - shown.length });
+    y += ROW;
+  };
+  const add = (thread: Head, folder?: string) => {
+    const depth = folder ? 1 : 0;
+    const mine = put(thread, depth, folder);
+    if (thread.folded || !mine.length) return;
+    const shown = few(mine, thread.id);
+    shown.forEach((t) => put(t, depth + 1, folder));
+    more(mine, shown, thread.id, depth + 1, folder);
   };
   const label = (key: "pinned" | "rest") => {
     entries.push({ kind: "label", key, y });
@@ -45,19 +68,16 @@ export function layoutSidebar(threads: Head[], all: Folder[], opened: string[] =
   if (pinned.length && folders.length) y += 12;
   for (const folder of folders) {
     const inside = open.filter((t) => !t.pinned && t.folder === folder.id);
-    const head: Entry = { kind: "folder", key: folder.id, y, folder, threads: inside, height: ROW };
+    const everyone = inside.flatMap((t) => [t, ...(kids.get(t.id) ?? [])]);
+    const head: Entry = { kind: "folder", key: folder.id, y, folder, threads: everyone, height: ROW };
     entries.push(head);
     y += ROW;
     if (folder.closed) {
       if (inside.length) head.lane = laneOf(inside[0]);
     } else {
-      // Anything that's on screen or wants attention is never hidden.
-      const shown = full.includes(folder.id) ? inside : inside.filter((t, i) => i < FEW || t.status !== "idle" || t.unread || opened.includes(t.id));
+      const shown = few(inside, folder.id, (t) => [t, ...(kids.get(t.id) ?? [])].some((k) => k.status !== "idle" || k.unread || opened.includes(k.id)));
       shown.forEach((t) => add(t, folder.id));
-      if (inside.length > FEW && (shown.length < inside.length || full.includes(folder.id))) {
-        entries.push({ kind: "more", key: `${folder.id} more`, y, folder: folder.id, hidden: inside.length - shown.length });
-        y += ROW;
-      }
+      more(inside, shown, folder.id, 1, folder.id);
       if (!inside.length) {
         entries.push({ kind: "empty", key: `${folder.id} empty`, y, folder: folder.id });
         y += ROW;
@@ -83,10 +103,20 @@ export function newFolder(threadId?: string) {
   if (threadId) moveToFolder(threadId, id);
 }
 
-/** Chats in split view move together. */
+/** Chats in split view move together, and subchats go along with theirs. A subchat that's moved by itself becomes a chat like any other. */
 export function moveToFolder(threadId: string, folder: string | undefined) {
   const group = threadById(threadId)?.group;
-  set((s) => ({ threads: s.threads.map((t) => (t.id === threadId || (group && t.group === group) ? { ...t, folder, pinned: false } : t)) }));
+  set((s) => {
+    const going = new Set(s.threads.filter((t) => t.id === threadId || (group && t.group === group && !t.parentId)).map((t) => t.id));
+    return { threads: s.threads.map((t) => (going.has(t.id) ? { ...t, folder, pinned: false, parentId: undefined } : t.parentId && going.has(t.parentId) ? { ...t, folder } : t)) };
+  });
+}
+
+/** Puts a chat under another one. Whatever is under it comes along, since there's only one level. */
+export function moveUnder(threadId: string, to: string) {
+  const parent = threadById(threadById(to)?.parentId ?? "") ?? threadById(to);
+  if (!parent || parent.id === threadId) return;
+  set((s) => ({ threads: s.threads.map((t) => (t.id === parent.id ? { ...t, folded: false } : t.id === threadId || t.parentId === threadId ? { ...t, parentId: parent.id, folder: parent.folder, pinned: false, folded: undefined } : t)) }));
 }
 
 /** The chats inside go back to the list. */

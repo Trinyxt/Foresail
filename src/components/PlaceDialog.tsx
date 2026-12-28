@@ -25,7 +25,6 @@ const fingerprint = (question: string) => /(\S+) key fingerprint is:? ?(\S+?)\.?
 
 function Dialog({ host: given, edit, threadId }: Placing) {
   const root = useRef<HTMLDialogElement>(null);
-  const { agents } = useStore.getState();
   const used = useStore((s) => s.settings.sshKeys);
   const adding = !given;
   const [address, setAddress] = useState(given ?? "");
@@ -87,9 +86,7 @@ function Dialog({ host: given, edit, threadId }: Placing) {
     if (edit) close();
     else browse(host);
   };
-  const installed = (host: string) => agents.filter((a) => !a.server && useStore.getState().hosts[host]?.found[a.command]).map((a) => a.name);
-  const say = (host: string) => (installed(host).length ? `Installed there: ${installed(host).join(", ")}.` : "None of your agents are installed there yet.");
-  const test = (host: string) => setWorks(`Connected. ${say(host)}`);
+  const test = () => setWorks("Connected.");
 
   useEffect(() => {
     if (!root.current?.open) root.current?.showModal();
@@ -155,7 +152,7 @@ function Dialog({ host: given, edit, threadId }: Placing) {
         <h2 id="place-title" className="text-lg font-semibold tracking-tight">{title}</h2>
         {form && (
           <form id="place-form" className="mt-2 space-y-4" onSubmit={submit(() => go(save))}>
-            <p className="text-sm leading-relaxed text-soft">{edit ? <>How Foresail connects to <span className="font-medium break-all text-ink">{given}</span>. To use another address, add it as a new connection.</> : "Agents run there instead of on this PC. It has to run Linux or macOS, with the agents you want installed and signed in."}</p>
+            <p className="text-sm leading-relaxed text-soft">{edit ? <>How Foresail connects to <span className="font-medium break-all text-ink">{given}</span>. To use another address, add it as a new connection.</> : "Agents work on its files and run commands there, but stay on this PC themselves, so nothing has to be installed. It has to run Linux or macOS. Foresail keeps one connection open for everything."}</p>
             <Field label="Name" hint={adding ? "Optional. What it's called in Foresail." : undefined}><input autoFocus={edit} spellCheck={false} autoComplete="off" maxLength={60} placeholder="Build server" className={field} value={name} onChange={(e) => setName(e.target.value)} /></Field>
             {adding && (
               <div className="grid grid-cols-[1fr_88px] gap-3">
@@ -204,7 +201,6 @@ function Dialog({ host: given, edit, threadId }: Placing) {
               ))}
               {!at.inside.length && <li className="px-3 py-1.5 text-sm text-soft">There are no folders in here.</li>}
             </ul>
-            <p className="mt-3 text-[13px] leading-snug text-soft">{say(at.host)}</p>
           </>
         )}
         {!form && !ask && !at && busy && <p role="status" className="mt-2 text-sm text-soft">Connecting</p>}
