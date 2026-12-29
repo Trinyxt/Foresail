@@ -19,6 +19,7 @@ export function modelsOf(agent: Agent | undefined, catalogs: Record<string, Cata
   const known = catalogs[agent.id]?.models ?? [{ id: "", name: "Default", hint: `Whatever ${agent.name} is set to use` }];
   const all: Model[] = [...known, ...agent.models.filter((m) => !known.some((k) => k.id === m)).map((id) => ({ id, name: id }))].filter((m) => m.id || !agent.server);
   if (!agent.server) return all;
+  for (const m of all) if (!m.efforts && catalogs[agent.id]?.efforts?.[m.id]?.length) all[all.indexOf(m)] = { ...m, efforts: catalogs[agent.id].efforts![m.id] };
   const usual = all.find((m) => m.id === usualModel(agent, catalogs));
   return [{ id: "", name: "Default", hint: usual?.name, efforts: usual?.efforts }, ...all];
 }
@@ -31,5 +32,5 @@ export const effortsOf = (agent: Agent | undefined, model: string, catalogs: Rec
 export const allowedEffort = (effort: string | undefined, agent: Agent | undefined, model: string, catalogs: Record<string, Catalog>) =>
   effort && effortsOf(agent, model, catalogs).includes(effort) ? effort : "";
 
-const NAMES: Record<string, string> = { xhigh: "Extra high" };
+const NAMES: Record<string, string> = { none: "Off", xhigh: "Extra high" };
 export const effortName = (effort: string) => NAMES[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);

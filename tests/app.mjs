@@ -29,7 +29,7 @@ export async function given(run) {
 }
 
 const same = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => a[f] !== b[f]).sort();
-const answers = {
+export const answers = {
   "plugin:event|listen": ({ event, handler }) => void (listeners[event] = callbacks.get(handler)),
   load_state: () => rust.saved ?? { state: null, chats: {} },
   async agent_start(o) {

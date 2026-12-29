@@ -85,7 +85,7 @@ In a version like 0.14.2:
 - **Terminal.** Every chat has one, already in the right folder.
 - **Find anything.** Ctrl+K searches your chats and the words inside them.
 - **Bring your chats.** Import them from Claude, ChatGPT, Codex, Gemini and Factory Droid.
-- **Your own API keys.** Add any service that works with Claude Code or Codex, such as OpenRouter.
+- **Your own API keys.** Add any service that works with Claude Code or Codex, such as OpenRouter. Give it the address where the service lists reasoning levels, and each model gets the right effort selector.
 
 ### What works with which agent
 

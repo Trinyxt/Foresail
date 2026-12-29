@@ -1,5 +1,10 @@
 # What's new
 
+## 0.23.3 (2026-12-29)
+
+- Every model that can think harder or less hard has an effort selector now, on services you add with your own key that list the levels. Before, only Claude and GPT models had one there, with three levels
+- You can fill in the address where a service lists those levels, on the Agents page. Without one, Foresail looks in the usual place
+
 ## 0.23.2 (2026-12-28)
 
 - `/swarm` uses subagents inside the chat again. Agents had started opening a separate subchat for each part instead

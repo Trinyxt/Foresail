@@ -53,15 +53,19 @@ fn nearby(url: &Url) -> bool {
     })
 }
 
-fn request(s: &Saved, path: &str, post: bool) -> Result<Answer, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(20)))
         .http_status_as_error(false)
         // A redirect could carry the key somewhere else.
         .max_redirects(0)
         .max_redirects_will_error(false)
         .build()
-        .into();
+        .into()
+}
+
+fn request(s: &Saved, path: &str, post: bool) -> Result<Answer, String> {
+    let agent = agent();
     let (name, value) = if s.header { ("x-api-key", s.key.clone()) } else { ("Authorization", format!("Bearer {}", s.key)) };
     let base = if s.kind == Kind::Anthropic { format!("{}/v1", s.url) } else { s.url.clone() };
     let url = format!("{base}{path}");
@@ -79,6 +83,39 @@ fn request(s: &Saved, path: &str, post: bool) -> Result<Answer, String> {
 #[tauri::command(async)]
 pub fn provider_models(app: AppHandle, id: String) -> Result<Option<Answer>, String> {
     load(&app, &id)?.map(|s| request(&s, "/models", false)).transpose()
+}
+
+/// Where to ask for effort levels, and whether the key may go along. It only ever goes to the server it's for.
+fn efforts_at(server: &str, given: Option<&str>) -> Result<(Url, bool), String> {
+    let server = Url::parse(server).map_err(|e| e.to_string())?;
+    let Some(given) = given else {
+        let base = server.as_str().trim_end_matches('/');
+        let base = if base.ends_with("/v1") { base.to_string() } else { format!("{base}/v1") };
+        return Url::parse(&format!("{base}/models/reasoning-efforts")).map(|u| (u, true)).map_err(|e| e.to_string());
+    };
+    let url = Url::parse(given.trim()).map_err(|_| "The address for reasoning levels isn't complete. It should start with https://")?;
+    if url.scheme() != "https" && !(url.scheme() == "http" && nearby(&url)) {
+        return Err("The address for reasoning levels has to start with https://.".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Leave the name and password out of the address for reasoning levels.".into());
+    }
+    let same = url.origin() == server.origin();
+    Ok((url, same))
+}
+
+/// The effort levels a server lists for its models. Without an address, it looks where such a list usually is.
+#[tauri::command(async)]
+pub fn provider_efforts(app: AppHandle, id: String, url: Option<String>) -> Result<Option<Answer>, String> {
+    let Some(s) = load(&app, &id)? else { return Ok(None) };
+    let (url, with_key) = efforts_at(&s.url, url.as_deref())?;
+    let mut ask = agent().get(url.as_str());
+    if with_key {
+        ask = if s.header { ask.header("x-api-key", &s.key) } else { ask.header("Authorization", format!("Bearer {}", s.key)) };
+    }
+    let mut response = ask.call().map_err(|_| "Couldn't reach the address for reasoning levels. Check it and your connection.")?;
+    let body = response.body_mut().read_to_string().map_err(|_| "The reasoning levels were cut short. Try again.")?;
+    Ok(Some(Answer { status: response.status().as_u16(), body }))
 }
 
 /// Checks the address and key, and keeps them if they work. Without a new key, the saved one is used.
@@ -152,4 +189,24 @@ pub fn variables(app: &AppHandle, id: &str) -> Result<HashMap<&'static str, Stri
             ("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "1".into()),
         ]),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::efforts_at;
+
+    #[test]
+    fn keys_only_go_to_their_own_server() {
+        let at = |server, given| efforts_at(server, given).map(|(u, key)| (u.to_string(), key));
+        assert_eq!(at("https://a.test", None).unwrap(), ("https://a.test/v1/models/reasoning-efforts".into(), true));
+        assert_eq!(at("https://a.test/api/v1", None).unwrap(), ("https://a.test/api/v1/models/reasoning-efforts".into(), true));
+        assert_eq!(at("https://a.test/v1", Some(" https://a.test/levels?x=1 ")).unwrap(), ("https://a.test/levels?x=1".into(), true));
+        for other in ["https://b.test/levels", "https://a.test:8443/levels", "https://a.test.b.test/levels"] {
+            assert!(!at("https://a.test/v1", Some(other)).unwrap().1, "{other}");
+        }
+        assert!(!at("http://localhost:1/v1", Some("http://localhost:2/levels")).unwrap().1);
+        for bad in ["", "a.test/levels", "http://a.test/levels", "file:///c:/x", "https://me:pw@a.test/levels"] {
+            assert!(at("https://a.test", Some(bad)).is_err(), "{bad}");
+        }
+    }
 }

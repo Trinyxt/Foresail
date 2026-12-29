@@ -233,6 +233,7 @@ export const demo: Native = {
   adoptTool: async () => ({ command: "npx", args: ["-y", "sample-tool"], secrets: ["API_KEY"] }),
   claudeExtras: async () => ({ codex: [{ name: "docs-search", on: true }, { name: "browser", on: true }], tools: ["playwright", "photoshop"], skills: [{ folder: "frontend-design", name: "frontend-design", hint: "Guidance for distinctive visual design." }] }),
   providerModels: async () => null,
+  providerEfforts: async () => null,
   providerSave: async () => ({ status: 401, body: "" }),
   providerRemove: async () => {},
   dataDir: async () => "",

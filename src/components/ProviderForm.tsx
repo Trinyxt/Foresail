@@ -31,7 +31,7 @@ export function ProviderForm({ agent, isNew, onSave, onCancel, onRemove }: { age
       className="my-3 space-y-5 rounded-2xl bg-raised p-6 shadow-lift ring-1 ring-line"
       onSubmit={async (e) => {
         e.preventDefault();
-        const next: Agent = { ...a, name: a.name.trim(), driver: tool, command: tool, server: { ...server, url: tidyUrl(server.url, server.kind) }, models: models.split(",").map((x) => x.trim()).filter(Boolean) };
+        const next: Agent = { ...a, name: a.name.trim(), driver: tool, command: tool, server: { ...server, url: tidyUrl(server.url, server.kind), efforts: server.efforts?.trim() || undefined }, models: models.split(",").map((x) => x.trim()).filter(Boolean) };
         setBusy(true);
         setError("");
         const problem = await saveProvider(next, key);
@@ -68,6 +68,9 @@ export function ProviderForm({ agent, isNew, onSave, onCancel, onRemove }: { age
       </fieldset>
       <Field label="Models" hint="Found automatically when the server lists them. Add others here, separated by commas.">
         <input spellCheck={false} className={field} value={models} onChange={(e) => setModels(e.target.value)} />
+      </Field>
+      <Field label="Reasoning levels address (optional)" hint="Where the server lists how hard each model can think. Leave it empty to look in the usual place. Your key only goes along if it's on the same server.">
+        <input spellCheck={false} placeholder="https://api.example.com/v1/models/reasoning-efforts" className={field} value={server.efforts ?? ""} onChange={(e) => change({ server: { ...server, efforts: e.target.value } })} />
       </Field>
       {!isNew && <DefaultModel agent={{ ...a, models: models.split(",").map((x) => x.trim()).filter(Boolean) }} onPick={(defaultModel) => change({ defaultModel })} />}
       <WirePicker value={a.color} onPick={(color) => change({ color })} />

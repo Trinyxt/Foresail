@@ -5,6 +5,8 @@ export interface Server {
   url: string;
   /** Whose requests it understands. Decides whether Claude Code or Codex does the work. */
   kind: "anthropic" | "openai";
+  /** Where it lists the effort levels each model takes, when that was filled in. */
+  efforts?: string;
 }
 
 export interface Agent {
@@ -121,6 +123,8 @@ export interface Sender {
 }
 
 export interface Catalog {
+  /** The effort levels a server lists, by model. */
+  efforts?: Record<string, string[]>;
   models: Model[];
   commands?: Command[];
   plan?: string;

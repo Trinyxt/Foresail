@@ -19,8 +19,49 @@ export function tidyUrl(url: string, kind: Server["kind"]) {
 }
 
 const price = (n: number) => `$${n >= 0.1 ? n.toFixed(2) : Number(n.toPrecision(2))}`;
-const LEVELS = ["low", "medium", "high", "xhigh", "max"];
+const LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+/** Claude Code has no way to ask for the lowest two. */
+const levelsFor = (kind: Server["kind"]) => (kind === "anthropic" ? LEVELS.slice(2) : LEVELS);
 const NOT_CHAT = /image|embed|whisper|tts|audio|dall-e|moderation|realtime|transcribe|sora|rerank/i;
+
+const NAMES = ["reasoning_efforts", "reasoning_levels", "supported_reasoning_efforts", "supported_reasoning_levels", "effort_levels", "efforts"];
+
+/** The effort levels in a server's answer: a list of models that each have theirs, or the levels by model. Nothing when there are none in it. */
+export function readEfforts(body: string, kind: Server["kind"]): Record<string, string[]> | undefined {
+  let all: Json;
+  try {
+    all = JSON.parse(body);
+  } catch {
+    return;
+  }
+  const list = [all, all?.data, all?.models].find(Array.isArray);
+  const rows: [unknown, unknown][] = list ? list.map((m: Json) => [m?.id ?? m?.model, NAMES.map((n) => m?.[n]).find(Array.isArray)]) : Object.entries(all?.data ?? all?.models ?? all ?? {});
+  const found = rows.flatMap(([id, levels]): [string, string[]][] => {
+    if (typeof id !== "string" || !Array.isArray(levels)) return [];
+    const said = levels.map((l) => String(l?.effort ?? l?.level ?? l).toLowerCase());
+    return [[id, levelsFor(kind).filter((l) => said.includes(l))]];
+  });
+  return found.length ? Object.fromEntries(found) : undefined;
+}
+
+/** What a server says about effort wins over what a model's name suggests. */
+const withEfforts = (catalog: Catalog, efforts: Catalog["efforts"]): Catalog =>
+  efforts ? { ...catalog, efforts, models: catalog.models.map((m) => (efforts[m.id] ? { ...m, efforts: efforts[m.id].length ? efforts[m.id] : undefined } : m)) } : catalog;
+
+/** Asks for the effort levels. Throws when the address that was filled in doesn't have any. */
+async function effortsFrom({ id, server }: Agent, list: string) {
+  const { kind, url, efforts } = server!;
+  if (!efforts) {
+    const listed = readEfforts(list, kind);
+    if (listed || PRESETS.some((p) => p.url === url)) return listed;
+    const answer = await native.providerEfforts(id).catch(() => null);
+    return answer?.status === 200 ? readEfforts(answer.body, kind) : undefined;
+  }
+  const answer = await native.providerEfforts(id, efforts);
+  const found = answer?.status === 200 ? readEfforts(answer.body, kind) : undefined;
+  if (!found) throw answer && answer.status !== 200 ? `The address for reasoning levels answered with an error (${answer.status}). Check it, or leave it empty.` : "There are no reasoning levels at that address. Check it, or leave it empty.";
+  return found;
+}
 
 function read(body: string): Catalog {
   const list: Json[] = body ? (JSON.parse(body).data ?? []) : [];
@@ -33,7 +74,7 @@ function read(body: string): Catalog {
         name: m.display_name ?? m.name ?? m.id,
         group: m.id.includes("/") ? m.id.split("/")[0].replace(/^~/, "") : /^(system|user-|openai-internal|library)/.test(m.owned_by ?? "system") ? undefined : m.owned_by,
         hint: cost.every((c) => c >= 0) ? `${price(cost[0])} in, ${price(cost[1])} out per million tokens` : undefined,
-        efforts: /claude-(opus|sonnet|fable|haiku)|gpt-[5-9]/.test(m.id) ? LEVELS.slice(0, 3) : undefined,
+        efforts: /claude-(opus|sonnet|fable|haiku)|gpt-[5-9]/.test(m.id) ? LEVELS.slice(2, 5) : undefined,
         room: m.context_length ?? m.max_input_tokens,
         sees: Array.isArray(m.architecture?.input_modalities) ? m.architecture.input_modalities.includes("image") : undefined,
       };
@@ -52,11 +93,14 @@ export function usualModel(agent: Agent, catalogs = useStore.getState().catalogs
 const keep = (id: string, catalog: Catalog) => useStore.setState((s) => ({ keys: { ...s.keys, [id]: "ready" }, catalogs: { ...s.catalogs, [id]: catalog } }));
 
 /** Reads a provider's models again. When it can't be reached, the last known list stays. */
-export async function loadProvider({ id }: Agent) {
+export async function loadProvider(agent: Agent) {
+  const { id } = agent;
   const answer = await native.providerModels(id).catch(() => undefined);
   if (answer?.status === 200) {
     try {
-      return keep(id, read(answer.body));
+      const catalog = read(answer.body);
+      const before = useStore.getState().catalogs[id]?.efforts;
+      return keep(id, withEfforts(catalog, await effortsFrom(agent, answer.body).catch(() => before)));
     } catch {
       // Not a list of models.
     }
@@ -86,7 +130,10 @@ export async function saveProvider(agent: Agent, key: string): Promise<string | 
     } catch {
       // It has no list the app can read.
     }
-    keep(agent.id, catalog);
+    let problem = "";
+    const efforts = await effortsFrom(agent, body).catch((e) => void (problem = String(e)));
+    keep(agent.id, withEfforts(catalog, efforts || undefined));
+    if (problem) return `The key works. ${problem}`;
     if (!catalog.models.length && !agent.models.length) return "The key works, but this server doesn't list its models. Type at least one under Models.";
   } catch (e) {
     return String(e);

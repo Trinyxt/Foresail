@@ -150,6 +150,7 @@ const real = {
   /** Copies one of Claude Code's tools, with its keys going straight into safe keeping. */
   adoptTool: (id: string, name: string) => invoke<Pick<SharedTool, "command" | "args" | "url" | "secrets">>("tool_adopt", { id, name }),
   providerModels: (id: string) => invoke<{ status: number; body: string } | null>("provider_models", { id }),
+  providerEfforts: (id: string, url?: string) => invoke<{ status: number; body: string } | null>("provider_efforts", { id, url }),
   providerSave: (id: string, url: string, kind: Server["kind"], key: string) => invoke<{ status: number; body: string }>("provider_save", { id, url, kind, key }),
   providerRemove: (id: string) => invoke<void>("provider_remove", { id }),
   loadRemote: () => invoke<string | null>("remote_load"),
