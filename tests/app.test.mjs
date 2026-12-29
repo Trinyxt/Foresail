@@ -370,7 +370,8 @@ test("checks for updates as soon as the app opens", async () => {
   fresh();
   const { keepUpdated } = await server.ssrLoadModule("/src/lib/updates.ts");
   keepUpdated();
-  assert.deepEqual(rust.calls.map(([name]) => name), ["update_check"]);
+  // An agent from the test before this one can still be finishing.
+  assert.deepEqual(rust.calls.flatMap(([name]) => (name.startsWith("update_") ? [name] : [])), ["update_check"]);
 });
 
 test("stops an agent that's gone quiet, but not one waiting for you or asleep", async () => {
