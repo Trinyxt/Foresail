@@ -8,6 +8,11 @@ These need [Git](https://git-scm.com). Seeing changes, committing and separate c
 
 Press **Ctrl+D**. A panel lists every file with uncommitted changes, and what's different in each.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/changes-dark.png">
+  <img src="images/changes-light.png" width="420" alt="The changes panel, with removed lines in red, added lines in green, and a box to commit them.">
+</picture>
+
 ## Comment on a line
 
 1. In the changes panel, point at a line and press the button that shows up.
@@ -21,6 +26,11 @@ The agent gets them all in one message, so it knows exactly which lines you mean
 1. Point at the message you sent before things went wrong.
 2. Press **Undo changes from here**.
 3. Check the list of files and confirm.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/undo-dark.png">
+  <img src="images/undo-light.png" width="480" alt="The undo window lists four files. The one that someone else also changed isn't ticked.">
+</picture>
 
 Files you or another chat also changed aren't ticked, so you don't lose those by accident. You can redo it if you change your mind.
 

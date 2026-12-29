@@ -208,3 +208,34 @@ test("folders can live inside a workspace and move back out", async () => {
   deleteFolder(spaceFolder);
   assert.equal(state().folders.find((f) => f.id === "f1").parentId, undefined);
 });
+
+test("chats in a folder that's moved into a workspace join it, and leave with it", async () => {
+  setUp({ projectId: "app" });
+  const { dropFolder, layoutSidebar, moveFolderTo, moveToFolder } = await server.ssrLoadModule("/src/lib/folders.ts");
+  const state = () => store.useStore.getState();
+  store.useStore.setState({ folders: [] });
+  const space = store.folderFor("s");
+  const own = store.folderFor("app");
+  store.patchThread("c", () => ({ folder: own }));
+  dropFolder(own, space);
+  assert.equal(chat("c").projectId, "s");
+  // Moving it around inside the workspace changes nothing.
+  moveToFolder("c", space);
+  moveToFolder("c", own);
+  assert.equal(chat("c").projectId, "s");
+  // A new chat in only that project isn't part of the workspace, so it gets another folder.
+  assert.notEqual(store.folderFor("app"), own);
+  moveFolderTo(own, undefined);
+  assert.equal(chat("c").projectId, "app");
+
+  // Beside one that's inside means inside too.
+  store.useStore.setState((s) => ({ folders: [...s.folders, { id: "a", name: "a" }, { id: "b", name: "b" }] }));
+  const rows = () => layoutSidebar(state().threads, state().folders).entries.flatMap((e) => (e.kind === "folder" ? [`${e.folder.name}@${e.depth}`] : []));
+  dropFolder("a", space);
+  dropFolder("b", "a");
+  assert.deepEqual(rows().filter((r) => /^[ab]@/.test(r)), ["b@1", "a@1"]);
+  dropFolder(space, "a");
+  assert.equal(state().folders.find((f) => f.id === space).parentId, undefined);
+  await spaces.removeSpace("s");
+  assert.deepEqual(rows().filter((r) => /^[ab]@/.test(r)), ["b@0", "a@0"]);
+});

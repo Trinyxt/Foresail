@@ -4,6 +4,11 @@
 
 Type `/` in the message box to see every command, along with the agent's own.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/commands-dark.png">
+  <img src="images/commands-light.png" width="620" alt="The list of commands that shows up after typing a slash.">
+</picture>
+
 ## Commands
 
 **Get work done**

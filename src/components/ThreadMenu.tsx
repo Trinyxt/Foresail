@@ -4,7 +4,7 @@ import { placeName } from "../lib/places";
 import { AppWindow, Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, ArrowBendDownRight, ArrowBendUpLeft, DownloadSimple, Folder, FolderMinus, FolderPlus, NotePencil, PencilSimple, PushPin, PushPinSlash, Stack, Trash } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { deleteFolder, moveToFolder, moveUnder, newFolder, placeFolder, renameFolder, visibleFolders } from "../lib/folders";
+import { deleteFolder, isSpaceFolder, moveFolderTo, moveToFolder, moveUnder, newFolder, placeFolder, renameFolder, spaceAround, visibleFolders } from "../lib/folders";
 import { deleteThreads } from "../lib/runner";
 import { startSelecting } from "../lib/select";
 import { archive, familyOf, go, leaveSplit, openBeside, panesOf, patchThread, setDraft, useHead, useHeads, useStore } from "../lib/store";
@@ -123,9 +123,13 @@ function ThreadItems({ thread, place }: { thread: Head; place: "row" | "title" }
 
 function FolderItems({ folder }: { folder: FolderType }) {
   const { folders, threads, projects } = useStore.getState();
-  const shown = visibleFolders(threads, folders);
+  const around = spaceAround(folder);
+  // Only the ones it can trade places with.
+  const shown = visibleFolders(threads, folders).filter((f) => spaceAround(f)?.id === around?.id);
   const at = shown.findIndex((f) => f.id === folder.id);
-  const inside = threads.filter((t) => t.folder === folder.id && !t.settled && !t.pinned).map((t) => t.id);
+  const within = new Set(folders.filter((f) => f.id === folder.id || spaceAround(f)?.id === folder.id).map((f) => f.id));
+  const others = isSpaceFolder(folder, projects) ? [] : folders.filter((f) => isSpaceFolder(f, projects) && f.id !== around?.id);
+  const inside = threads.filter((t) => t.folder && within.has(t.folder) && !t.settled && !t.pinned).map((t) => t.id);
   const space = projects.find((p) => p.id === folder.projectId && isSpace(p));
   const swap = (with_: number) => placeFolder(folder.id, folders.indexOf(shown[with_]));
   return (
@@ -135,6 +139,8 @@ function FolderItems({ folder }: { folder: FolderType }) {
       {space && <Item icon={<Stack size={16} />} run={() => useStore.setState({ spacing: { id: space.id } })}>Edit workspace</Item>}
       {at > 0 && <Item icon={<ArrowUp size={16} />} run={() => swap(at - 1)}>Move up</Item>}
       {at < shown.length - 1 && <Item icon={<ArrowDown size={16} />} run={() => swap(at + 1)}>Move down</Item>}
+      {others.length > 0 && <Submenu label="Move to workspace" icon={<Stack size={16} />}>{others.map((f) => <Item key={f.id} run={() => moveFolderTo(folder.id, f.id)}>{f.name}</Item>)}</Submenu>}
+      {around && <Item icon={<FolderMinus size={16} />} run={() => moveFolderTo(folder.id, undefined)}>Take out of workspace</Item>}
       {inside.length > 0 && <Item icon={<CheckSquare size={16} />} run={() => startSelecting(inside)}>Select its chats</Item>}
       <div className="mt-1 border-t border-line pt-1">{space ? <Item icon={<Trash size={16} />} run={() => useStore.setState({ spacing: { id: space.id, removing: true } })} danger>Remove workspace</Item> : <Item icon={<Trash size={16} />} run={() => deleteFolder(folder.id)} danger>Delete folder, keep chats</Item>}</div>
     </>

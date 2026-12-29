@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { createPortal } from "react-dom";
 import logo from "../assets/logo.svg";
-import { isSpaceFolder, layoutSidebar, newFolder, patchFolder, ROW, startDrag, type Entry } from "../lib/folders";
+import { isSpaceFolder, layoutSidebar, newFolder, patchFolder, ROW, spaceAround, startDrag, type Entry } from "../lib/folders";
 import { clickChat, startSelecting, stopSelecting, toggleAll } from "../lib/select";
 import { familyOf, go, panesOf, patchThread, setDraft, useStore, usePick, useHeads } from "../lib/store";
 import type { Head } from "../lib/types";
@@ -192,8 +192,8 @@ function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>
 /** What's in the hand, and where it would go. */
 function DragMark({ entries }: { entries: Entry[] }) {
   const drag = useStore((s) => s.drag);
-  const projects = useStore((s) => s.projects);
   if (!drag || drag.over === null) return null;
+  const { projects, folders } = useStore.getState();
   const heads = entries.filter((e) => e.kind === "folder");
   const target = heads.find((e) => e.key === drag.over);
   if (drag.kind === "folder") {
@@ -203,12 +203,17 @@ function DragMark({ entries }: { entries: Entry[] }) {
       if (!rest) return null;
       return <div data-mark="box" className="pointer-events-none absolute right-2 rounded-lg bg-ink/6 ring-2 ring-ink ring-inset" style={{ left: edge(), top: rest.y, height: 38 }} />;
     }
-    if (!target || target.key === drag.id) return null;
-    if (source && isSpaceFolder(target.folder, projects) && !isSpaceFolder(source.folder, projects)) {
+    if (!source || !target || target.key === drag.id) return null;
+    const whole = isSpaceFolder(source.folder, projects);
+    if (isSpaceFolder(target.folder, projects) && !whole) {
       return <div data-mark="box" className="pointer-events-none absolute right-2 rounded-lg bg-ink/6 ring-2 ring-ink ring-inset" style={{ left: FOLDER, top: target.y, height: target.height - 2 }} />;
     }
-    const down = heads.findIndex((e) => e.key === drag.id) < heads.indexOf(target);
-    return <div data-mark="line" className="pointer-events-none absolute right-2 h-0.5 rounded-full bg-ink" style={{ left: FOLDER + target.depth * STEP, top: (down ? target.y + target.height : target.y) - 3 }} />;
+    // A workspace goes beside the whole one, not in between what's inside.
+    const by = (whole && heads.find((e) => e.key === spaceAround(target.folder)?.id)) || target;
+    if (by === source) return null;
+    const at = (key: string) => folders.findIndex((f) => f.id === key);
+    const down = at(drag.id) < at(by.key);
+    return <div data-mark="line" className="pointer-events-none absolute right-2 h-0.5 rounded-full bg-ink" style={{ left: FOLDER + by.depth * STEP, top: (down ? by.y + by.height : by.y) - 3 }} />;
   }
   const rest = entries.find((e) => e.key === "rest");
   const top = target?.y ?? rest?.y;

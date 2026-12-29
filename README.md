@@ -7,8 +7,8 @@ One Windows app for Claude Code, Codex, Gemini, OpenCode and any other coding ag
 **[Download for Windows](https://github.com/raicug/Foresail/releases/latest/download/Foresail-Setup.exe)** | **[How to use it](docs/README.md)** | [What's new](CHANGELOG.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
-  <img src="docs/light.png" alt="A chat in Foresail where Claude has split a task between subagents. A panel on the right lists what each one is doing, and the sidebar shows chats with other agents.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark.png">
+  <img src="docs/images/light.png" alt="A chat in Foresail where Claude has split a task between subagents. A panel on the right lists what each one is doing, and the sidebar shows chats with other agents.">
 </picture>
 
 ## Get started

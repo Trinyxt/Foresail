@@ -20,6 +20,11 @@ Foresail can run your tests whenever an agent has changed files. If they pass, t
 2. Pick the project and type its test command, such as `npm test`. If Foresail knows it already, press **Use**.
 3. Under **If they fail**, choose how often the agent may try to fix it.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/checks-dark.png">
+  <img src="images/checks-light.png" width="700" alt="The Checks page in Settings, with npm test as the project's command.">
+</picture>
+
 A [goal](#keep-an-agent-going-until-its-done) doesn't end until these pass.
 
 ## Have GitHub's failed checks fixed

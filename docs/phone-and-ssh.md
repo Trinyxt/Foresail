@@ -25,6 +25,16 @@ Agents can work on a Linux or macOS computer you reach over SSH. They stay on yo
 5. The first time, check that the fingerprint is the right one and press **Trust and connect**.
 6. Pick the folder to work in and press **Use this folder**.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/runs-on-dark.png">
+  <img src="images/runs-on-light.png" width="620" alt="The + menu with Runs on open beside it, listing this PC, a build server and Add SSH connection.">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/ssh-dark.png">
+  <img src="images/ssh-light.png" width="480" alt="The Add SSH connection window, with a name, address, port and key.">
+</picture>
+
 Files, the terminal, changes and page previews are all from that computer now.
 
 **To move a chat you've already started**, press **+** in that chat, open **Runs on** and pick the computer. The agent is told the conversation so far. Files stay where they are, so the project has to be there already.

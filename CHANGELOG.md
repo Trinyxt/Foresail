@@ -1,5 +1,10 @@
 # What's new
 
+## 0.27.0 (2026-12-29)
+
+- Folders can go inside a workspace. Drag one onto it, or pick "Move to workspace" in the folder's menu, and its chats can use all the workspace's folders. Take it out again and they only work in their own. Thanks to Trinyxt for this one
+- The how-to guides have pictures
+
 ## 0.26.3 (2026-12-29)
 
 - Runs on and Profile, behind the + button, open in a menu beside it, like More models does

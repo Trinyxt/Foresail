@@ -6,6 +6,11 @@
 
 Click the shield button under the message box and pick one:
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/permissions-dark.png">
+  <img src="images/permissions-light.png" width="620" alt="The shield button's menu, with Ask first, Allow edits, Auto and Full access.">
+</picture>
+
 | | |
 | --- | --- |
 | **Ask first** | Checks with you before it edits files or runs commands |
@@ -15,6 +20,11 @@ Click the shield button under the message box and pick one:
 
 When it asks, press **Allow** or **Decline** in the chat.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/ask-dark.png">
+  <img src="images/ask-light.png" width="700" alt="Claude asks to run a command, with an Allow and a Decline button.">
+</picture>
+
 Codex can't stop and ask, so **Ask first** only lets it read. Gemini, OpenCode and other agents use their own settings instead.
 
 ## Agree on a plan first
@@ -23,6 +33,11 @@ Codex can't stop and ask, so **Ask first** only lets it read. Gemini, OpenCode a
 2. Send your message. The agent looks into it and writes a plan, without changing anything.
 3. Press **Go ahead**, or **Keep planning** and say what should be different.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/plus-dark.png">
+  <img src="images/plus-light.png" width="620" alt="The + menu, with Attach files, Plan first, Team, Boss, Separate copy and Runs on.">
+</picture>
+
 To have it ask you questions first, type `/grill-me` and what you want to build.
 
 ## Show an agent a file or picture
@@ -30,6 +45,11 @@ To have it ask you questions first, type `/grill-me` and what you want to build.
 - **A file in the project:** type `@` and part of its name, then pick it.
 - **A file anywhere else:** type `@` and its path, like `@C:\`. Files in Downloads, Desktop and Documents show up by name too.
 - **A picture or any other file:** drop it on the chat, paste it, or press **+** and choose **Attach files**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/mention-dark.png">
+  <img src="images/mention-light.png" width="620" alt="Typing @s in the message box shows a list of files that fit.">
+</picture>
 
 ## Correct an agent while it works
 

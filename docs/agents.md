@@ -23,6 +23,11 @@ This works with any service made for Claude Code or Codex, such as OpenRouter.
 3. Paste your key and press **Add provider**.
 4. Pick the model it uses unless you choose another.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/provider-dark.png">
+  <img src="images/provider-light.png" width="620" alt="The form for a provider, with OpenRouter picked and an empty field for the key.">
+</picture>
+
 Its models are found by themselves if the service lists them. If they have no effort button, look in the service's documentation for the address that lists reasoning levels, and put it under **Reasoning levels address**.
 
 Your key is kept in Windows Credential Manager and only sent to that service. You still need Claude Code or Codex installed, because they do the work.
@@ -43,6 +48,11 @@ A profile is an agent, model, effort and instructions under one name, like "Revi
 2. Fill it in and save.
 3. In a new chat, press **+**, open **Profile** and pick it. In a chat you've started, click the agent's name.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/profile-dark.png">
+  <img src="images/profile-light.png" width="700" alt="A new profile called Reviewer, which looks for bugs and doesn't change files.">
+</picture>
+
 ## Give agents a tool
 
 Add an MCP tool once, and Claude, Codex and OpenCode can all use it.
@@ -51,6 +61,11 @@ Add an MCP tool once, and Claude, Codex and OpenCode can all use it.
 2. Choose whether it's a program on this computer or a service on the web.
 3. Paste the command or address from its documentation. Put keys under **Add a key** or **Add a header**, not in the command.
 4. Press **Add tool**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/tool-dark.png">
+  <img src="images/tool-light.png" width="700" alt="The Tools page in Settings, with the form for a new tool.">
+</picture>
 
 Every tool that's on can cost tokens in every message. Foresail points out the ones nobody uses.
 
@@ -70,6 +85,11 @@ For keys that commands need, such as a test key for Stripe.
 1. Type `/key`, or open **Keys** in Settings.
 2. Pick **Every chat** or one project.
 3. Type a name, such as `STRIPE_TEST_KEY`, paste the key and press **Add key**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/keys-dark.png">
+  <img src="images/keys-light.png" width="700" alt="The Keys page in Settings. The key itself shows as dots.">
+</picture>
 
 Agents are only told the name, and the commands they run can use the key. If it gets printed, the chat shows `[hidden]`. An agent can still read it when it runs something with it, so only add keys it may use.
 

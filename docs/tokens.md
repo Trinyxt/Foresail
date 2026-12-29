@@ -7,9 +7,19 @@
 1. Click the token count at the top of the chat.
 2. Press **See what uses them** for a list, largest first. Some have a link to where you can switch them off.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/tokens-dark.png">
+  <img src="images/tokens-light.png" width="380" alt="The token count is open. It shows new, reused and written tokens, a limit, and how full the chat is.">
+</picture>
+
 ## See how close you are to your limits
 
-Look at the bottom of the sidebar. It shows how much of your Claude, Codex and Gemini limits is left and when they reset, plus any resets you've saved up in Codex.
+Look at the bottom of the sidebar. It shows how much of your Claude, Codex and Gemini limits you've used. Click it to see when they reset, plus any resets you've saved up in Codex.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/usage-dark.png">
+  <img src="images/usage-light.png" width="300" alt="The bottom of the sidebar. Claude has used 80% of its week, Codex 26% and Gemini 34%.">
+</picture>
 
 ## Stop a chat at a limit
 

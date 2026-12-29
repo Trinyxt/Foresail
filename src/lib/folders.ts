@@ -20,6 +20,9 @@ export type Entry =
 
 export const isSpaceFolder = (f: Folder, projects = useStore.getState().projects) => projects.some((p) => p.id === f.projectId && p.folders);
 
+/** The workspace a folder sits in. There's only one level, so a workspace is never in another. */
+export const spaceAround = (f: Folder | undefined, { folders, projects } = useStore.getState()) => (f?.parentId && !isSpaceFolder(f, projects) ? folders.find((p) => p.id === f.parentId && isSpaceFolder(p, projects)) : undefined);
+
 /** Folders made for a project only show while they have chats. A workspace always shows, since someone made it. */
 export function visibleFolders(threads: Head[], folders: Folder[]) {
   const under = new Set([...kidsOf(threads).values()].flat().map((t) => t.id));
@@ -151,19 +154,34 @@ export function deleteFolder(id: string) {
   }));
 }
 
-/** Moves a folder inside a workspace folder, or back to the top level when `parentId` is undefined. */
+/** Moves a folder into a workspace, or back out when `parentId` is undefined. Its chats join or leave the workspace with it, as when they're moved by themselves. */
 export function moveFolderTo(id: string, parentId: string | undefined) {
-  if (id === parentId) return;
   const { folders, projects } = get();
   const folder = folders.find((f) => f.id === id);
-  if (!folder || isSpaceFolder(folder, projects)) return;
+  if (!folder || isSpaceFolder(folder, projects) || spaceAround(folder)?.id === parentId) return;
   if (parentId) {
     const target = folders.find((f) => f.id === parentId);
     if (!target || !isSpaceFolder(target, projects)) return;
   }
   set((s) => ({
-    folders: s.folders.map((f) => (f.id === id ? { ...f, parentId } : parentId && f.id === parentId ? { ...f, closed: false } : f)),
+    // It's no longer only about its project, whose next chats get a folder of their own.
+    folders: s.folders.map((f) => (f.id === id ? { ...f, parentId, ...(parentId && { projectId: undefined }) } : parentId && f.id === parentId ? { ...f, closed: false } : f)),
   }));
+  set((s) => ({ threads: s.threads.map((t) => (t.folder === id ? { ...t, ...moved(t, id) } : t)) }));
+}
+
+/** Lets go of a folder on another one: into a workspace, or else beside it. */
+export function dropFolder(id: string, on: string) {
+  const { folders, projects } = get();
+  const source = folders.find((f) => f.id === id);
+  const target = folders.find((f) => f.id === on);
+  if (!source || !target || id === on) return;
+  const around = spaceAround(target);
+  const beside = (f: Folder) => placeFolder(id, folders.findIndex((x) => x.id === f.id));
+  if (isSpaceFolder(source, projects)) return around?.id !== id && beside(around ?? target);
+  if (isSpaceFolder(target, projects)) return moveFolderTo(id, on);
+  moveFolderTo(id, around?.id);
+  beside(target);
 }
 
 export function placeFolder(id: string, at: number) {
@@ -190,7 +208,7 @@ export function startDrag(e: React.PointerEvent, kind: Drag["kind"], id: string,
     if (box && e.clientY < box.top + 28) list!.scrollTop -= 10;
     else if (box && e.clientY > box.bottom - 28) list!.scrollTop += 10;
     const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-drop]")?.dataset.drop ?? null;
-    const nested = kind === "folder" && !!get().folders.find((f) => f.id === id)?.parentId;
+    const nested = kind === "folder" && !!spaceAround(get().folders.find((f) => f.id === id));
     set({ drag: { kind, id, label, x: e.clientX, y: e.clientY, over: kind === "folder" && !over && !nested ? null : over } });
   };
   const end = () => {
@@ -203,7 +221,7 @@ export function startDrag(e: React.PointerEvent, kind: Drag["kind"], id: string,
     set({ drag: null });
   };
   const up = () => {
-    const { drag, folders } = get();
+    const { drag } = get();
     end();
     if (!dragging) return;
     // Letting go also counts as a click on whatever is under the mouse.
@@ -213,16 +231,7 @@ export function startDrag(e: React.PointerEvent, kind: Drag["kind"], id: string,
     if (!drag || drag.over === null) return;
     if (kind === "thread") moveToFolder(id, drag.over || undefined);
     else if (!drag.over) moveFolderTo(id, undefined);
-    else if (drag.over !== id) {
-      const target = folders.find((f) => f.id === drag.over);
-      const source = folders.find((f) => f.id === id);
-      const projects = get().projects;
-      if (target && source && isSpaceFolder(target, projects) && !isSpaceFolder(source, projects)) moveFolderTo(id, target.id);
-      else {
-        if (source?.parentId) moveFolderTo(id, target?.parentId);
-        placeFolder(id, folders.findIndex((f) => f.id === drag.over));
-      }
-    }
+    else dropFolder(id, drag.over);
   };
   const keys = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !dragging) return;

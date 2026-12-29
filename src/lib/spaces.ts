@@ -102,7 +102,9 @@ export async function settle(project: Project, name: string, separate: boolean):
  * there it's back to its own. It always stays in the folder it started in, or its agents wouldn't remember anything. */
 export function moved(thread: Head, folder: string | undefined): Partial<Thread> {
   const { projects, folders } = useStore.getState();
-  const goal = folders.find((f) => f.id === folder)?.projectId;
+  const into = folders.find((f) => f.id === folder);
+  // A folder inside a workspace is part of it.
+  const goal = [folders.find((f) => f.id === into?.parentId), into].find((f) => f && projects.some((p) => p.id === f.projectId && p.folders))?.projectId;
   const space = projects.find((p) => p.id === goal && p.folders);
   if (space?.id === thread.projectId) return {};
   const now = partsOf(thread, projects);
@@ -140,6 +142,7 @@ export async function removeSpace(id: string) {
   if (!space?.folders) return;
   for (const key of space.keys ?? []) await removeKey(id, key).catch((e) => console.error("Couldn't remove a key", e));
   useStore.setState((s) => ({
+    folders: s.folders.map((f) => (f.parentId && s.folders.some((p) => p.id === f.parentId && p.projectId === id) ? { ...f, parentId: undefined } : f)),
     threads: s.threads.map((t) => (t.projectId === id ? { ...t, projectId: partsOf(t, projects)[0].project?.id ?? space.folders![0] } : t)),
     projects: s.projects.filter((p) => p.id !== id),
   }));

@@ -21,6 +21,11 @@ All of them use more of your limits than one chat does.
 3. When they're done, press **Keep** above one of them.
 4. Compare what each one changed, pick a version and confirm. That one goes into your project.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/several-dark.png">
+  <img src="images/several-light.png" width="620" alt="A new chat with Claude, Codex and OpenCode picked. A wire runs from the message box to each of them.">
+</picture>
+
 ## Use a team
 
 One model plans, one writes the code and one checks it. They can be from different companies, like Claude for the plan and GPT for the code.
@@ -28,6 +33,11 @@ One model plans, one writes the code and one checks it. They can be from differe
 1. Press **+** and turn on **Team**.
 2. Click **Team** under the message box to choose the model for each part, and what happens if the check finds problems.
 3. Send your task. Look over the plan and press **Go ahead**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/team-dark.png">
+  <img src="images/team-light.png" width="760" alt="A team chat. One model has planned, a second has written the code, and a third is checking it.">
+</picture>
 
 Works with Claude, Codex and Gemini. To set your usual team, press **Ctrl+,** and open **Team**.
 
@@ -48,6 +58,11 @@ Type `/swarm` and your task. Say how many if you want a certain number:
 > /swarm check every page for spelling mistakes, with 8 subagents
 
 A panel on the right shows what each one is doing. Click one to see its steps. With Claude, you can stop a single one there too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/subagents-dark.png">
+  <img src="images/subagents-light.png" width="420" alt="The subagents panel. Five are working on parts of a translation, and one is finished.">
+</picture>
 
 To save tokens, press **Ctrl+,**, open **Team** and pick a cheaper model under **Swarms**. Works with Claude and Codex.
 
@@ -78,6 +93,11 @@ Put folders that belong together in a workspace, such as an app and its website.
 3. Press **Start here** next to the folder agents should start in.
 4. Press **Make workspace**.
 
-**To add a chat you already have**, drag it onto the workspace in the sidebar. It keeps its whole conversation.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/workspace-dark.png">
+  <img src="images/workspace-light.png" width="480" alt="The New workspace window, with a name and two folders ticked. Agents start in the first one.">
+</picture>
+
+**To add a chat you already have**, drag it onto the workspace in the sidebar. It keeps its whole conversation. You can drag a whole folder onto it too: the folder stays together inside the workspace, and all its chats join. Drag it to the list of chats at the bottom to take it out again.
 
 **To change or remove it**, right-click it in the sidebar. Removing a workspace keeps its folders and chats.

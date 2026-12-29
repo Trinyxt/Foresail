@@ -438,7 +438,7 @@ export function folderFor(projectId: string) {
   const { folders, projects } = get();
   const project = projects.find((p) => p.id === projectId);
   if (!project) return undefined;
-  const mine = folders.find((f) => f.projectId === projectId) ?? folders.find((f) => !f.projectId && f.name.toLowerCase() === project.name.toLowerCase());
+  const mine = folders.find((f) => f.projectId === projectId) ?? folders.find((f) => !f.projectId && !f.parentId && f.name.toLowerCase() === project.name.toLowerCase());
   const folder = { ...(mine ?? { id: uid(), name: project.name }), projectId, closed: false };
   set({ folders: mine ? folders.map((f) => (f.id === mine.id ? folder : f)) : [folder, ...folders] });
   return folder.id;

@@ -7,6 +7,11 @@
 1. Start your project, or ask the agent to.
 2. Press **Preview** at the top of the chat. Your page shows up by itself. If it doesn't, type its address, like `localhost:3000`.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/preview-dark.png">
+  <img src="images/preview-light.png" width="520" alt="The preview panel, showing a page about ferries from this computer.">
+</picture>
+
 The buttons above the page switch between full, tablet and phone size, and attach a picture of it to your message.
 
 Only pages on your own computer, or the one the chat works on, show up here.

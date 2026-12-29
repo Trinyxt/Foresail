@@ -34,6 +34,11 @@ Using something else? You can [add any agent](agents.md#add-an-agent) that start
 4. Check the shield button, which says [what the agent may do](chats.md#choose-what-an-agent-may-do).
 5. Type what you want done and press **Enter**.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/home-dark.png">
+  <img src="images/home-light.png" width="880" alt="A new chat in Foresail. Under the message box are the folder and what the agent may do, and below that the agents, with Claude picked.">
+</picture>
+
 Windows tells you when the agent is done or needs you, so you can do something else meanwhile.
 
 ## Bring in chats from other apps
