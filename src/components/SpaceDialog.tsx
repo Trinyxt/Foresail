@@ -14,13 +14,13 @@ export function SpaceDialog() {
 
 const close = () => useStore.setState({ spacing: null });
 
-function Dialog({ id, first }: { id?: string; first?: string }) {
+function Dialog({ id, first, removing: asked = false }: { id?: string; first?: string; removing?: boolean }) {
   const root = useRef<HTMLDialogElement>(null);
   const { projects } = usePick("projects");
   const space = projects.find((p) => p.id === id);
   const [picked, setPicked] = useState(() => (space ? membersOf(space) : membersOf(projects.find((p) => p.id === first))).map((p) => p.id));
   const [name, setName] = useState(space?.name ?? "");
-  const [removing, setRemoving] = useState(false);
+  const [removing, setRemoving] = useState(asked);
   // A chat runs on one computer, so its folders are all on that one.
   const [host] = useState(() => placeOf(projects.find((p) => p.id === picked[0])?.path ?? "")?.host);
   const all = projects.filter((p) => !isSpace(p) && placeOf(p.path)?.host === host);
@@ -85,7 +85,7 @@ function Dialog({ id, first }: { id?: string; first?: string }) {
         <div className="mt-5 flex items-center justify-end gap-2">
           {id && !removing && <Button className="mr-auto text-cut" onClick={() => setRemoving(true)}>Remove</Button>}
           {!removing && chosen.length < 2 && <p className={`text-[13px] text-soft ${id ? "" : "mr-auto"}`}>Pick at least two folders.</p>}
-          <Button onClick={() => (removing ? setRemoving(false) : close())}>{removing ? "Keep it" : "Cancel"}</Button>
+          <Button onClick={() => (removing && !asked ? setRemoving(false) : close())}>{removing ? "Keep it" : "Cancel"}</Button>
           {removing ? <Button className="bg-cut! text-ground! ring-0!" onClick={() => removeSpace(id!).finally(close)}>Remove workspace</Button> : <Button solid type="submit" disabled={chosen.length < 2}>{id ? "Save" : "Make workspace"}</Button>}
         </div>
       </form>

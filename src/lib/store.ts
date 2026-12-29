@@ -170,7 +170,7 @@ export interface State {
   /** The chat whose version may be kept, next to the others. */
   comparing: string | null;
   /** A workspace being changed, or a new one, which starts with this project. */
-  spacing: { id?: string; first?: string } | null;
+  spacing: { id?: string; first?: string; removing?: boolean } | null;
   /** A message to bring into view, and what was searched for. */
   jump: { threadId: string; itemId: string; phrase: string } | null;
   /** Threads whose terminal is showing. */
@@ -504,6 +504,8 @@ export async function restore() {
       for (const t of threads) if (chats[t.id] && chats[t.id] === t.items) written.set(t.id, t.items);
       // Chats from before folders were made for each project.
       if (!("filed" in s)) fileOlder();
+      // Workspaces from before they were always in the sidebar.
+      for (const p of get().projects) if (p.folders && !get().folders.some((f) => f.projectId === p.id)) folderFor(p.id);
       native.pruneUploads(threads.flatMap(filesOf).map((f) => f.path)).catch((e) => console.error("Couldn't tidy up pictures", e));
       // Not when a conversation couldn't be read, since its snapshots would look unused.
       if (threads.every((t) => chats[t.id] || t.items.length)) native.tidySnapshots(threads.flatMap((t) => t.items).flatMap((i) => ("saves" in i && i.saves) || [])).catch((e) => console.error("Couldn't tidy up snapshots", e));

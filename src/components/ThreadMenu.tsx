@@ -1,13 +1,13 @@
 import { winOf } from "../lib/frames";
 import { frontWindow, inOwnWindow, openWindow, putBack } from "../lib/windows";
 import { placeName } from "../lib/places";
-import { AppWindow, Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, ArrowBendDownRight, ArrowBendUpLeft, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Stack, Trash } from "@phosphor-icons/react";
+import { AppWindow, Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, ArrowBendDownRight, ArrowBendUpLeft, DownloadSimple, Folder, FolderMinus, FolderPlus, NotePencil, PencilSimple, PushPin, PushPinSlash, Stack, Trash } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { deleteFolder, moveToFolder, moveUnder, newFolder, patchFolder, placeFolder, visibleFolders } from "../lib/folders";
+import { deleteFolder, moveToFolder, moveUnder, newFolder, placeFolder, renameFolder, visibleFolders } from "../lib/folders";
 import { deleteThreads } from "../lib/runner";
 import { startSelecting } from "../lib/select";
-import { archive, familyOf, leaveSplit, openBeside, panesOf, patchThread, useHead, useHeads, useStore } from "../lib/store";
+import { archive, familyOf, go, leaveSplit, openBeside, panesOf, patchThread, setDraft, useHead, useHeads, useStore } from "../lib/store";
 import { newSubchat } from "../lib/talk";
 import { copiesOf, isSpace } from "../lib/spaces";
 import { hasCopy } from "../lib/versions";
@@ -126,15 +126,17 @@ function FolderItems({ folder }: { folder: FolderType }) {
   const shown = visibleFolders(threads, folders);
   const at = shown.findIndex((f) => f.id === folder.id);
   const inside = threads.filter((t) => t.folder === folder.id && !t.settled && !t.pinned).map((t) => t.id);
+  const space = projects.find((p) => p.id === folder.projectId && isSpace(p));
   const swap = (with_: number) => placeFolder(folder.id, folders.indexOf(shown[with_]));
   return (
     <>
+      {space && <Item icon={<NotePencil size={16} />} run={() => (setDraft({ projectId: space.id }), go({ page: "home" }))}>New chat</Item>}
       <Item icon={<PencilSimple size={16} />} run={() => useStore.setState({ renamingFolder: folder.id })}>Rename</Item>
-      {isSpace(projects.find((p) => p.id === folder.projectId)) && <Item icon={<Stack size={16} />} run={() => useStore.setState({ spacing: { id: folder.projectId } })}>Edit workspace</Item>}
+      {space && <Item icon={<Stack size={16} />} run={() => useStore.setState({ spacing: { id: space.id } })}>Edit workspace</Item>}
       {at > 0 && <Item icon={<ArrowUp size={16} />} run={() => swap(at - 1)}>Move up</Item>}
       {at < shown.length - 1 && <Item icon={<ArrowDown size={16} />} run={() => swap(at + 1)}>Move down</Item>}
       {inside.length > 0 && <Item icon={<CheckSquare size={16} />} run={() => startSelecting(inside)}>Select its chats</Item>}
-      <div className="mt-1 border-t border-line pt-1"><Item icon={<Trash size={16} />} run={() => deleteFolder(folder.id)} danger>Delete folder, keep chats</Item></div>
+      <div className="mt-1 border-t border-line pt-1">{space ? <Item icon={<Trash size={16} />} run={() => useStore.setState({ spacing: { id: space.id, removing: true } })} danger>Remove workspace</Item> : <Item icon={<Trash size={16} />} run={() => deleteFolder(folder.id)} danger>Delete folder, keep chats</Item>}</div>
     </>
   );
 }
@@ -149,7 +151,7 @@ export function RenameInput({ thread, className }: { thread: Head; className: st
 
 export function FolderNameInput({ folder, className }: { folder: FolderType; className: string }) {
   return <NameInput label="Folder name" name={folder.name} className={className} onDone={(name) => {
-    if (name) patchFolder(folder.id, { name });
+    if (name) renameFolder(folder, name);
     useStore.setState({ renamingFolder: null });
   }} />;
 }

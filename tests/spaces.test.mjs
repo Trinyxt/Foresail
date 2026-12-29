@@ -137,3 +137,56 @@ test("removing a workspace keeps its chats, in the folder they started in", asyn
   assert.deepEqual([chat("c").projectId, store.useStore.getState().draft.projectId, store.useStore.getState().projects.length], ["app", "app", 2]);
   assert.deepEqual(spaces.othersOf(chat("c")), []);
 });
+
+test("a workspace is in the sidebar before it has chats, under the same name", async () => {
+  setUp({ projectId: "app" });
+  const { layoutSidebar, renameFolder } = await server.ssrLoadModule("/src/lib/folders.ts");
+  const { id } = spaces.saveSpace(undefined, "Tides", ["app", "web"]);
+  store.folderFor("web");
+  const state = () => store.useStore.getState();
+  const rows = () => layoutSidebar(state().threads, state().folders).entries.flatMap((e) => (e.kind === "folder" ? [e.folder.name] : []));
+  assert.deepEqual(rows(), ["Tides"]);
+  renameFolder(state().folders.find((f) => f.projectId === id), "Sea");
+  assert.equal(state().projects.find((p) => p.id === id).name, "Sea");
+  spaces.saveSpace(id, "Shore", ["app", "web"]);
+  assert.deepEqual(rows(), ["Shore"]);
+  await spaces.removeSpace(id);
+  assert.deepEqual(rows(), []);
+});
+
+test("an old chat that's moved to a workspace keeps its conversation and gets the folders", async () => {
+  setUp({ projectId: "app", agentId: "gpt" }, {}, [CODEX]);
+  const { moveToFolder, newFolder } = await server.ssrLoadModule("/src/lib/folders.ts");
+  rust.agent = ({ say, exit }) => (say({ type: "thread.started", thread_id: "x" }), say({ type: "item.completed", item: { id: "i", type: "agent_message", text: "ok" } }), say({ type: "turn.completed", usage: {} }), exit());
+  runner.send("c", "Go");
+  await until(() => starts().length && idle());
+  const before = chat("c");
+  const folder = store.folderFor("s");
+  moveToFolder("c", folder);
+  assert.deepEqual([chat("c").items, chat("c").sessions, chat("c").cwd, chat("c").projectId], [before.items, before.sessions, "C:/app", "s"]);
+  runner.send("c", "More");
+  await until(() => starts().length === 2 && idle());
+  assert.ok(starts()[1].args.includes("resume") && starts()[1].args.includes("x"));
+  assert.match(starts()[1].input, /^The folders have changed[\s\S]*- web: D:\/web[\s\S]*More$/);
+  moveToFolder("c", undefined);
+  assert.equal(chat("c").projectId, "app");
+  runner.send("c", "Again");
+  await until(() => starts().length === 3 && idle());
+  assert.match(starts()[2].input, /^This chat only works in C:\/app now/);
+
+  // One in a copy of its own keeps that, and one without a project keeps its place.
+  setUp({ projectId: "app", cwd: "E:/a", branch: "foresail/x" });
+  moveToFolder("c", store.folderFor("s"));
+  assert.deepEqual(chat("c").parts, [{ projectId: "app", path: "E:/a", branch: "foresail/x" }, { projectId: "web", path: "D:/web" }]);
+  assert.ok(versions.hasCopy(chat("c"), store.useStore.getState().projects));
+  newFolder("c");
+  assert.deepEqual([chat("c").projectId, chat("c").parts, chat("c").branch], ["app", undefined, "foresail/x"]);
+  setUp({ projectId: "", cwd: "C:/chats/1" });
+  moveToFolder("c", store.folderFor("s"));
+  assert.deepEqual(spaces.partsOf(chat("c")).map((p) => p.path), ["C:/chats/1", "C:/app", "D:/web"]);
+
+  // It can't reach folders on another computer.
+  setUp({ projectId: "far", cwd: "ssh://box/srv" });
+  moveToFolder("c", store.folderFor("s"));
+  assert.equal(chat("c").projectId, "far");
+});

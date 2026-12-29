@@ -1,5 +1,10 @@
 # What's new
 
+## 0.26.1 (2026-12-29)
+
+- Workspaces show in the sidebar as soon as you make them, with an icon of their own. Start a chat in one from there, or open its menu to rename, edit or remove it
+- Chats you already have can join a workspace. Drag one onto it, and it keeps its whole conversation and can use all the folders from then on. Take it out again and it only works in its own
+
 ## 0.26.0 (2026-12-29)
 
 - Workspaces. Put project folders together that belong together, such as an app and its website, and one chat can read and change all of them. Pick "New workspace" where you choose the folder for a new chat. Changes, undo, checks, separate copies and `@` files cover every folder, and it works with every agent and with folders on another computer

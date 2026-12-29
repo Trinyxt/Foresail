@@ -1,9 +1,9 @@
 /** Workspaces: project folders that belong together, such as an app and its website, so one chat can work in all of them. */
 import { removeKey } from "./keys";
 import { native, type Change } from "./native";
-import { insideOf } from "./places";
-import { patchThread, setDraft, uid, useStore } from "./store";
-import type { Agent, Project, Thread } from "./types";
+import { insideOf, placeOf } from "./places";
+import { folderFor, patchThread, setDraft, uid, useStore } from "./store";
+import type { Agent, Head, Project, Thread } from "./types";
 
 type Where = Pick<Thread, "projectId" | "cwd" | "parts" | "branch">;
 
@@ -98,6 +98,27 @@ export async function settle(project: Project, name: string, separate: boolean):
   return { cwd: parts[0].path, branch: parts[0].branch, ...(isSpace(project) && { parts }), ...(unready && { unready: true }) };
 }
 
+/** What changes about where a chat works when it's moved to a sidebar folder. In a workspace's it gets the other folders too, and out of
+ * there it's back to its own. It always stays in the folder it started in, or its agents wouldn't remember anything. */
+export function moved(thread: Head, folder: string | undefined): Partial<Thread> {
+  const { projects, folders } = useStore.getState();
+  const goal = folders.find((f) => f.id === folder)?.projectId;
+  const space = projects.find((p) => p.id === goal && p.folders);
+  if (space?.id === thread.projectId) return {};
+  const now = partsOf(thread, projects);
+  const copies = copiesOf(thread);
+  const host = placeOf(thread.cwd)?.host;
+  if (space && placeOf(space.path)?.host === host) {
+    if (!copies.length) return { projectId: space.id, parts: undefined };
+    // Its copies are part of it, so they stay instead of the project's own folders.
+    const kept = [now[0], ...copies.filter((c) => c.path !== now[0].path)];
+    const more = membersOf(space, projects).filter((m) => !kept.some((k) => k.project?.id === m.id));
+    return { projectId: space.id, parts: [...kept.map((k) => ({ projectId: k.project?.id ?? "", path: k.path, branch: k.branch })), ...more.map((m) => ({ projectId: m.id, path: m.path }))] };
+  }
+  if (!isSpace(projects.find((p) => p.id === thread.projectId))) return {};
+  return { projectId: now[0].project?.id ?? "", ...(!copies.some((c) => c.path !== now[0].path) && { parts: undefined }) };
+}
+
 /** Makes a workspace, or changes one. The first folder is where agents start. */
 export function saveSpace(id: string | undefined, name: string, folders: string[]) {
   const { projects } = useStore.getState();
@@ -106,9 +127,9 @@ export function saveSpace(id: string | undefined, name: string, folders: string[
   const space: Project = { ...old, id: old?.id ?? uid(), name, path, folders };
   useStore.setState((s) => ({
     projects: old ? s.projects.map((p) => (p.id === old.id ? space : p)) : [space, ...s.projects],
-    // Its place in the sidebar goes by the same name, unless that was changed by hand.
-    ...(old && old.name !== name && { folders: s.folders.map((f) => (f.projectId === old.id && f.name === old.name ? { ...f, name } : f)) }),
+    ...(old && { folders: s.folders.map((f) => (f.projectId === old.id ? { ...f, name } : f)) }),
   }));
+  if (!old) folderFor(space.id);
   return space;
 }
 

@@ -262,7 +262,7 @@ export interface Folder {
   id: string;
   name: string;
   closed?: boolean;
-  /** Made for this project. Its new chats go here, and it hides while it's empty. */
+  /** Made for this project. Its new chats go here, and it hides while it's empty, unless it's a workspace's. */
   projectId?: string;
 }
 

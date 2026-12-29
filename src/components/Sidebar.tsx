@@ -1,12 +1,12 @@
 import { OwnMark } from "./OwnWindows";
-import { Archive, ArrowClockwise, CaretRight, Check, CheckSquare, DotsThree, Folder, FolderOpen, FolderPlus, GearSix, MagnifyingGlass, Minus, Moon, NotePencil, Plugs, SidebarSimple, Sun, X } from "@phosphor-icons/react";
+import { Archive, ArrowClockwise, CaretRight, Check, CheckSquare, DotsThree, Folder, FolderOpen, FolderPlus, GearSix, MagnifyingGlass, Minus, Moon, NotePencil, Plugs, SidebarSimple, Stack, Sun, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { createPortal } from "react-dom";
 import logo from "../assets/logo.svg";
 import { layoutSidebar, newFolder, patchFolder, ROW, startDrag, type Entry } from "../lib/folders";
 import { clickChat, startSelecting, stopSelecting, toggleAll } from "../lib/select";
-import { familyOf, go, panesOf, patchThread, useStore, usePick, useHeads } from "../lib/store";
+import { familyOf, go, panesOf, patchThread, setDraft, useStore, usePick, useHeads } from "../lib/store";
 import type { Head } from "../lib/types";
 import { relaunch } from "../lib/updates";
 import { SLIDE } from "./LeadWire";
@@ -157,6 +157,7 @@ function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>
   const openMenu = (x: number, y: number) => useStore.setState({ menu: { id: folder.id, x, y, place: "folder" } });
   const choosing = useStore((s) => !!s.selecting) && threads.length > 0;
   const closed = !!folder.closed;
+  const space = useStore((s) => s.projects.some((p) => p.id === folder.projectId && p.folders));
   const news = closed && newsOf(threads);
   return (
     <div style={{ height: ROW, paddingLeft: FOLDER }} className="relative bg-ground pr-2">
@@ -175,7 +176,7 @@ function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>
               onKeyDown={(e) => e.key === "F2" && useStore.setState({ renamingFolder: folder.id })}
               className="flex h-full w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm font-semibold transition-colors group-hover:bg-ink/6 group-data-menu:bg-ink/6"
             >
-              {closed ? <Folder size={16} className="shrink-0 text-soft" /> : <FolderOpen size={16} className="shrink-0 text-soft" />}
+              {space ? <Stack size={16} className="shrink-0 text-soft" /> : closed ? <Folder size={16} className="shrink-0 text-soft" /> : <FolderOpen size={16} className="shrink-0 text-soft" />}
               <span className="min-w-0 truncate">{folder.name}</span>
               <CaretRight size={11} weight="bold" className={`shrink-0 text-soft transition-transform ${closed ? "" : "rotate-90"}`} />
               <span className={`ml-auto shrink-0 text-[13px] font-normal text-soft tabular-nums ${choosing ? "mr-[26px]" : "group-hover:opacity-0 group-focus-within:opacity-0 group-data-menu:opacity-0"}`}>{news ? <Status thread={news} /> : closed && threads.length}</span>
@@ -220,7 +221,9 @@ export function Sidebar() {
   const [showArchived, setShowArchived] = useState(false);
   const [now, tick] = useReducer((n: number) => n + 1, 0);
   const shown = view.page === "thread" ? panesOf(view.id, threads).map((t) => t.id) : [];
-  const { entries, height, lanes, settled } = useMemo(() => layoutSidebar(threads, folders, shown, full), [threads, folders, shown.join(), full]);
+  const { entries, height, lanes, settled } = useMemo(() => layoutSidebar(threads, folders, shown, full), [threads, folders, projects, shown.join(), full]);
+  /** The workspace a folder is for, if it is. */
+  const spaceOf = (id: string) => projects.find((p) => p.folders && folders.some((f) => f.id === id && f.projectId === p.id));
   const gap = Math.min(6, 20 / Math.max(lanes - 1, 1));
   const colorOf = (t: Head) => agents.find((a) => a.id === t.agentId)?.color ?? "var(--line)";
   /** The chats a row stands for: also those tucked away in it. */
@@ -284,7 +287,8 @@ export function Sidebar() {
                 {e.kind === "thread" && <Wire lane={e.lane} gap={gap} color={colorOf(e.thread)} lit={lit(e)} busy={chats(e).some((t) => t.status === "working")} depth={e.depth} />}
                 {e.kind === "thread" && row(e.thread, e.depth, e.kids)}
                 {e.kind === "folder" && <FolderRow entry={e} below={entries[i - 1]?.kind === "folder"} />}
-                {e.kind === "empty" && <p className="flex h-[34px] items-center text-sm text-soft" style={{ paddingLeft: edge(1) + 10 }}>Drag chats here</p>}
+                {e.kind === "empty" && spaceOf(e.folder) && <div style={{ paddingLeft: edge(1) }} className="pr-2"><button type="button" onClick={() => (setDraft({ projectId: spaceOf(e.folder)!.id }), go({ page: "home" }))} className="flex h-[34px] w-full items-center rounded-lg px-2.5 text-left text-sm text-soft hover:bg-ink/6 hover:text-ink">Start a chat, or drag one here</button></div>}
+                {e.kind === "empty" && !spaceOf(e.folder) && <p className="flex h-[34px] items-center text-sm text-soft" style={{ paddingLeft: edge(1) + 10 }}>Drag chats here</p>}
                 {/* With nothing under it, it only matters while there's something to drop. */}
                 {e.kind === "label" && (e.key === "pinned" || e.y + 40 < height || dragged) && <h2 style={{ paddingLeft: edge() + 10 }} className="flex h-10 items-end pb-1.5 text-[13px] text-soft">{e.key === "pinned" ? "Pinned" : "Chats"}</h2>}
                 {e.kind === "more" && <div style={{ paddingLeft: edge(e.depth) }} className="pr-2"><button type="button" onClick={() => setFull(e.hidden ? [...full, e.of] : full.filter((f) => f !== e.of))} className="flex h-[34px] w-full items-center rounded-lg px-2.5 text-left text-sm text-soft hover:bg-ink/6 hover:text-ink">{e.hidden ? `Show ${e.hidden} more` : "Show fewer"}</button></div>}

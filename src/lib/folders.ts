@@ -1,3 +1,4 @@
+import { moved } from "./spaces";
 import { kidsOf, sortThreads, threadById, uid, useStore } from "./store";
 import type { Folder, Head } from "./types";
 
@@ -17,11 +18,12 @@ export type Entry =
   | { kind: "more"; key: string; y: number; of: string; folder?: string; depth: number; hidden: number }
   | { kind: "label"; key: "pinned" | "rest"; y: number };
 
-/** Folders made for a project only show while they have chats. */
+/** Folders made for a project only show while they have chats. A workspace always shows, since someone made it. */
 export function visibleFolders(threads: Head[], folders: Folder[]) {
   const under = new Set([...kidsOf(threads).values()].flat().map((t) => t.id));
   const used = new Set(threads.filter((t) => !t.settled && !t.pinned && !under.has(t.id)).map((t) => t.folder));
-  return folders.filter((f) => !f.projectId || used.has(f.id));
+  const { projects } = useStore.getState();
+  return folders.filter((f) => !f.projectId || used.has(f.id) || projects.some((p) => p.id === f.projectId && p.folders));
 }
 
 /** Where everything in the sidebar goes: pinned chats, then folders, then the rest. `opened` are the chats on screen, `full` the folders showing everything. */
@@ -96,6 +98,12 @@ const { getState: get, setState: set } = useStore;
 
 export const patchFolder = (id: string, d: Partial<Folder>) => set((s) => ({ folders: s.folders.map((f) => (f.id === id ? { ...f, ...d } : f)) }));
 
+/** A workspace and its place in the sidebar are one thing, so they share a name. */
+export function renameFolder({ id, projectId }: Folder, name: string) {
+  patchFolder(id, { name });
+  set((s) => ({ projects: s.projects.map((p) => (p.id === projectId && p.folders ? { ...p, name } : p)) }));
+}
+
 /** Makes a folder, with a chat in it if there's one, and lets its name be typed straight away. */
 export function newFolder(threadId?: string) {
   const id = uid();
@@ -108,7 +116,7 @@ export function moveToFolder(threadId: string, folder: string | undefined) {
   const group = threadById(threadId)?.group;
   set((s) => {
     const going = new Set(s.threads.filter((t) => t.id === threadId || (group && t.group === group && !t.parentId)).map((t) => t.id));
-    return { threads: s.threads.map((t) => (going.has(t.id) ? { ...t, folder, pinned: false, parentId: undefined } : t.parentId && going.has(t.parentId) ? { ...t, folder } : t)) };
+    return { threads: s.threads.map((t) => (going.has(t.id) ? { ...t, ...moved(t, folder), folder, pinned: false, parentId: undefined } : t.parentId && going.has(t.parentId) ? { ...t, ...moved(t, folder), folder } : t)) };
   });
 }
 
@@ -116,7 +124,7 @@ export function moveToFolder(threadId: string, folder: string | undefined) {
 export function moveUnder(threadId: string, to: string) {
   const parent = threadById(threadById(to)?.parentId ?? "") ?? threadById(to);
   if (!parent || parent.id === threadId) return;
-  set((s) => ({ threads: s.threads.map((t) => (t.id === parent.id ? { ...t, folded: false } : t.id === threadId || t.parentId === threadId ? { ...t, parentId: parent.id, folder: parent.folder, pinned: false, folded: undefined } : t)) }));
+  set((s) => ({ threads: s.threads.map((t) => (t.id === parent.id ? { ...t, folded: false } : t.id === threadId || t.parentId === threadId ? { ...t, ...moved(t, parent.folder), parentId: parent.id, folder: parent.folder, pinned: false, folded: undefined } : t)) }));
 }
 
 /** The chats inside go back to the list. */
