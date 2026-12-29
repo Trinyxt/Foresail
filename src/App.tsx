@@ -15,7 +15,7 @@ import { InFront, OwnWindows } from "./components/OwnWindows";
 import { Panes } from "./components/Panes";
 import { TopBar } from "./components/TopBar";
 import { Voyage } from "./components/Voyage";
-import { lookOf } from "./lib/looks";
+import { lookOf, wear } from "./lib/looks";
 import { native } from "./lib/native";
 import { go, togglePanel, toggleTerminal, usePick, useStore } from "./lib/store";
 
@@ -42,7 +42,7 @@ function Main() {
   const { ready, view, theme, sidebar } = usePick("ready", "view", "theme", "sidebar");
   const [menuOpen, deleting, undoing, placing, comparing, spacing] = [useStore((s) => !!s.menu), useStore((s) => !!s.deleting), useStore((s) => !!s.undoing), useStore((s) => !!s.placing), useStore((s) => !!s.comparing), useStore((s) => !!s.spacing)];
   const zoom = useStore((s) => s.settings.zoom);
-  const looks = useStore((s) => s.settings.looks);
+  const { looks, ownLooks } = useStore((s) => s.settings);
 
   useLayoutEffect(measureScrollbar, []);
   useEffect(() => {
@@ -54,14 +54,14 @@ function Main() {
     const apply = () => {
       const dark = theme === "system" ? system.matches : theme === "dark";
       const side = dark ? "dark" : "light";
-      const look = lookOf(side, looks[side]);
-      Object.assign(document.documentElement.dataset, { theme: side, look });
+      const look = lookOf(side, looks[side], ownLooks);
+      wear(look, document.documentElement);
       useStore.setState({ dark, look });
     };
     apply();
     system.addEventListener("change", apply);
     return () => system.removeEventListener("change", apply);
-  }, [theme, looks]);
+  }, [theme, looks, ownLooks]);
 
   useEffect(() => {
     let narrow = innerWidth < NARROW;

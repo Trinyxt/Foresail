@@ -81,7 +81,7 @@ export function TopBar() {
           {(helpers > 0 || showing) && (
             <IconButton label={working ? `Subagents, ${working} working` : "Subagents"} aria-pressed={showing} className="relative" onClick={() => showSubagents(showing ? null : thread.id)}>
               <TreeStructure size={18} />
-              {working > 0 && <span aria-hidden className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 text-[10px] font-semibold text-ground tabular-nums">{working}</span>}
+              {working > 0 && <span aria-hidden className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold text-on-accent tabular-nums">{working}</span>}
             </IconButton>
           )}
           <IconButton label="Changes (Ctrl+D)" aria-pressed={panel && aside !== thread.id && subagents?.threadId !== thread.id} onClick={togglePanel}>

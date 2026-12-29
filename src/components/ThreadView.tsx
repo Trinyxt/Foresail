@@ -71,7 +71,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
           <GradualBlur position="bottom" height="3.5rem" strength={1} layers={5} zIndex={5} />
           <AnimatePresence>
             {away && (
-              <motion.button type="button" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} onClick={() => setAway(false)} className="absolute bottom-3 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-lg bg-ink px-3 text-sm font-medium text-ground">
+              <motion.button type="button" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} onClick={() => setAway(false)} className="absolute bottom-3 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-medium text-on-accent">
                 <ArrowDown size={14} weight="bold" /> Latest
               </motion.button>
             )}
@@ -836,7 +836,7 @@ function Questions({ item, threadId }: Shown<"question">) {
                 return { ...p, [q.question]: !q.multiSelect ? [o.label] : on ? now.filter((x) => x !== o.label) : [...now, o.label] };
               });
             return (
-              <button key={o.label} type="button" aria-pressed={on} onClick={toggle} className="mt-1 block w-full rounded-lg px-3 py-2 text-left text-sm ring-1 ring-line transition-colors ring-inset hover:bg-ink/5 aria-pressed:bg-ink aria-pressed:text-ground">
+              <button key={o.label} type="button" aria-pressed={on} onClick={toggle} className="mt-1 block w-full rounded-lg px-3 py-2 text-left text-sm ring-1 ring-line transition-colors ring-inset hover:bg-ink/5 aria-pressed:bg-accent aria-pressed:text-on-accent">
                 <span className="font-medium">{o.label}</span>
                 {o.description && <span className="block opacity-75">{o.description}</span>}
               </button>

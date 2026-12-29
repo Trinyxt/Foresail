@@ -103,8 +103,37 @@ Open **Notes** in Settings and pick the project. Change or remove any line, or a
 
 ## Change the look
 
-- **Colours:** open **General** in Settings. Pick one look for light and one for dark.
-- **Size:** it's in the same place.
+Type `/theme`, or open **Themes** in Settings. Pick one for light and one for dark. Foresail can use the same one as Windows, or always stay on one.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/themes-dark.png">
+  <img src="images/themes-light.png" width="700" alt="The Themes page in Settings, with five light themes and six dark ones.">
+</picture>
+
+### Make your own theme
+
+1. Pick the theme that's closest to what you want and press **Customise**.
+2. Click **Background**, **Text** or **Accent** and mix a colour, or type its code. The whole app changes as you go.
+3. Under **More colours**, change anything that shouldn't follow those three.
+4. Pick a font, a code font and how round the corners are.
+5. Press **Done**. It's already saved. **Undo changes** goes back to how it was when you opened it.
+
+If you pick colours that are too close together, Foresail shifts them a little so you can always read everything.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/theme-dark.png">
+  <img src="images/theme-light.png" width="700" alt="A theme being made. The background is being mixed, and the whole window shows it.">
+</picture>
+
+### Share a theme
+
+- **Send yours:** open it with **Edit** and press **Copy to share**. Paste the text wherever you like.
+- **Use someone else's:** press **Paste a theme**, paste the text and press **Add theme**.
+- **Use one from VS Code:** open the theme's file, copy everything in it and paste it the same way. Foresail takes its main colours.
+
+### Change other things
+
+- **Size:** open **General** in Settings.
 - **An agent's wire:** in a new chat, press **Add** next to the agents, then click a wire.
 
 ## What works with which agent

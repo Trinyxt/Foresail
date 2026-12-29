@@ -152,7 +152,7 @@ function Picker({ rows, run }: { rows: Row[]; run: (ids: Set<string>, tick: (don
             <li key={r.id}>
               <label className={`flex h-10 items-center gap-3 rounded-lg px-2 text-sm ${added ? "text-soft" : "hover:bg-ink/6"}`}>
                 <input type="checkbox" className="peer sr-only" checked={on} disabled={added || !!progress} onChange={() => toggle([r.id], !on)} />
-                <span aria-hidden className={`grid size-[18px] shrink-0 place-items-center rounded-[5px] ring-inset peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink ${on ? "bg-ink text-ground" : added ? "" : "ring-[1.5px] ring-soft"}`}>{(on || added) && <Check size={12} weight="bold" />}</span>
+                <span aria-hidden className={`grid size-[18px] shrink-0 place-items-center rounded-[5px] ring-inset peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink ${on ? "bg-accent text-on-accent" : added ? "" : "ring-[1.5px] ring-soft"}`}>{(on || added) && <Check size={12} weight="bold" />}</span>
                 <span className="min-w-0 flex-1 truncate font-medium">{r.title}</span>
                 <span className="max-w-[35%] shrink-0 truncate text-[13px] text-soft">{[r.side, r.archived && "archived"].filter(Boolean).join(", ")}</span>
                 <span className="w-14 shrink-0 text-right text-[13px] text-soft tabular-nums">{added ? "Added" : ago(r.at)}</span>

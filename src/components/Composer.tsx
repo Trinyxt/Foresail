@@ -251,7 +251,7 @@ export function Composer({ id, placeholder, controls, ways, pages, onSend, onSto
           title={showStop ? "Stop the agent (Esc)" : showContinue ? "Continue where it stopped" : `${shell ? "Run" : "Send"} (${sendKeys})`}
           disabled={showContinue ? busy : !showStop && (empty || busy || adding > 0)}
           onClick={showStop ? onStop : showContinue ? onContinue : () => submit()}
-          className="grid size-9 shrink-0 place-items-center rounded-lg bg-ink text-ground transition hover:opacity-85 active:scale-94 disabled:bg-ink/12 disabled:text-soft disabled:opacity-100"
+          className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-on-accent transition hover:opacity-85 active:scale-94 disabled:bg-ink/12 disabled:text-soft disabled:opacity-100"
         >
           {showStop ? <Stop size={15} weight="fill" /> : showContinue ? <Play size={15} weight="fill" /> : <ArrowUp size={18} weight="bold" />}
         </button>

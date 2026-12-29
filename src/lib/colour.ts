@@ -33,3 +33,18 @@ export function contrast(a: string, b: string) {
     .sort((m, n) => n - m);
   return (x + 0.05) / (y + 0.05);
 }
+
+/** One colour with some of another in it. A share of 0 is all `a`, and 1 is all `b`. */
+export function mix(a: string, b: string, share: number) {
+  const [x, y] = [parts(a), parts(b)];
+  return `#${x.map((v, i) => Math.round((v + (y[i] - v) * share) * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The colour itself if it stands out enough from everything in `from`, or the nearest one on the way to `end` that does. */
+export function reach(color: string, from: string[], least: number, end: string) {
+  for (let i = 0; i < 40; i++) {
+    const near = mix(color, end, i / 40);
+    if (from.every((f) => contrast(near, f) >= least)) return near;
+  }
+  return end;
+}

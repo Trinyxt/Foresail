@@ -202,7 +202,7 @@ export function File({ change, known = change.path, startOpen, threadId = "" }: 
                     <span className="relative mr-3 inline-block w-2 select-none">
                       {l.sign === "-" ? "−" : l.sign}
                       {threadId && (
-                        <button type="button" aria-label={`Comment on line ${l.number}`} title="Comment on this line" onClick={() => addComment(threadId, known, l)} className="absolute top-1/2 -left-1.5 grid size-5 -translate-y-1/2 place-items-center rounded bg-ink text-ground opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100">
+                        <button type="button" aria-label={`Comment on line ${l.number}`} title="Comment on this line" onClick={() => addComment(threadId, known, l)} className="absolute top-1/2 -left-1.5 grid size-5 -translate-y-1/2 place-items-center rounded bg-accent text-on-accent opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100">
                           <ChatText size={13} weight="fill" />
                         </button>
                       )}

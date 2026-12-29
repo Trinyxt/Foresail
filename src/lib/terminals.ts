@@ -14,11 +14,14 @@ const DARK: ITheme = {
   brightBlack: "#98a3a8", brightRed: "#ffa796", brightGreen: "#7fdcb0", brightYellow: "#ffd573", brightBlue: "#a8c2ff", brightMagenta: "#d6bfff", brightCyan: "#8be2eb", brightWhite: "#ffffff",
 };
 
+/** The theme's code font. */
+const codeFont = () => getComputedStyle(document.documentElement).getPropertyValue("--code").trim();
+
 /** The terminal sits on a panel, so it takes the panel's colours. */
 function colours(): ITheme {
   const css = getComputedStyle(document.documentElement);
   const [raised, ink] = ["--raised", "--ink"].map((v) => css.getPropertyValue(v).trim());
-  const { dark } = useStore.getState();
+  const dark = document.documentElement.dataset.theme === "dark";
   return { ...(dark ? DARK : LIGHT), background: raised, cursorAccent: raised, foreground: ink, cursor: ink, selectionBackground: ink + (dark ? "38" : "2e") };
 }
 
@@ -68,7 +71,7 @@ export async function showTerminal(id: string, cwd: string, host: HTMLElement) {
   } else {
     const term = new Terminal({
       theme: colours(),
-      fontFamily: '"Commit Mono", Consolas, monospace', fontSize: useStore.getState().settings.terminalText, lineHeight: 1.35, scrollback: 10_000, cursorBlink: true, minimumContrastRatio: 4.5,
+      fontFamily: codeFont(), fontSize: useStore.getState().settings.terminalText, lineHeight: 1.35, scrollback: 10_000, cursorBlink: true, minimumContrastRatio: 4.5,
     });
     const fit = new FitAddon();
     const el = host.ownerDocument.createElement("div");
@@ -142,7 +145,13 @@ export async function connectTerminals() {
         term.options.fontSize = s.settings.terminalText;
         fitTerminal(id);
       });
-    if (s.look !== prev.look) sessions.forEach(({ term }) => (term.options.theme = colours()));
+    if (s.look !== prev.look)
+      sessions.forEach(({ term }, id) => {
+        term.options.theme = colours();
+        if (term.options.fontFamily === codeFont()) return;
+        term.options.fontFamily = codeFont();
+        fitTerminal(id);
+      });
   });
 }
 

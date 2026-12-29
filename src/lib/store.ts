@@ -6,6 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { desktop, native } from "./native";
 import { DEFAULT_TEAM } from "./team";
 import type { Drag } from "./folders";
+import type { Look } from "./looks";
 import type { Attachment, Agent, Catalog, Command, Folder, Head, Item, Limit, SavedReset, Mode, Profile, Project, SharedTool, Skill, Team, Thread, Tool } from "./types";
 
 export type View = { page: "home" } | { page: "thread"; id: string } | { page: "agents" };
@@ -23,6 +24,8 @@ export interface Settings {
   zoom: number;
   /** The look used while the app is light, and while it's dark. */
   looks: { light?: string; dark?: string };
+  /** Themes you made or were sent. */
+  ownLooks: Look[];
   terminalText: number;
   sendWith: "enter" | "ctrl";
   autoName: boolean;
@@ -97,7 +100,7 @@ export interface State {
   view: View;
   theme: Theme;
   /** The colours actually showing. */
-  look: string;
+  look: Look | null;
   /** The theme actually showing, once "system" is worked out. */
   dark: boolean;
   agents: Agent[];
@@ -184,7 +187,7 @@ export const useStore = create<State>(() => ({
   ready: false,
   view: { page: "home" },
   theme: "system",
-  look: "",
+  look: null,
   dark: false,
   agents: DEFAULT_AGENTS,
   projects: [],
@@ -207,7 +210,7 @@ export const useStore = create<State>(() => ({
   limits: {},
   resets: {},
   keys: {},
-  settings: { bossTokens: 20_000_000, zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
+  settings: { bossTokens: 20_000_000, zoom: 1, looks: {}, ownLooks: [], terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], codex: [], skills: [] },

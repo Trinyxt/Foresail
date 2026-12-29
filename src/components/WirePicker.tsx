@@ -13,7 +13,7 @@ export function WirePicker({ value, onPick }: { value: string; onPick: (color: s
         <Ready value={value} onPick={onPick} />
         <button type="button" aria-expanded={own} onClick={() => setOwn(!own)} className="h-8 shrink-0 rounded-md px-2.5 text-sm font-medium text-soft hover:bg-ink/6 hover:text-ink aria-expanded:bg-ink/12 aria-expanded:text-ink">Custom</button>
       </div>
-      {own && <div className="mt-3 max-w-[320px]"><Mixer value={value} onPick={onPick} /></div>}
+      {own && <div className="mt-3 max-w-[320px]"><Mixer wire value={value} onPick={onPick} /></div>}
     </fieldset>
   );
 }
@@ -23,7 +23,7 @@ export function WirePanel({ value, onPick }: { value: string; onPick: (color: st
   return (
     <div className="p-1.5">
       <div className="mb-3 grid grid-cols-4 gap-1"><Ready value={value} onPick={onPick} /></div>
-      <Mixer value={value} onPick={onPick} />
+      <Mixer wire value={value} onPick={onPick} />
     </div>
   );
 }
@@ -36,9 +36,10 @@ const Ready = ({ value, onPick }: { value: string; onPick: (color: string) => vo
   ));
 
 /** Fainter than this and a wire gets lost. The faintest ready-made one is above it on every look. */
-const FAINT = 1.4;
+export const FAINT = 1.4;
 
-function Mixer({ value, onPick }: { value: string; onPick: (color: string) => void }) {
+/** Mixes any colour. */
+export function Mixer({ value, onPick, wire }: { value: string; onPick: (color: string) => void; wire?: boolean }) {
   // Kept apart from the colour itself, which forgets its hue when it's grey or black.
   const [mix, setMix] = useState<Hsv>(() => toHsv(value));
   const [typed, setTyped] = useState<string | null>(null);
@@ -51,7 +52,7 @@ function Mixer({ value, onPick }: { value: string; onPick: (color: string) => vo
     setTyped(null);
     onPick(toHex(next));
   };
-  const faint = contrast(value, getComputedStyle(document.documentElement).getPropertyValue("--ground").trim()) < FAINT;
+  const faint = wire && contrast(value, getComputedStyle(document.documentElement).getPropertyValue("--ground").trim()) < FAINT;
   const sliders: [string, number, number, string][] = [
     ["Colour", h, 359, [0, 60, 120, 180, 240, 300, 359].map((x) => toHex([x, 100, 100])).join()],
     ["Strength", s, 100, `${toHex([h, 0, v])}, ${toHex([h, 100, v])}`],

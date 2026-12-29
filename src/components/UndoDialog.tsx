@@ -92,7 +92,7 @@ function Dialog({ threadId, itemId }: { threadId: string; itemId: string }) {
             {files.map((f) => (
               <li key={key(f)}>
                 <label className="flex items-start gap-3 px-3 py-1.5 text-sm hover:bg-ink/6">
-                  <input type="checkbox" disabled={busy} checked={!off.has(key(f))} onChange={() => toggle(f)} className="mt-0.5 size-4 shrink-0 accent-ink" />
+                  <input type="checkbox" disabled={busy} checked={!off.has(key(f))} onChange={() => toggle(f)} className="mt-0.5 size-4 shrink-0 accent-accent" />
                   <span className="min-w-0 flex-1">
                     <span className="font-mono text-[13px] break-all">{inside(f) && <span className="text-soft">{inside(f)}/</span>}{f.path}</span>
                     {f.touched && <span className="block text-[13px] text-soft">Also changed by you or another chat</span>}
@@ -111,7 +111,7 @@ function Dialog({ threadId, itemId }: { threadId: string; itemId: string }) {
         {error && <p role="alert" className="mt-3 text-sm text-cut">{error}</p>}
         <div className="mt-5 flex justify-end gap-2">
           <Button disabled={busy} onClick={close}>{files && !files.length ? "Close" : "Cancel"}</Button>
-          {!!files?.length && <button ref={yes} type="button" disabled={busy || !picked.length} onClick={apply} className="h-9 rounded-lg bg-ink px-3.5 text-sm font-medium text-ground transition hover:opacity-85 active:translate-y-px disabled:pointer-events-none disabled:opacity-40">{word} {picked.length} {picked.length === 1 ? "file" : "files"}</button>}
+          {!!files?.length && <button ref={yes} type="button" disabled={busy || !picked.length} onClick={apply} className="h-9 rounded-lg bg-accent px-3.5 text-sm font-medium text-on-accent transition hover:opacity-85 active:translate-y-px disabled:pointer-events-none disabled:opacity-40">{word} {picked.length} {picked.length === 1 ? "file" : "files"}</button>}
         </div>
       </div>
     </dialog>

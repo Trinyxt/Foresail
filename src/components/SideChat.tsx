@@ -79,7 +79,7 @@ export function SideChat({ thread }: { thread: Head }) {
               }}
               className="min-w-0 flex-1 resize-none self-center bg-transparent py-1 text-[15px] leading-relaxed outline-none select-text"
             />
-            <button type="button" aria-label="Ask" disabled={!text.trim() || busy || !able} onClick={ask} className="grid size-8 shrink-0 place-items-center rounded-lg bg-ink text-ground transition hover:opacity-85 disabled:bg-ink/12 disabled:text-soft"><ArrowUp size={16} weight="bold" /></button>
+            <button type="button" aria-label="Ask" disabled={!text.trim() || busy || !able} onClick={ask} className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-on-accent transition hover:opacity-85 disabled:bg-ink/12 disabled:text-soft"><ArrowUp size={16} weight="bold" /></button>
           </div>
         </div>
       </div>

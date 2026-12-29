@@ -34,7 +34,7 @@ export function CopyButton({ label, text, className = "" }: { label: string; tex
 }
 
 export function Button({ solid, className = "", ...rest }: { solid?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
-  const look = solid ? "bg-ink text-ground hover:opacity-85" : "text-ink ring-1 ring-line ring-inset hover:bg-ink/6";
+  const look = solid ? "bg-accent text-on-accent hover:opacity-85" : "text-ink ring-1 ring-line ring-inset hover:bg-ink/6";
   return <button type="button" className={`h-9 rounded-lg px-3.5 text-sm font-medium transition active:translate-y-px disabled:pointer-events-none disabled:opacity-40 ${look} ${className}`} {...rest} />;
 }
 
@@ -159,8 +159,8 @@ export function Option({ checked, onSelect, children, hint, disabled }: { checke
 
 export function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <button type="button" role="switch" aria-label={label} aria-checked={on} onClick={() => onChange(!on)} className="group flex h-6 w-10 items-center rounded-full bg-soft/50 p-0.5 transition-colors aria-checked:bg-ink">
-      <span className="size-5 rounded-full bg-raised transition-transform group-aria-checked:translate-x-4" />
+    <button type="button" role="switch" aria-label={label} aria-checked={on} onClick={() => onChange(!on)} className="group flex h-6 w-10 items-center rounded-full bg-soft/50 p-0.5 transition-colors aria-checked:bg-accent">
+      <span className="size-5 rounded-full bg-raised transition-transform group-aria-checked:translate-x-4 group-aria-checked:bg-on-accent" />
     </button>
   );
 }

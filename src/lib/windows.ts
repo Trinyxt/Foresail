@@ -71,7 +71,7 @@ export async function putBack(id: string) {
 /** Colours and sizes are set on the page itself. */
 function dress(w: Win) {
   const [from, to] = [document.documentElement, w.document.documentElement];
-  for (const name of ["data-theme", "data-look", "style"]) {
+  for (const name of ["data-theme", "style"]) {
     const value = from.getAttribute(name);
     if (value !== null) to.setAttribute(name, value);
   }
@@ -86,7 +86,7 @@ export async function connectWindows() {
   elsewhere.show = (id) => own.has(id) && (native.chatWindow(id, "focus"), true);
   elsewhere.main = main;
   await native.onChatWindowClosed(forget);
-  new MutationObserver(() => own.forEach(dress)).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-look", "style"] });
+  new MutationObserver(() => own.forEach(dress)).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
   useStore.subscribe((now, before) => {
     if (now.settings.zoom !== before.settings.zoom) now.windows.forEach((id) => native.chatWindow(id, "zoom", now.settings.zoom));
     if (now.settingsOpen && !before.settingsOpen) main();

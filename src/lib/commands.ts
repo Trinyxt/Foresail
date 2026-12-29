@@ -63,6 +63,7 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
     { name: "branch", hint: "List branches, or start a new one", args: "[name]", run: (name) => send(id, name.trim() ? `!git switch -c ${quote(name.trim())}` : "!git branch") },
     { name: "fork", hint: "Carry on from here in a new chat, keeping this one", args: "[name]", run: (name) => forkThread(id, name) },
     { name: "export", hint: "Save this chat as a file in Downloads", run: () => exportThread(id) },
+    { name: "theme", hint: "Change the colours, or make a theme of your own", run: () => useStore.setState({ settingsOpen: true, settingsPage: "Themes", palette: false }) },
     { name: "key", hint: "Give the agent a key without putting it in the chat", run: () => useStore.setState({ settingsOpen: true, settingsPage: "Keys", palette: false }) },
     ...lentTo(agent).map((s): AppCommand => ({ name: s.name, hint: s.hint, args: "[task]", spare: true, run: (rest) => { const { text, display } = skillMessage(s, rest, thread.cwd); send(id, text, [], undefined, { display }); } })),
     RESUME,

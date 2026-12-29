@@ -1,5 +1,13 @@
 # What's new
 
+## 0.28.0 (2026-12-29)
+
+- Themes have a page of their own in Settings, with five new ones: Sea chart, Daylight, Kelp, Dusk and Beacon. Daylight and Beacon are extra easy to read
+- Make your own theme. Pick a background, text and accent colour, and the rest follows. You can also change every other colour, the fonts and how round the corners are
+- Share a theme by copying it as text, and paste one someone sent you. VS Code themes work too
+- Text stays readable whatever colours you pick
+- Switch themes from Ctrl+K, or type /theme in a chat
+
 ## 0.27.0 (2026-12-29)
 
 - Folders can go inside a workspace. Drag one onto it, or pick "Move to workspace" in the folder's menu, and its chats can use all the workspace's folders. Take it out again and they only work in their own. Thanks to Trinyxt for this one

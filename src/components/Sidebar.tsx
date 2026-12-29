@@ -26,7 +26,7 @@ const edge = (depth = 0) => PLUG + depth * STEP + 4;
 
 export function Status({ thread }: { thread: Head }) {
   if (thread.status === "working") return <WorkingText />;
-  if (thread.status === "waiting") return <span className="rounded bg-ink px-1.5 py-px font-medium text-ground">Needs you</span>;
+  if (thread.status === "waiting") return <span className="rounded bg-accent px-1.5 py-px font-medium text-on-accent">Needs you</span>;
   if (thread.limited) return <span className="font-medium text-ink" title="Reached a usage limit">{isStale(thread.limited) ? "Limit reset" : `Waits until ${when(thread.limited.until)}`}</span>;
   if (thread.status === "failed") return <span className="font-medium text-cut">Failed</span>;
   if (thread.unread) return <span className="font-medium text-ink">New reply</span>;
@@ -38,7 +38,7 @@ const rowsInOrder = () => [...document.querySelectorAll<HTMLElement>("[data-thre
 
 function Tick({ on }: { on: boolean | "some" }) {
   return (
-    <span aria-hidden className={`grid size-[18px] shrink-0 place-items-center rounded-[5px] ring-inset ${on ? "bg-ink text-ground" : "ring-[1.5px] ring-soft/70"}`}>
+    <span aria-hidden className={`grid size-[18px] shrink-0 place-items-center rounded-[5px] ring-inset ${on ? "bg-accent text-on-accent" : "ring-[1.5px] ring-soft/70"}`}>
       {on === "some" ? <Minus size={12} weight="bold" /> : on && <Check size={12} weight="bold" />}
     </span>
   );

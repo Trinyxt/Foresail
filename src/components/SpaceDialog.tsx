@@ -64,7 +64,7 @@ function Dialog({ id, first, removing: asked = false }: { id?: string; first?: s
               {all.map((p) => (
                 <li key={p.id} className="flex items-center pr-3 text-sm hover:bg-ink/6">
                   <label className="flex min-w-0 flex-1 items-start gap-3 py-1.5 pr-3 pl-3">
-                    <input type="checkbox" checked={picked.includes(p.id)} onChange={() => toggle(p.id)} className="mt-0.5 size-4 shrink-0 accent-ink" />
+                    <input type="checkbox" checked={picked.includes(p.id)} onChange={() => toggle(p.id)} className="mt-0.5 size-4 shrink-0 accent-accent" />
                     <span className="min-w-0 flex-1"><span className="font-medium">{p.name}</span><span className="block truncate text-[13px] text-soft" title={p.path}>{placeOf(p.path)?.folder ?? p.path}</span></span>
                   </label>
                   {chosen.length > 1 && (chosen[0].id === p.id ? (

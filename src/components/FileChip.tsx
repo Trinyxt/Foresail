@@ -22,7 +22,7 @@ export function FileChip({ file, onRemove, large }: { file: Attachment; onRemove
         </div>
       )}
       {onRemove && (
-        <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove} className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-ink text-ground opacity-0 group-hover/file:opacity-100 focus-visible:opacity-100">
+        <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove} className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-accent text-on-accent opacity-0 group-hover/file:opacity-100 focus-visible:opacity-100">
           <X size={11} weight="bold" />
         </button>
       )}

@@ -1,7 +1,9 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { searchMessages } from "../lib/search";
+import { LOOKS } from "../lib/looks";
 import { openSettings } from "./Settings";
+import { pickLook } from "./ThemesPage";
 import { addProject, go, sortThreads, togglePanel, toggleTerminal, useHeads, usePick, useStore } from "../lib/store";
 import { Dot } from "./ui";
 
@@ -53,6 +55,8 @@ function Panel() {
         if (view.page === "thread") toggleTerminal(view.id);
       } },
       ...(["light", "dark", "system"] as const).map((theme) => ({ id: theme, name: theme === "system" ? "Match the system theme" : `Use ${theme} theme`, side: "", run: () => useStore.setState({ theme }) })),
+      { id: "themes", name: "Change or make a theme", side: "", run: () => openSettings("Themes") },
+      ...[...LOOKS, ...useStore.getState().settings.ownLooks].map((look) => ({ id: `look-${look.id}`, name: `Theme: ${look.name}`, side: look.side === "dark" ? "Dark" : "Light", run: () => (useStore.setState({ theme: look.side }), pickLook(look)) })),
     ] as Result[];
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return all.filter((r) => words.every((w) => `${r.name} ${r.side}`.toLowerCase().includes(w)));

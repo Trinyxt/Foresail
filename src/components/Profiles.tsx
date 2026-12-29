@@ -133,7 +133,7 @@ function Editor({ profile, isNew, onDone }: { profile: Profile; isNew?: boolean;
       <div className="flex gap-2">
         <Button solid type="submit">{isNew ? "Add profile" : "Save changes"}</Button>
         <Button onClick={onDone}>Cancel</Button>
-        {!isNew && <Button className="ml-auto text-cut" onClick={() => (removeProfile(p.id), onDone())}>Remove</Button>}
+        {!isNew && <Button className="ml-auto text-cut!" onClick={() => (removeProfile(p.id), onDone())}>Remove</Button>}
       </div>
     </form>
   );

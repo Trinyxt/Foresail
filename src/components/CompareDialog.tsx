@@ -105,7 +105,7 @@ function Dialog({ id }: { id: string }) {
           <div className="min-w-0 flex-1 text-sm">
             {!!others.length && (
               <label className="flex w-fit items-center gap-2.5">
-                <input type="checkbox" checked={archive} disabled={saving} onChange={(e) => setArchive(e.target.checked)} className="size-4 accent-ink" />
+                <input type="checkbox" checked={archive} disabled={saving} onChange={(e) => setArchive(e.target.checked)} className="size-4 accent-accent" />
                 <span>Archive the other {others.length === 1 ? "chat" : `${others.length} chats`}{working ? ` and stop ${working === 1 ? "the one" : "those"} still working` : ""}</span>
               </label>
             )}
