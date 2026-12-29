@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { createPortal } from "react-dom";
 import logo from "../assets/logo.svg";
-import { layoutSidebar, newFolder, patchFolder, ROW, startDrag, type Entry } from "../lib/folders";
+import { isSpaceFolder, layoutSidebar, newFolder, patchFolder, ROW, startDrag, type Entry } from "../lib/folders";
 import { clickChat, startSelecting, stopSelecting, toggleAll } from "../lib/select";
 import { familyOf, go, panesOf, patchThread, setDraft, useStore, usePick, useHeads } from "../lib/store";
 import type { Head } from "../lib/types";
@@ -151,7 +151,7 @@ const Wire = memo(function Wire({ lane, gap, color, lit, busy, depth, under }: {
 const newsOf = (all: Head[]) => all.find((t) => t.status === "waiting") ?? all.find((t) => t.status === "failed") ?? all.find((t) => t.status === "working") ?? all.find((t) => t.unread);
 
 function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>; below: boolean }) {
-  const { folder, threads } = entry;
+  const { folder, threads, depth } = entry;
   const renaming = useStore((s) => s.renamingFolder === folder.id);
   const menu = useStore((s) => s.menu?.id === folder.id);
   const openMenu = (x: number, y: number) => useStore.setState({ menu: { id: folder.id, x, y, place: "folder" } });
@@ -160,7 +160,7 @@ function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>
   const space = useStore((s) => s.projects.some((p) => p.id === folder.projectId && p.folders));
   const news = closed && newsOf(threads);
   return (
-    <div style={{ height: ROW, paddingLeft: FOLDER }} className="relative bg-ground pr-2">
+    <div style={{ height: ROW, paddingLeft: FOLDER + depth * STEP }} className="relative bg-ground pr-2">
       {/* The wires fade out on their way behind it, and back in. Right below another folder there are none to fade. */}
       {!below && <div aria-hidden className="pointer-events-none absolute bottom-full left-0 h-3.5 bg-linear-to-t from-ground to-transparent" style={{ width: PLUG - 4 }} />}
       <div aria-hidden className="pointer-events-none absolute top-full left-0 h-3.5 bg-linear-to-b from-ground to-transparent" style={{ width: PLUG - 4 }} />
@@ -192,18 +192,28 @@ function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>
 /** What's in the hand, and where it would go. */
 function DragMark({ entries }: { entries: Entry[] }) {
   const drag = useStore((s) => s.drag);
+  const projects = useStore((s) => s.projects);
   if (!drag || drag.over === null) return null;
   const heads = entries.filter((e) => e.kind === "folder");
   const target = heads.find((e) => e.key === drag.over);
   if (drag.kind === "folder") {
+    const source = heads.find((e) => e.key === drag.id);
+    if (!drag.over) {
+      const rest = entries.find((e) => e.key === "rest");
+      if (!rest) return null;
+      return <div data-mark="box" className="pointer-events-none absolute right-2 rounded-lg bg-ink/6 ring-2 ring-ink ring-inset" style={{ left: edge(), top: rest.y, height: 38 }} />;
+    }
     if (!target || target.key === drag.id) return null;
+    if (source && isSpaceFolder(target.folder, projects) && !isSpaceFolder(source.folder, projects)) {
+      return <div data-mark="box" className="pointer-events-none absolute right-2 rounded-lg bg-ink/6 ring-2 ring-ink ring-inset" style={{ left: FOLDER, top: target.y, height: target.height - 2 }} />;
+    }
     const down = heads.findIndex((e) => e.key === drag.id) < heads.indexOf(target);
-    return <div data-mark="line" className="pointer-events-none absolute right-2 h-0.5 rounded-full bg-ink" style={{ left: FOLDER, top: (down ? target.y + target.height : target.y) - 3 }} />;
+    return <div data-mark="line" className="pointer-events-none absolute right-2 h-0.5 rounded-full bg-ink" style={{ left: FOLDER + target.depth * STEP, top: (down ? target.y + target.height : target.y) - 3 }} />;
   }
   const rest = entries.find((e) => e.key === "rest");
   const top = target?.y ?? rest?.y;
   if (top === undefined) return null;
-  return <div data-mark="box" className="pointer-events-none absolute right-2 rounded-lg bg-ink/6 ring-2 ring-ink ring-inset" style={{ left: target ? FOLDER : edge(), top, height: (target ? target.height : 40) - 2 }} />;
+  return <div data-mark="box" className="pointer-events-none absolute right-2 rounded-lg bg-ink/6 ring-2 ring-ink ring-inset" style={{ left: target ? FOLDER + target.depth * STEP : edge(), top, height: (target ? target.height : 40) - 2 }} />;
 }
 
 function DragLabel() {
@@ -287,8 +297,8 @@ export function Sidebar() {
                 {e.kind === "thread" && <Wire lane={e.lane} gap={gap} color={colorOf(e.thread)} lit={lit(e)} busy={chats(e).some((t) => t.status === "working")} depth={e.depth} />}
                 {e.kind === "thread" && row(e.thread, e.depth, e.kids)}
                 {e.kind === "folder" && <FolderRow entry={e} below={entries[i - 1]?.kind === "folder"} />}
-                {e.kind === "empty" && spaceOf(e.folder) && <div style={{ paddingLeft: edge(1) }} className="pr-2"><button type="button" onClick={() => (setDraft({ projectId: spaceOf(e.folder)!.id }), go({ page: "home" }))} className="flex h-[34px] w-full items-center rounded-lg px-2.5 text-left text-sm text-soft hover:bg-ink/6 hover:text-ink">Start a chat, or drag one here</button></div>}
-                {e.kind === "empty" && !spaceOf(e.folder) && <p className="flex h-[34px] items-center text-sm text-soft" style={{ paddingLeft: edge(1) + 10 }}>Drag chats here</p>}
+                {e.kind === "empty" && spaceOf(e.folder) && <div style={{ paddingLeft: edge(e.depth) }} className="pr-2"><button type="button" onClick={() => (setDraft({ projectId: spaceOf(e.folder)!.id }), go({ page: "home" }))} className="flex h-[34px] w-full items-center rounded-lg px-2.5 text-left text-sm text-soft hover:bg-ink/6 hover:text-ink">Start a chat, or drag one here</button></div>}
+                {e.kind === "empty" && !spaceOf(e.folder) && <p className="flex h-[34px] items-center text-sm text-soft" style={{ paddingLeft: edge(e.depth) + 10 }}>Drag chats here</p>}
                 {/* With nothing under it, it only matters while there's something to drop. */}
                 {e.kind === "label" && (e.key === "pinned" || e.y + 40 < height || dragged) && <h2 style={{ paddingLeft: edge() + 10 }} className="flex h-10 items-end pb-1.5 text-[13px] text-soft">{e.key === "pinned" ? "Pinned" : "Chats"}</h2>}
                 {e.kind === "more" && <div style={{ paddingLeft: edge(e.depth) }} className="pr-2"><button type="button" onClick={() => setFull(e.hidden ? [...full, e.of] : full.filter((f) => f !== e.of))} className="flex h-[34px] w-full items-center rounded-lg px-2.5 text-left text-sm text-soft hover:bg-ink/6 hover:text-ink">{e.hidden ? `Show ${e.hidden} more` : "Show fewer"}</button></div>}
