@@ -1,6 +1,6 @@
 import { useOwn } from "./OwnWindows";
 import { insideOf, isRemote, placeOf } from "../lib/places";
-import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, PencilSimple, Play, ShieldCheck, Stack, Stop, TreeStructure } from "@phosphor-icons/react";
+import { ArrowUp, CaretDown, FolderSimple, PencilSimple, Play, Plus, ShieldCheck, Stack, Stop } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppCommand } from "../lib/commands";
 import { attachFile, attachPath } from "../lib/files";
@@ -14,14 +14,18 @@ import { modelsOf, problemWith, readyAt } from "../lib/catalog";
 import { MODES, type Agent, type Attachment, type Message, type Mode, type Profile } from "../lib/types";
 import { FileChip } from "./FileChip";
 import { ModelList } from "./ModelList";
+import { MoreMenu, WaysOn, type Page, type Way } from "./MoreMenu";
 import { ProfileOptions } from "./Profiles";
-import { Dot, IconButton, Option, Popover, sends } from "./ui";
+import { Dot, Option, Popover, sends } from "./ui";
 
-export function Composer({ id, placeholder, controls, onSend, onStop, onContinue, large, autoFocus = true, folder, others = [], commands, onCommands }: {
+export function Composer({ id, placeholder, controls, ways, pages, onSend, onStop, onContinue, large, autoFocus = true, folder, others = [], commands, onCommands }: {
   /** Whose unsent message this is. */
   id: string;
   placeholder: string;
+  /** What's always in reach. The rest is behind the "+". */
   controls: ReactNode;
+  ways: Way[];
+  pages: Page[];
   onSend: (text: string, files: Attachment[]) => void | Promise<void>;
   onStop?: () => void;
   /** There's a turn that was stopped, to carry on with. */
@@ -232,8 +236,15 @@ export function Composer({ id, placeholder, controls, onSend, onStop, onContinue
       />
       {(shell || error) && <p role="status" className={`px-5 pb-2 text-[13px] ${error ? "text-cut" : "text-soft"}`}>{error || "Runs in this project's folder. The agent sees the result with your next message."}</p>}
       <div className="flex items-center gap-0.5 px-3 pb-3">
-        <IconButton label="Attach files" onClick={async () => attach((await native.pickFiles()).map(attachPath))}><Paperclip size={17} /></IconButton>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">{controls}</div>
+        {/* Everything in here gets narrower instead of going onto a second line. What it opens goes over whatever is below. */}
+        <div className="@container relative min-w-0 flex-1 has-aria-expanded:z-40">
+          {/* With little room, only the agent or folder gets shorter, and the rest are just icons. */}
+          <div className="flex items-center gap-0.5 @max-md:*:not-nth-2:shrink-0">
+            <div className="shrink-0"><Popover label="Add files or change how it works" up={!large} width={310} trigger={<Plus size={17} />}>{(close) => <MoreMenu close={close} onAttach={async () => attach((await native.pickFiles()).map(attachPath))} ways={ways} pages={pages} />}</Popover></div>
+            {controls}
+            <WaysOn ways={ways} />
+          </div>
+        </div>
         <button
           type="button"
           aria-label={showStop ? "Stop the agent" : showContinue ? "Continue" : shell ? "Run" : "Send"}
@@ -347,7 +358,7 @@ export function ModePicker({ value, onPick, agents, up = true }: { value: Mode; 
   const codex = agents.some((a) => a.driver === "codex");
   const plain = agents.some((a) => a.driver === "text");
   return (
-    <Popover label="Permissions" up={up} width={290} trigger={<><ShieldCheck size={16} className="shrink-0" /><span className="truncate">{MODES.find((m) => m.id === value)!.name}</span><Caret /></>}>
+    <Popover label="Permissions" up={up} width={290} trigger={<><ShieldCheck size={16} className="shrink-0" /><span className="truncate @max-md:hidden">{MODES.find((m) => m.id === value)!.name}</span><CaretDown size={11} className="shrink-0 @max-md:hidden" /></>}>
       {(close) => (
         <>
           {MODES.map((m) => <Option key={m.id} checked={m.id === value} hint={m.hint} onSelect={() => (onPick(m.id), close())}>{m.name}</Option>)}
@@ -360,21 +371,6 @@ export function ModePicker({ value, onPick, agents, up = true }: { value: Mode; 
         </>
       )}
     </Popover>
-  );
-}
-
-export function Toggle({ on, onChange, icon, children, hint }: { on: boolean; onChange: (on: boolean) => void; icon: "plan" | "branch" | "boss"; children: ReactNode; hint: string }) {
-  const Icon = { plan: ListChecks, branch: GitBranch, boss: TreeStructure }[icon];
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      title={hint}
-      onClick={() => onChange(!on)}
-      className="flex h-8 items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap text-soft transition-colors hover:bg-ink/8 hover:text-ink aria-pressed:bg-ink aria-pressed:text-ground"
-    >
-      <Icon size={16} /> {children}
-    </button>
   );
 }
 
@@ -391,7 +387,7 @@ export function AgentPicker({ folder, agentId, model, trigger, note, profileId, 
       label={trigger ?? "Agent and model"}
       width={320}
       onOpen={() => setSeen(agentId)}
-      trigger={trigger ? <><span className="truncate">{trigger}</span><Caret /></> : <><Dot color={current?.color ?? "var(--line)"} /><span className="truncate">{profile?.name ?? current?.name ?? "Pick an agent"}{name && <span className="ml-1.5 text-ink">{name}</span>}</span><Caret /></>}
+      trigger={trigger ? <><span className="truncate">{trigger}</span><Caret /></> : <><Dot color={current?.color ?? "var(--line)"} /><span className="truncate text-ink" title={[current?.name, name].filter(Boolean).join(", ")}>{profile?.name ?? (name || current?.name) ?? "Pick an agent"}</span><Caret /></>}
     >
       {(close) => (
         <>

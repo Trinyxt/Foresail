@@ -1,4 +1,4 @@
-import { UsersThree } from "@phosphor-icons/react";
+import { CaretDown, UsersThree } from "@phosphor-icons/react";
 import { allowedEffort, problemWith, effortName, effortsOf, modelsOf } from "../lib/catalog";
 import { setSettings, usePick } from "../lib/store";
 import { canTeam, ROLES, roleAgent } from "../lib/team";
@@ -69,9 +69,10 @@ export function TeamRoles() {
   );
 }
 
+/** Only there while the chat has a team. It's turned on from the menu by the message box. */
 export function TeamPicker({ on, onChange, up = true }: { on: boolean; onChange: (on: boolean) => void; up?: boolean }) {
   return (
-    <Popover label="Team" up={up} width={340} trigger={<span className={`-mx-2 flex h-8 items-center gap-1.5 rounded-md px-2 ${on ? "bg-ink text-ground" : ""}`}><UsersThree size={16} /> Team</span>}>
+    <Popover label="Team" up={up} width={340} trigger={<span className="-mx-2 flex h-8 min-w-0 items-center gap-1.5 rounded-md bg-ink/8 px-2 text-ink"><UsersThree size={16} className="shrink-0" /><span className="truncate @max-md:hidden">Team</span><CaretDown size={11} className="shrink-0 text-soft @max-md:hidden" /></span>}>
       {() => (
         <div className="p-2">
           <div className="mb-3 flex items-center gap-4 border-b border-line pb-3">

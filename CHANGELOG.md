@@ -1,5 +1,10 @@
 # What's new
 
+## 0.26.2 (2026-12-29)
+
+- A calmer message box. It only shows what you're using, on one line. Files, Plan first, Team, Boss, Separate copy, profiles and the computer it runs on are behind the + button, and the ones you turn on show next to it
+- When you make a workspace, pick the folder agents start in right in the list, instead of in a dropdown that covered the buttons
+
 ## 0.26.1 (2026-12-29)
 
 - Workspaces show in the sidebar as soon as you make them, with an icon of their own. Start a chat in one from there, or open its menu to rename, edit or remove it

@@ -27,7 +27,7 @@ export function EffortPicker({ agent, model, value, onPick, align }: { agent: Ag
       label={`Effort for ${agent!.name}`}
       width={220}
       align={align}
-      trigger={<><Bars level={levels.indexOf(effort) + 1} of={levels.length} /><span className="truncate">{effort ? effortName(effort) : "Default effort"}</span><CaretDown size={11} className="shrink-0" /></>}
+      trigger={<><Bars level={levels.indexOf(effort) + 1} of={levels.length} /><span className="truncate @max-md:hidden">{effort ? effortName(effort) : "Default effort"}</span><CaretDown size={11} className="shrink-0 @max-md:hidden" /></>}
     >
       {(close) => (
         <>

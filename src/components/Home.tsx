@@ -16,12 +16,12 @@ import { ModelList } from "./ModelList";
 import { checkHost, nameOf } from "../lib/hosts";
 import { placeOf } from "../lib/places";
 import { membersOf } from "../lib/spaces";
-import { ProfilePicker } from "./Profiles";
+import { ProfilePicker, profilePages } from "./Profiles";
 import { canBoss } from "../lib/talk";
 import { TeamPicker } from "./TeamPicker";
 import { Popover } from "./ui";
-import { RunsOn } from "./RunsOn";
-import { Composer, ModePicker, ProjectPicker, Toggle } from "./Composer";
+import { RunsOn, runsOnPage } from "./RunsOn";
+import { Composer, ModePicker, ProjectPicker } from "./Composer";
 
 const DROP = 104;
 /** The most room one agent gets, so a few of them stay together. */
@@ -103,6 +103,8 @@ export function Home() {
     if (next.length) setDraft({ agentIds: next, profileId: undefined });
   };
 
+  const setTeam = (team: boolean) => setDraft({ team, profileId: undefined, ...(team && { boss: false }) });
+
   const launch: Launch = async (start) => {
     setError("");
     try {
@@ -134,16 +136,21 @@ export function Home() {
           onSend={(text: string, files: Attachment[]) => launch(() => startThreads(text, files))}
           controls={
             <>
-              <RunsOn host={place?.host} up={false} onPick={runOn} />
               <ProjectPicker value={draft.projectId} onPick={(projectId) => setDraft({ projectId })} onAdd={addProject} />
               <ModePicker up={false} value={draft.mode} agents={chosen} onPick={(mode) => setDraft({ mode })} />
+              <RunsOn host={place?.host} up={false} onPick={runOn} />
               <ProfilePicker folder={project?.path} />
-              {speaker && canTeam(speaker) && <TeamPicker up={false} on={draft.team} onChange={(team) => setDraft({ team, profileId: undefined, ...(team && { boss: false }) })} />}
-              {!draft.team && picked.length === 1 && canBoss(speaker) && <Toggle icon="boss" on={!!draft.boss} onChange={(boss) => setDraft({ boss })} hint="Splits a big job between other chats, checks their work, and only asks you what it has to">Boss</Toggle>}
-              <Toggle icon="plan" on={draft.plan} onChange={(plan) => setDraft({ plan })} hint="Agree on a plan before anything is changed">Plan first</Toggle>
-              {draft.projectId !== "" && <Toggle icon="branch" on={draft.worktree || (!draft.team && picked.length > 1)} onChange={(worktree) => setDraft({ worktree })} hint="Work in a separate copy on a new branch">Separate copy</Toggle>}
+              {draft.team && speaker && canTeam(speaker) && <TeamPicker up={false} on onChange={setTeam} />}
             </>
           }
+          ways={[
+            { id: "plan", on: draft.plan, set: (plan) => setDraft({ plan }) },
+            ...(speaker && canTeam(speaker) ? [{ id: "team" as const, on: draft.team, set: setTeam }] : []),
+            ...(!draft.team && picked.length === 1 && canBoss(speaker) ? [{ id: "boss" as const, on: !!draft.boss, set: (boss: boolean) => setDraft({ boss }) }] : []),
+            // Several agents always get one each, which it says below.
+            ...(draft.projectId !== "" && (draft.team || picked.length < 2) ? [{ id: "copy" as const, on: draft.worktree, set: (worktree: boolean) => setDraft({ worktree }) }] : []),
+          ]}
+          pages={[runsOnPage({ host: place?.host, onPick: runOn }), ...profilePages(settings.profiles, draft.profileId, project?.path)]}
         />
         {width > 0 && <Fan width={width} columns={shown.length + 1} picked={picked} />}
         <div role="group" aria-label="Agents" className="mx-auto grid" style={{ maxWidth: (shown.length + 1) * COLUMN, gridTemplateColumns: `repeat(${shown.length + 1}, minmax(0, 1fr))` }}>

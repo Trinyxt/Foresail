@@ -30,13 +30,13 @@ import type { Agent, Attachment, Head, Item, Sender } from "../lib/types";
 import GradualBlur from "./bits/GradualBlur";
 import { FileChip } from "./FileChip";
 import { Prose } from "./Prose";
-import { ChatRunsOn } from "./RunsOn";
+import { chatRuns, RunsOn, runsOnPage } from "./RunsOn";
 import { canBoss, stopAll } from "../lib/talk";
 import { canReview, secondOpinion, sendReview, whoToAsk } from "../lib/second";
 import { TeamPicker } from "./TeamPicker";
 import { TerminalDrawer } from "./TerminalDrawer";
 import { EffortPicker } from "./EffortPicker";
-import { AgentPicker, Composer, ModePicker, Toggle } from "./Composer";
+import { AgentPicker, Composer, ModePicker } from "./Composer";
 import { atWhen, Button, CopyButton, duration, IconButton, sends, WorkingText } from "./ui";
 
 export function ThreadView({ id, active, split }: { id: string; split: boolean; /** The one in use, when several are open. */ active: boolean }) {
@@ -57,6 +57,8 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
   useEffect(() => {
     if (active && host && !useStore.getState().hosts[host]) checkHost(host).catch(() => {});
   }, [active, host]);
+
+  const setTeam = (team: boolean) => patchThread(id, () => ({ team, ...(team && { boss: undefined }) }));
 
   if (!thread) return <p className="m-auto text-soft">This chat has been deleted.</p>;
   return (
@@ -92,15 +94,19 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             onContinue={stopped ? () => (setAway(false), continueTurn(id)) : undefined}
             controls={
               <>
-                <ChatRunsOn thread={thread} busy={busy} />
                 {!team && <AgentPicker auto={thread.auto} agentId={thread.agentId} model={thread.model} folder={thread.cwd} profileId={thread.profileId} onProfile={(p) => (p ? useProfileIn(id, p) : patchThread(id, () => ({ profileId: undefined })))} onPick={(agentId, model) => patchThread(id, () => ({ agentId, ...chosen(model) }))} />}
                 {!team && <EffortPicker agent={agent} model={thread.auto && !thread.model ? AUTO : thread.model} value={thread.effort} onPick={(effort) => patchThread(id, () => ({ effort }))} />}
-                {agent && canTeam(agent) && <TeamPicker on={team} onChange={(team) => patchThread(id, () => ({ team, ...(team && { boss: undefined }) }))} />}
-                {!team && !thread.parentId && canBoss(agent) && <Toggle icon="boss" on={!!thread.boss} onChange={(boss) => patchThread(id, () => ({ boss: boss || undefined }))} hint="Splits a big job between other chats, checks their work, and only asks you what it has to">Boss</Toggle>}
+                {team && <TeamPicker on onChange={setTeam} />}
                 <ModePicker value={thread.mode} agents={team ? ROLES.flatMap((r) => roleAgent(settings.team, r.id, agents) ?? []) : agent ? [agent] : []} onPick={(mode) => patchThread(id, () => ({ mode }))} />
-                <Toggle icon="plan" on={thread.plan} onChange={(plan) => patchThread(id, () => ({ plan }))} hint="Agree on a plan before anything is changed">Plan first</Toggle>
+                <RunsOn {...chatRuns(thread, busy)} />
               </>
             }
+            ways={[
+              { id: "plan", on: thread.plan, set: (plan) => patchThread(id, () => ({ plan })) },
+              ...(agent && canTeam(agent) ? [{ id: "team" as const, on: team, set: setTeam }] : []),
+              ...(!team && !thread.parentId && canBoss(agent) ? [{ id: "boss" as const, on: !!thread.boss, set: (boss: boolean) => patchThread(id, () => ({ boss: boss || undefined })) }] : []),
+            ]}
+            pages={[runsOnPage(chatRuns(thread, busy))]}
           />
         </div>
       </section>

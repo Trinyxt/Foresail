@@ -6,6 +6,7 @@ import { pickProfile, removeProfile, saveProfile } from "../lib/profiles";
 import { setDraft, uid, usePick, useStore } from "../lib/store";
 import type { Profile } from "../lib/types";
 import { Field, field } from "./AgentsPage";
+import type { Page } from "./MoreMenu";
 import { Select } from "./Select";
 import { openSettings } from "./Settings";
 import { Button, Dot, Option, Popover } from "./ui";
@@ -37,19 +38,28 @@ export function ProfileOptions({ value, folder, onPick }: { folder?: string; val
   });
 }
 
-/** Picks a profile for a new chat. Only there once there are some. */
+function NewChatProfiles({ folder, close }: { folder?: string; close: () => void }) {
+  const picked = useStore((s) => s.draft.profileId);
+  return (
+    <>
+      <ProfileOptions folder={folder} value={picked} onPick={(p) => (p ? pickProfile(p) : setDraft({ profileId: undefined }), close())} />
+      <div className="mt-1.5 border-t border-line pt-1.5"><Option onSelect={() => (close(), openSettings("Profiles"))}>Manage profiles</Option></div>
+    </>
+  );
+}
+
+/** The same choice, for the menu by the message box. Only there once there are some. */
+export const profilePages = (profiles: Profile[], now: string | undefined, folder?: string): Page[] =>
+  profiles.length ? [{ icon: IdentificationCard, name: "Profile", now: profiles.find((p) => p.id === now)?.name ?? "None", body: (close) => <NewChatProfiles folder={folder} close={close} /> }] : [];
+
+/** The profile a new chat has, if it has one. */
 export function ProfilePicker({ folder }: { folder?: string }) {
   const { settings, draft } = usePick("settings", "draft");
-  if (!settings.profiles.length) return null;
   const now = settings.profiles.find((p) => p.id === draft.profileId);
+  if (!now) return null;
   return (
-    <Popover label="Profile" up={false} width={290} trigger={<><IdentificationCard size={16} className="shrink-0" /><span className={`truncate ${now ? "text-ink" : ""}`}>{now?.name ?? "Profile"}</span><CaretDown size={11} className="shrink-0" /></>}>
-      {(close) => (
-        <>
-          <ProfileOptions folder={folder} value={draft.profileId} onPick={(p) => (p ? pickProfile(p) : setDraft({ profileId: undefined }), close())} />
-          <div className="mt-1.5 border-t border-line pt-1.5"><Option onSelect={() => (close(), openSettings("Profiles"))}>Manage profiles</Option></div>
-        </>
-      )}
+    <Popover label="Profile" up={false} width={290} trigger={<><IdentificationCard size={16} className="shrink-0" /><span className="truncate text-ink">{now.name}</span><CaretDown size={11} className="shrink-0" /></>}>
+      {(close) => <NewChatProfiles folder={folder} close={close} />}
     </Popover>
   );
 }

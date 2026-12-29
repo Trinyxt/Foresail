@@ -3,7 +3,6 @@ import { placeOf } from "../lib/places";
 import { isSpace, membersOf, removeSpace, saveSpace } from "../lib/spaces";
 import { go, pickProject, setDraft, usePick, useStore } from "../lib/store";
 import { field } from "./AgentsPage";
-import { Select } from "./Select";
 import { Button } from "./ui";
 
 /** Makes a workspace, or changes which folders one has. */
@@ -63,22 +62,21 @@ function Dialog({ id, first, removing: asked = false }: { id?: string; first?: s
             <p className="mt-4 text-sm font-medium">Folders</p>
             <ul aria-label="Folders" className="mt-1.5 max-h-60 overflow-y-auto rounded-lg bg-sunk py-1.5">
               {all.map((p) => (
-                <li key={p.id}>
-                  <label className="flex items-start gap-3 px-3 py-1.5 text-sm hover:bg-ink/6">
+                <li key={p.id} className="flex items-center pr-3 text-sm hover:bg-ink/6">
+                  <label className="flex min-w-0 flex-1 items-start gap-3 py-1.5 pr-3 pl-3">
                     <input type="checkbox" checked={picked.includes(p.id)} onChange={() => toggle(p.id)} className="mt-0.5 size-4 shrink-0 accent-ink" />
                     <span className="min-w-0 flex-1"><span className="font-medium">{p.name}</span><span className="block truncate text-[13px] text-soft" title={p.path}>{placeOf(p.path)?.folder ?? p.path}</span></span>
                   </label>
+                  {chosen.length > 1 && (chosen[0].id === p.id ? (
+                    <span className="shrink-0 px-2 text-[13px] font-medium">Agents start here</span>
+                  ) : picked.includes(p.id) && (
+                    <button type="button" aria-label={`Start agents in ${p.name}`} onClick={() => setPicked([p.id, ...picked.filter((x) => x !== p.id)])} className="h-7 shrink-0 rounded-md px-2 text-[13px] text-soft hover:bg-ink/8 hover:text-ink">Start here</button>
+                  ))}
                 </li>
               ))}
               {!all.length && <li className="px-3 py-1.5 text-sm text-soft">You haven't used any folders yet. Add the first one below.</li>}
             </ul>
             {host ? <p className="mt-2 text-[13px] leading-snug text-soft">These are the folders you've used on this computer. Pick another one for a new chat first, and it shows up here.</p> : <Button className="mt-2" onClick={add}>Add a folder</Button>}
-            {chosen.length > 1 && (
-              <div className="mt-4 flex items-center gap-3 text-sm">
-                <span className="font-medium">Agents start in</span>
-                <Select className="w-60" label="Agents start in" value={chosen[0].id} choices={chosen.map((p) => ({ value: p.id, name: p.name }))} onPick={(p) => setPicked([p, ...chosen.map((c) => c.id).filter((c) => c !== p)])} />
-              </div>
-            )}
             {id && <p className="mt-4 text-[13px] leading-snug text-soft">Chats you've already started here get these folders with their next message. Ones in a separate copy keep the folders they have.</p>}
           </>
         )}
