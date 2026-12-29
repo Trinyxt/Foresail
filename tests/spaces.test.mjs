@@ -190,3 +190,21 @@ test("an old chat that's moved to a workspace keeps its conversation and gets th
   moveToFolder("c", store.folderFor("s"));
   assert.equal(chat("c").projectId, "far");
 });
+
+test("folders can live inside a workspace and move back out", async () => {
+  setUp({ projectId: "app" });
+  const { layoutSidebar, moveFolderTo, deleteFolder } = await server.ssrLoadModule("/src/lib/folders.ts");
+  const spaceFolder = store.folderFor("s");
+  store.useStore.setState((s) => ({ folders: [...s.folders, { id: "f1", name: "Notes" }] }));
+  store.patchThread("c", () => ({ folder: "f1" }));
+  moveFolderTo("f1", spaceFolder);
+  const state = () => store.useStore.getState();
+  const entries = () => layoutSidebar(state().threads, state().folders).entries;
+  assert.deepEqual(
+    entries().map((e) => (e.kind === "folder" ? `folder:${e.folder.name}@${e.depth}` : e.kind === "thread" ? `thread:${e.depth}` : e.kind)),
+    ["folder:shop@0", "folder:Notes@1", "thread:2", "label"],
+  );
+  // Deleting the workspace folder brings nested folders back to top level.
+  deleteFolder(spaceFolder);
+  assert.equal(state().folders.find((f) => f.id === "f1").parentId, undefined);
+});

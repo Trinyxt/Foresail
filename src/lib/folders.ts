@@ -11,19 +11,21 @@ const FEW = 5;
 export type Entry =
   /** `depth` is how many steps further in it sits, and `kids` the chats under it. */
   | { kind: "thread"; key: string; y: number; thread: Head; lane: number; folder?: string; depth: number; kids: Head[] }
-  /** A closed folder has one wire for everything inside. */
-  | { kind: "folder"; key: string; y: number; folder: Folder; threads: Head[]; lane?: number; height: number }
-  | { kind: "empty"; key: string; y: number; folder: string }
+  /** A closed folder has one wire for everything inside. `depth` is 1 when it sits inside a workspace. */
+  | { kind: "folder"; key: string; y: number; folder: Folder; threads: Head[]; lane?: number; height: number; depth: number }
+  | { kind: "empty"; key: string; y: number; folder: string; depth: number }
   /** `of` is the folder or chat that has more. */
   | { kind: "more"; key: string; y: number; of: string; folder?: string; depth: number; hidden: number }
   | { kind: "label"; key: "pinned" | "rest"; y: number };
+
+export const isSpaceFolder = (f: Folder, projects = useStore.getState().projects) => projects.some((p) => p.id === f.projectId && p.folders);
 
 /** Folders made for a project only show while they have chats. A workspace always shows, since someone made it. */
 export function visibleFolders(threads: Head[], folders: Folder[]) {
   const under = new Set([...kidsOf(threads).values()].flat().map((t) => t.id));
   const used = new Set(threads.filter((t) => !t.settled && !t.pinned && !under.has(t.id)).map((t) => t.folder));
   const { projects } = useStore.getState();
-  return folders.filter((f) => !f.projectId || used.has(f.id) || projects.some((p) => p.id === f.projectId && p.folders));
+  return folders.filter((f) => !f.projectId || used.has(f.id) || isSpaceFolder(f, projects));
 }
 
 /** Where everything in the sidebar goes: pinned chats, then folders, then the rest. `opened` are the chats on screen, `full` the folders showing everything. */
@@ -52,8 +54,8 @@ export function layoutSidebar(threads: Head[], all: Folder[], opened: string[] =
     entries.push({ kind: "more", key: `${of} more`, y, of, folder, depth, hidden: all.length - shown.length });
     y += ROW;
   };
-  const add = (thread: Head, folder?: string) => {
-    const depth = folder ? 1 : 0;
+  const add = (thread: Head, folder?: string, baseDepth = 1) => {
+    const depth = folder ? baseDepth : 0;
     const mine = put(thread, depth, folder);
     if (thread.folded || !mine.length) return;
     const shown = few(mine, thread.id);
@@ -68,24 +70,38 @@ export function layoutSidebar(threads: Head[], all: Folder[], opened: string[] =
   if (pinned.length) label("pinned");
   pinned.forEach((t) => add(t));
   if (pinned.length && folders.length) y += 12;
-  for (const folder of folders) {
-    const inside = open.filter((t) => !t.pinned && t.folder === folder.id);
-    const everyone = inside.flatMap((t) => [t, ...(kids.get(t.id) ?? [])]);
-    const head: Entry = { kind: "folder", key: folder.id, y, folder, threads: everyone, height: ROW };
+  const projects = useStore.getState().projects;
+  const spaceIds = new Set(folders.filter((f) => isSpaceFolder(f, projects)).map((f) => f.id));
+  const direct = (folderId: string) => open.filter((t) => !t.pinned && t.folder === folderId);
+  const expand = (all: Head[]) => all.flatMap((t) => [t, ...(kids.get(t.id) ?? [])]);
+  const addFolder = (folder: Folder, depth: number): Head[] => {
+    const children = spaceIds.has(folder.id) ? folders.filter((f) => f.parentId === folder.id && !spaceIds.has(f.id)) : [];
+    const inside = direct(folder.id);
+    const childHeads = children.flatMap((c) => direct(c.id));
+    const everyone = expand([...inside, ...childHeads]);
+    const head: Entry = { kind: "folder", key: folder.id, y, folder, threads: everyone, height: ROW, depth };
     entries.push(head);
     y += ROW;
     if (folder.closed) {
-      if (inside.length) head.lane = laneOf(inside[0]);
+      const first = inside[0] ?? childHeads[0];
+      if (first) head.lane = laneOf(first);
     } else {
+      for (const child of children) addFolder(child, depth + 1);
+      const chatDepth = depth + 1;
       const shown = few(inside, folder.id, (t) => [t, ...(kids.get(t.id) ?? [])].some((k) => k.status !== "idle" || k.unread || opened.includes(k.id)));
-      shown.forEach((t) => add(t, folder.id));
-      more(inside, shown, folder.id, 1, folder.id);
-      if (!inside.length) {
-        entries.push({ kind: "empty", key: `${folder.id} empty`, y, folder: folder.id });
+      shown.forEach((t) => add(t, folder.id, chatDepth));
+      more(inside, shown, folder.id, chatDepth, folder.id);
+      if (!inside.length && !children.length) {
+        entries.push({ kind: "empty", key: `${folder.id} empty`, y, folder: folder.id, depth: chatDepth });
         y += ROW;
       }
     }
     head.height = y - head.y;
+    return everyone;
+  };
+  for (const folder of folders) {
+    if (folder.parentId && spaceIds.has(folder.parentId) && !spaceIds.has(folder.id)) continue;
+    addFolder(folder, 0);
   }
   const rest = open.filter((t) => !t.pinned && !(t.folder && known.has(t.folder)));
   // Also there with nothing under it, as the place to drop a chat that's leaving its folder.
@@ -127,9 +143,27 @@ export function moveUnder(threadId: string, to: string) {
   set((s) => ({ threads: s.threads.map((t) => (t.id === parent.id ? { ...t, folded: false } : t.id === threadId || t.parentId === threadId ? { ...t, ...moved(t, parent.folder), parentId: parent.id, folder: parent.folder, pinned: false, folded: undefined } : t)) }));
 }
 
-/** The chats inside go back to the list. */
+/** The chats inside go back to the list, and any folders inside move up to the top level. */
 export function deleteFolder(id: string) {
-  set((s) => ({ folders: s.folders.filter((f) => f.id !== id), threads: s.threads.map((t) => (t.folder === id ? { ...t, folder: undefined } : t)) }));
+  set((s) => ({
+    folders: s.folders.filter((f) => f.id !== id).map((f) => (f.parentId === id ? { ...f, parentId: undefined } : f)),
+    threads: s.threads.map((t) => (t.folder === id ? { ...t, folder: undefined } : t)),
+  }));
+}
+
+/** Moves a folder inside a workspace folder, or back to the top level when `parentId` is undefined. */
+export function moveFolderTo(id: string, parentId: string | undefined) {
+  if (id === parentId) return;
+  const { folders, projects } = get();
+  const folder = folders.find((f) => f.id === id);
+  if (!folder || isSpaceFolder(folder, projects)) return;
+  if (parentId) {
+    const target = folders.find((f) => f.id === parentId);
+    if (!target || !isSpaceFolder(target, projects)) return;
+  }
+  set((s) => ({
+    folders: s.folders.map((f) => (f.id === id ? { ...f, parentId } : parentId && f.id === parentId ? { ...f, closed: false } : f)),
+  }));
 }
 
 export function placeFolder(id: string, at: number) {
@@ -156,7 +190,8 @@ export function startDrag(e: React.PointerEvent, kind: Drag["kind"], id: string,
     if (box && e.clientY < box.top + 28) list!.scrollTop -= 10;
     else if (box && e.clientY > box.bottom - 28) list!.scrollTop += 10;
     const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-drop]")?.dataset.drop ?? null;
-    set({ drag: { kind, id, label, x: e.clientX, y: e.clientY, over: kind === "folder" && !over ? null : over } });
+    const nested = kind === "folder" && !!get().folders.find((f) => f.id === id)?.parentId;
+    set({ drag: { kind, id, label, x: e.clientX, y: e.clientY, over: kind === "folder" && !over && !nested ? null : over } });
   };
   const end = () => {
     removeEventListener("pointermove", move);
@@ -177,7 +212,17 @@ export function startDrag(e: React.PointerEvent, kind: Drag["kind"], id: string,
     setTimeout(() => removeEventListener("click", swallow, true));
     if (!drag || drag.over === null) return;
     if (kind === "thread") moveToFolder(id, drag.over || undefined);
-    else if (drag.over !== id) placeFolder(id, folders.findIndex((f) => f.id === drag.over));
+    else if (!drag.over) moveFolderTo(id, undefined);
+    else if (drag.over !== id) {
+      const target = folders.find((f) => f.id === drag.over);
+      const source = folders.find((f) => f.id === id);
+      const projects = get().projects;
+      if (target && source && isSpaceFolder(target, projects) && !isSpaceFolder(source, projects)) moveFolderTo(id, target.id);
+      else {
+        if (source?.parentId) moveFolderTo(id, target?.parentId);
+        placeFolder(id, folders.findIndex((f) => f.id === drag.over));
+      }
+    }
   };
   const keys = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !dragging) return;
