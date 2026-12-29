@@ -1,0 +1,85 @@
+# Chats
+
+[All guides](README.md)
+
+## Choose what an agent may do
+
+Click the shield button under the message box and pick one:
+
+| | |
+| --- | --- |
+| **Ask first** | Checks with you before it edits files or runs commands |
+| **Allow edits** | Edits files freely, but asks about commands |
+| **Auto** | Decides for itself what's risky enough to ask about |
+| **Full access** | Never asks |
+
+When it asks, press **Allow** or **Decline** in the chat.
+
+Codex can't stop and ask, so **Ask first** only lets it read. Gemini, OpenCode and other agents use their own settings instead.
+
+## Agree on a plan first
+
+1. Press **+** next to the message box and turn on **Plan first**, or type `/plan` and your task.
+2. Send your message. The agent looks into it and writes a plan, without changing anything.
+3. Press **Go ahead**, or **Keep planning** and say what should be different.
+
+To have it ask you questions first, type `/grill-me` and what you want to build.
+
+## Show an agent a file or picture
+
+- **A file in the project:** type `@` and part of its name, then pick it.
+- **A file anywhere else:** type `@` and its path, like `@C:\`. Files in Downloads, Desktop and Documents show up by name too.
+- **A picture or any other file:** drop it on the chat, paste it, or press **+** and choose **Attach files**.
+
+## Correct an agent while it works
+
+1. Type your message and send it. It waits until the agent is done.
+2. If it can't wait, press **Send now** next to it.
+
+Claude reads it before its next step. Other agents are stopped, and carry on with your message in mind.
+
+## Stop an agent, and carry on later
+
+- **Stop:** press **Esc** in the message box, or the stop button.
+- **Carry on:** press the play button in the empty message box.
+
+## Change the model or how hard it thinks
+
+Under the message box, click the agent's name to change the agent or model, and the effort next to it to change how hard it thinks. You can do this in the middle of a chat. `/model` and `/effort` open the same menus.
+
+Higher effort takes longer and uses up your limits faster.
+
+## Ask something on the side
+
+Type `/btw` and your question. It opens in a side chat on the right, and the agent in the main chat keeps working.
+
+## Run a terminal command
+
+- **One command:** start your message with `!`, like `!git status`. The agent sees the result with your next message.
+- **A whole terminal:** press **Ctrl+J**. Every chat has its own, already in the right folder.
+
+## Find a chat
+
+Press **Ctrl+K** and type. It looks through names and everything that was said, and takes you to that message.
+
+## Keep the sidebar tidy
+
+Right-click a chat to rename, pin, archive or delete it, or to move it to a folder. You can also drag chats onto folders.
+
+**For lots of chats at once:**
+
+1. Press **Select chats** at the top of the sidebar, or **Ctrl+click** one. **Shift+click** selects every chat up to another one.
+2. Archive or delete them at the bottom of the sidebar.
+
+Archived chats are at the bottom of the list, and you can take them out again.
+
+## Put a chat in its own window
+
+Right-click it and choose **Open in its own window**, or type `/window`. Do the same to put it back.
+
+To see two chats in one window, right-click the second and choose **Open beside this one**.
+
+## Save or copy a chat
+
+- `/export` saves it as a file in your Downloads folder.
+- `/fork` makes a copy, so you can try something else without losing where you were.

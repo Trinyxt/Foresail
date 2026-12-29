@@ -1,5 +1,6 @@
-import { CaretLeft, CaretRight, Check, GitBranch, ListChecks, Paperclip, TreeStructure, UsersThree, X, type Icon } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, GitBranch, ListChecks, Paperclip, TreeStructure, UsersThree, X, type Icon } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
+import { Submenu } from "./Submenu";
 import { Option } from "./ui";
 
 /** Ways to work that are off until they're turned on. */
@@ -11,32 +12,13 @@ const WAYS = {
 } satisfies Record<string, { icon: Icon; name: string; hint: string }>;
 
 export interface Way { id: keyof typeof WAYS; on: boolean; set: (on: boolean) => void }
-/** Something with choices of its own, which open in the same menu. */
+/** Something with choices of its own, which open in a menu beside this one. */
 export interface Page { icon: Icon; name: string; now: string; body: (close: () => void) => ReactNode }
 
 /** What the "+" by the message box opens. */
 export function MoreMenu({ close, onAttach, ways, pages }: { close: () => void; onAttach: () => void; ways: Way[]; pages: Page[] }) {
-  const [at, setAt] = useState<string>();
-  const root = useRef<HTMLDivElement>(null);
-  const was = useRef(at);
-  const page = pages.find((p) => p.name === at);
-  useEffect(() => {
-    if (was.current === at) return;
-    // Back on the one it was opened from.
-    const from = !at && [...root.current!.querySelectorAll<HTMLElement>("[data-page]")].find((e) => e.dataset.page === was.current)?.querySelector<HTMLElement>("[data-option]");
-    was.current = at;
-    (from || root.current!.querySelector<HTMLElement>("[data-option][aria-checked=true]") || root.current!.querySelector<HTMLElement>("[data-option]"))?.focus();
-  }, [at]);
-
-  if (page)
-    return (
-      <div ref={root}>
-        <div className="mb-1.5 border-b border-line pb-1.5"><Option onSelect={() => setAt(undefined)}><CaretLeft size={14} className="shrink-0" /> {page.name}</Option></div>
-        {page.body(close)}
-      </div>
-    );
   return (
-    <div ref={root}>
+    <div>
       <Option onSelect={() => (close(), onAttach())}><Paperclip size={16} className="shrink-0" /> Attach files</Option>
       {ways.length > 0 && <div className="mt-1.5 border-t border-line pt-1.5">
         {ways.map(({ id, on, set }) => {
@@ -45,9 +27,7 @@ export function MoreMenu({ close, onAttach, ways, pages }: { close: () => void; 
         })}
       </div>}
       {pages.length > 0 && <div className="mt-1.5 border-t border-line pt-1.5">
-        {pages.map(({ icon: Icon, name, now }) => (
-          <div key={name} data-page={name}><Option onSelect={() => setAt(name)}><Icon size={16} className="shrink-0" /><span className="shrink-0">{name}</span><span className="min-w-0 flex-1 truncate text-right font-normal text-soft">{now}</span><CaretRight size={12} className="shrink-0 text-soft" /></Option></div>
-        ))}
+        {pages.map(({ icon: Icon, name, now, body }) => <Submenu key={name} label={name} icon={<Icon size={16} className="-mr-0.5" />} note={now} width={290}>{body(close)}</Submenu>)}
       </div>}
     </div>
   );

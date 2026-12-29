@@ -1,0 +1,43 @@
+# Tokens and limits
+
+[All guides](README.md)
+
+## See what a chat uses
+
+1. Click the token count at the top of the chat.
+2. Press **See what uses them** for a list, largest first. Some have a link to where you can switch them off.
+
+## See how close you are to your limits
+
+Look at the bottom of the sidebar. It shows how much of your Claude, Codex and Gemini limits is left and when they reset, plus any resets you've saved up in Codex.
+
+## Stop a chat at a limit
+
+Type `/limit` and a number, like `/limit 2M` or `/limit 500k`. The chat stops there and asks if it may go on. `/limit off` takes it away.
+
+[Goals](goals-and-checks.md#keep-an-agent-going-until-its-done) and [bosses](several-agents.md#use-a-boss) have limits of their own, in **General** in Settings.
+
+## Shrink a long chat
+
+An agent reads the whole chat again for every step, so long chats cost more. Type `/compact` to have it carry on from a short summary. You can still read everything.
+
+Foresail offers this by itself when a chat gets long. Press **Shrink it** to accept.
+
+## Use cheap models for small work
+
+Click the model and choose **Automatic**. The agent's cheapest model reads your message, and picks a cheap model for small work and a strong one for hard work. A chat that gets stuck moves up.
+
+To choose which models it uses, press **Ctrl+,** and open **Models**.
+
+## Carry on after a usage limit
+
+You don't have to do anything. The chat waits, and carries on when your limit resets, as long as Foresail is open.
+
+Don't want to wait? Press **Carry on now**, or **Use another agent** to hand it over.
+
+## More ways to use fewer tokens
+
+- Turn off tools and skills nobody uses, under **Tools** and **Skills** in Settings.
+- [Run your tests by themselves](goals-and-checks.md#run-your-tests-by-themselves), so the agent doesn't have to.
+- Point at files with `@`, so the agent doesn't have to look for them.
+- Start a new chat for a new subject.

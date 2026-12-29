@@ -1,5 +1,10 @@
 # What's new
 
+## 0.26.3 (2026-12-29)
+
+- Runs on and Profile, behind the + button, open in a menu beside it, like More models does
+- New how-to guides for everything Foresail does, on its GitHub page
+
 ## 0.26.2 (2026-12-29)
 
 - A calmer message box. It only shows what you're using, on one line. Files, Plan first, Team, Boss, Separate copy, profiles and the computer it runs on are behind the + button, and the ones you turn on show next to it

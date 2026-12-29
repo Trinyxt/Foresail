@@ -3,7 +3,7 @@ import { CaretRight } from "@phosphor-icons/react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 /** A row in a menu that opens another menu beside it. */
-export function Submenu({ label, icon, note, children }: { label: string; icon?: ReactNode; note?: ReactNode; children: ReactNode }) {
+export function Submenu({ label, icon, note, width = 240, children }: { label: string; icon?: ReactNode; note?: ReactNode; width?: number; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const row = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -78,6 +78,7 @@ export function Submenu({ label, icon, note, children }: { label: string; icon?:
           popover="manual"
           role="menu"
           aria-label={label}
+          style={{ width }}
           onKeyDown={(e) => {
             const all = options();
             const at = all.indexOf(e.currentTarget.ownerDocument.activeElement as HTMLElement);
@@ -89,7 +90,7 @@ export function Submenu({ label, icon, note, children }: { label: string; icon?:
             e.preventDefault();
             e.stopPropagation();
           }}
-          className="fixed m-0 max-h-[min(420px,70vh)] w-60 overflow-y-auto rounded-xl bg-raised p-1.5 text-ink shadow-lift ring-1 ring-line [inset:auto]"
+          className="fixed m-0 max-h-[min(420px,70vh)] overflow-y-auto rounded-xl bg-raised p-1.5 text-ink shadow-lift ring-1 ring-line [inset:auto]"
         >
           {children}
         </div>

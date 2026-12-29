@@ -1,0 +1,25 @@
+# Privacy
+
+[All guides](README.md)
+
+Your chats and settings stay on your PC. What you send goes to the agent you picked, under that company's terms.
+
+## Where things are kept
+
+| What | Where |
+| --- | --- |
+| Chats and settings | `%APPDATA%\Foresail` |
+| API keys, hidden keys and SSH passwords | Windows Credential Manager |
+| Separate copies of projects | `.foresail\worktrees` in your user folder |
+| Files from chats without a folder | `.foresail\chats` in your user folder |
+| Files you attach to a chat over SSH | `.foresail/files` on that computer |
+
+## When Foresail goes online
+
+- **GitHub:** to look for updates and download them. Also for checks on a pull request a chat opened, through GitHub's own `gh`.
+- **The phone relay:** only if you turn on **Remote**. Messages are encrypted between your PC and phone, so the relay can't read them, and it doesn't keep them.
+- **Services you added an API key for:** to list their models.
+- **Pictures from the web:** when an agent puts one in a reply.
+- **Computers you add over SSH:** when you work on them.
+
+Agents go online by themselves too, and so do tools you add.

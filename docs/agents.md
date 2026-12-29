@@ -1,0 +1,107 @@
+# Set up agents
+
+[All guides](README.md)
+
+Everything in Settings opens with **Ctrl+,**.
+
+## Add an agent
+
+Claude Code, Codex, Gemini and OpenCode show up by themselves once they're installed. For anything else:
+
+1. In a new chat, press **Add** next to the agents.
+2. Press **Add an agent**.
+3. Type its name and the command that starts it, such as `aider`.
+4. Under **How it talks**, choose **Plain text**, unless it takes the same options as Claude Code or Codex.
+5. Press **Add agent**.
+
+## Use your own API key
+
+This works with any service made for Claude Code or Codex, such as OpenRouter.
+
+1. In a new chat, press **Add** next to the agents, then **Add a provider with your key**.
+2. Pick the provider. For one that isn't listed, choose **Another** and type its server address.
+3. Paste your key and press **Add provider**.
+4. Pick the model it uses unless you choose another.
+
+Its models are found by themselves if the service lists them. If they have no effort button, look in the service's documentation for the address that lists reasoning levels, and put it under **Reasoning levels address**.
+
+Your key is kept in Windows Credential Manager and only sent to that service. You still need Claude Code or Codex installed, because they do the work.
+
+## Tell Claude how to act
+
+1. Open **Instructions** in Settings.
+2. Pick **Every chat** or one project.
+3. Write what you want, such as "Keep answers short" or "Ask before deleting anything".
+
+It counts from your next message, in chats you've already started too. For other agents, use a [profile](#save-a-setup-as-a-profile).
+
+## Save a setup as a profile
+
+A profile is an agent, model, effort and instructions under one name, like "Reviewer".
+
+1. Open **Profiles** in Settings and press **Add a profile**.
+2. Fill it in and save.
+3. In a new chat, press **+**, open **Profile** and pick it. In a chat you've started, click the agent's name.
+
+## Give agents a tool
+
+Add an MCP tool once, and Claude, Codex and OpenCode can all use it.
+
+1. Open **Tools** in Settings and press **Add a tool**. **Copy one from Claude** takes one you already have there.
+2. Choose whether it's a program on this computer or a service on the web.
+3. Paste the command or address from its documentation. Put keys under **Add a key** or **Add a header**, not in the command.
+4. Press **Add tool**.
+
+Every tool that's on can cost tokens in every message. Foresail points out the ones nobody uses.
+
+## Give agents a skill
+
+A skill is a set of instructions an agent picks up when a job calls for it.
+
+1. Put the skill's folder in `.claude\skills` in your user folder.
+2. Start a new chat. Every agent can use it by itself, or when you type `/` and its name.
+
+Turn off the ones you don't need under **Skills** in Settings.
+
+## Give agents a key without showing it
+
+For keys that commands need, such as a test key for Stripe.
+
+1. Type `/key`, or open **Keys** in Settings.
+2. Pick **Every chat** or one project.
+3. Type a name, such as `STRIPE_TEST_KEY`, paste the key and press **Add key**.
+
+Agents are only told the name, and the commands they run can use the key. If it gets printed, the chat shows `[hidden]`. An agent can still read it when it runs something with it, so only add keys it may use.
+
+They stay on your PC, so chats over SSH don't get them.
+
+## Read or change project notes
+
+Agents write down what they find out about a project, and every new chat there starts with it.
+
+Open **Notes** in Settings and pick the project. Change or remove any line, or add your own. You can turn notes off there too.
+
+## Change the look
+
+- **Colours:** open **General** in Settings. Pick one look for light and one for dark.
+- **Size:** it's in the same place.
+- **An agent's wire:** in a new chat, press **Add** next to the agents, then click a wire.
+
+## What works with which agent
+
+Foresail can only do what each agent's own command allows.
+
+| | Claude | Codex | Gemini | OpenCode | Others |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| Chats, split view, undo, goals | Yes | Yes | Yes | Yes | Yes |
+| Side questions, profiles, skills | Yes | Yes | Yes | Yes | Yes |
+| Stops to ask you first | Yes | No | No | No | No |
+| Teams | Yes | Yes | Yes | No | No |
+| Subagents | Yes | Yes | No | No | No |
+| Stop a single subagent | Yes | No | No | No | No |
+| Can be a boss | Yes | Yes | No | No | No |
+| Starts subchats, messages other chats | Yes | Yes | No | Yes | No |
+| Tools set up in Foresail | Yes | Yes | No | Yes | No |
+| Work over SSH | Yes | Yes | No | Yes | No |
+| Shows your account's limits | Yes | Yes | Yes | No | No |
+| Your instructions from Settings | Yes | No | No | No | No |
