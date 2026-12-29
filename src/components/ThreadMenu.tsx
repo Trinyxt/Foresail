@@ -1,5 +1,7 @@
+import { winOf } from "../lib/frames";
+import { frontWindow, inOwnWindow, openWindow, putBack } from "../lib/windows";
 import { placeName } from "../lib/places";
-import { Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, ArrowBendDownRight, ArrowBendUpLeft, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
+import { AppWindow, Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, ArrowBendDownRight, ArrowBendUpLeft, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { deleteFolder, moveToFolder, moveUnder, newFolder, patchFolder, placeFolder, visibleFolders } from "../lib/folders";
@@ -36,11 +38,12 @@ function Item({ icon, children, run, danger, checked }: { icon?: ReactNode; chil
 
 function Shell({ x, y, label, children }: { x: number; y: number; label: string; children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
-  const before = useRef(document.activeElement as HTMLElement | null);
+  const before = useRef(frontWindow().document.activeElement as HTMLElement | null);
   const [top, setTop] = useState(y);
 
-  useLayoutEffect(() => setTop(Math.max(8, Math.min(y, innerHeight - root.current!.offsetHeight - 8))), [y]);
+  useLayoutEffect(() => setTop(Math.max(8, Math.min(y, winOf(root.current).innerHeight - root.current!.offsetHeight - 8))), [y]);
   useEffect(() => {
+    const w = winOf(root.current);
     // Without the ones in a menu that's open beside it.
     const items = () => [...root.current!.querySelectorAll<HTMLElement>("button")].filter((b) => !b.closest("[popover]"));
     items()[0].focus();
@@ -54,18 +57,18 @@ function Shell({ x, y, label, children }: { x: number; y: number; label: string;
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
       const all = items();
-      const at = all.indexOf(document.activeElement as HTMLElement);
+      const at = all.indexOf(w.document.activeElement as HTMLElement);
       all[(at + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length].focus();
     };
-    addEventListener("pointerdown", outside);
-    addEventListener("keydown", keys);
-    addEventListener("resize", close);
-    addEventListener("blur", close);
+    w.addEventListener("pointerdown", outside);
+    w.addEventListener("keydown", keys);
+    w.addEventListener("resize", close);
+    w.addEventListener("blur", close);
     return () => {
-      removeEventListener("pointerdown", outside);
-      removeEventListener("keydown", keys);
-      removeEventListener("resize", close);
-      removeEventListener("blur", close);
+      w.removeEventListener("pointerdown", outside);
+      w.removeEventListener("keydown", keys);
+      w.removeEventListener("resize", close);
+      w.removeEventListener("blur", close);
     };
   }, []);
   return (
@@ -76,7 +79,7 @@ function Shell({ x, y, label, children }: { x: number; y: number; label: string;
       initial={{ opacity: 0, scale: 0.96 }}
       animate={{ opacity: 1, scale: 1 }}
       transition={{ type: "spring", stiffness: 600, damping: 38 }}
-      style={{ width: WIDTH, left: Math.max(8, Math.min(x, innerWidth - WIDTH - 8)), top, transformOrigin: "top left" }}
+      style={{ width: WIDTH, left: Math.max(8, Math.min(x, frontWindow().innerWidth - WIDTH - 8)), top, transformOrigin: "top left" }}
       className="fixed z-50 rounded-xl bg-raised p-1.5 shadow-lift ring-1 ring-line"
     >
       {children}
@@ -107,7 +110,8 @@ function ThreadItems({ thread, place }: { thread: Head; place: "row" | "title" }
           </div>
         </Submenu>
       )}
-      {together ? <Item icon={<Columns size={16} />} run={() => leaveSplit(thread.id)}>Take out of split view</Item> : open && open !== thread.id && <Item icon={<Columns size={16} />} run={() => openBeside(thread.id)}>Open beside this one</Item>}
+      {together ? <Item icon={<Columns size={16} />} run={() => leaveSplit(thread.id)}>Take out of split view</Item> : open && open !== thread.id && !inOwnWindow(thread.id) && <Item icon={<Columns size={16} />} run={() => openBeside(thread.id)}>Open beside this one</Item>}
+      {inOwnWindow(thread.id) ? <Item icon={<AppWindow size={16} />} run={() => putBack(thread.id)}>Put back in the main window</Item> : <Item icon={<AppWindow size={16} />} run={() => void openWindow(thread.id).catch(console.error)}>Open in its own window</Item>}
       {hasCopy(thread, projects) && <Item icon={<DownloadSimple size={16} />} run={() => useStore.setState({ comparing: thread.id })}>Bring into project</Item>}
       <Item icon={<Archive size={16} />} run={() => archive(thread.id, !thread.settled)}>{thread.settled ? "Take out of archive" : "Archive"}</Item>
       {place === "row" && <Item icon={<CheckSquare size={16} />} run={() => startSelecting([thread.id])}>Select</Item>}

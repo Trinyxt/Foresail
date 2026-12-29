@@ -1,4 +1,5 @@
 /** Sample threads for looking at the interface in a browser. Never part of the built app. */
+import { own } from "./frames";
 import type { Handlers, Native } from "./native";
 import type { Item, Thread } from "./types";
 
@@ -200,6 +201,10 @@ export const demo: Native = {
   removeUploads: async () => {},
   pruneUploads: async () => {},
   setZoom: async () => {},
+  readSkill: async () => "",
+  chatWindow: async (id, what) => void (what === "close" && own.get(id)?.close()),
+  expectWindow: async () => {},
+  onChatWindowClosed: async (closed) => void setInterval(() => own.forEach((w, id) => w.closed && closed(id)), 300),
   previewReady: async () => false,
   previewWay: async (_, port) => port,
   previewSuggest: async () => "npm run dev",
@@ -231,7 +236,7 @@ export const demo: Native = {
   saveToolSecrets: async () => {},
   removeToolSecrets: async () => {},
   adoptTool: async () => ({ command: "npx", args: ["-y", "sample-tool"], secrets: ["API_KEY"] }),
-  claudeExtras: async () => ({ codex: [{ name: "docs-search", on: true }, { name: "browser", on: true }], tools: ["playwright", "photoshop"], skills: [{ folder: "frontend-design", name: "frontend-design", hint: "Guidance for distinctive visual design." }] }),
+  claudeExtras: async () => ({ codex: [{ name: "docs-search", on: true }, { name: "browser", on: true }], tools: ["playwright", "photoshop"], skills: ([{ folder: "frontend-design", name: "frontend-design", hint: "Guidance for distinctive visual design." }] as { folder: string; name: string; hint: string }[]).map((s, i) => ({ ...s, from: [i % 3 === 2 ? "codex" as const : "claude" as const], path: `C:\\Users\\you\\.claude\\skills\\${s.folder}\\SKILL.md` })) }),
   providerModels: async () => null,
   providerEfforts: async () => null,
   providerSave: async () => ({ status: 401, body: "" }),

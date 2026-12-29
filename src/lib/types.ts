@@ -79,6 +79,10 @@ export interface Profile {
 }
 
 export interface Skill {
+  /** Whose folders it's in. `agents` is the one several agents share. */
+  from: ("claude" | "codex" | "agents")[];
+  /** Its SKILL.md. */
+  path: string;
   folder: string;
   name: string;
   hint: string;
@@ -178,6 +182,8 @@ export interface Project {
   checks?: string;
   /** What agents found out about it, one to a line. */
   notes?: string;
+  /** The names of the keys its agents can use. What they are is never here. */
+  keys?: string[];
   /** The command that gets a separate copy ready, and the files git leaves out that it needs. */
   setup?: string;
   copies?: string[];
@@ -320,6 +326,8 @@ export interface Thread {
   profileId?: string;
   /** Which instructions each agent has been told, for those that only hear them in a message. */
   briefed?: Record<string, string>;
+  /** Which keys each agent was told it has, for those that only hear it in a message. */
+  toldKeys?: Record<string, string>;
   /** How many tokens it may use before it stops to ask. */
   budget?: number;
   /** Hands work out to chats of its own, checks it and puts it together. */

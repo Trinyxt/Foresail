@@ -10,6 +10,7 @@ import { CompareDialog } from "./components/CompareDialog";
 import { PlaceDialog } from "./components/PlaceDialog";
 import { UndoDialog } from "./components/UndoDialog";
 import { DeleteDialog, ThreadMenu } from "./components/ThreadMenu";
+import { InFront, OwnWindows } from "./components/OwnWindows";
 import { Panes } from "./components/Panes";
 import { TopBar } from "./components/TopBar";
 import { Voyage } from "./components/Voyage";
@@ -38,6 +39,7 @@ export default function App() {
 
 function Main() {
   const { ready, view, theme, sidebar } = usePick("ready", "view", "theme", "sidebar");
+  const [menuOpen, deleting, undoing, placing, comparing] = [useStore((s) => !!s.menu), useStore((s) => !!s.deleting), useStore((s) => !!s.undoing), useStore((s) => !!s.placing), useStore((s) => !!s.comparing)];
   const zoom = useStore((s) => s.settings.zoom);
   const looks = useStore((s) => s.settings.looks);
 
@@ -131,11 +133,12 @@ function Main() {
         <LeadWire />
       </div>
       <Palette />
-      <ThreadMenu />
-      <DeleteDialog />
-      <UndoDialog />
-      <PlaceDialog />
-      <CompareDialog />
+      <OwnWindows />
+      <InFront when={menuOpen}><ThreadMenu /></InFront>
+      <InFront when={deleting}><DeleteDialog /></InFront>
+      <InFront when={undoing}><UndoDialog /></InFront>
+      <InFront when={placing}><PlaceDialog /></InFront>
+      <InFront when={comparing}><CompareDialog /></InFront>
       <Settings />
     </MotionConfig>
   );

@@ -1,5 +1,6 @@
 'use client';
 
+import { winOf } from '../../lib/frames';
 import {
   useEffect,
   useId,
@@ -500,7 +501,7 @@ function Counter({
         alive = false;
       };
     }
-    const observer = new ResizeObserver(measure);
+    const observer = new (winOf(row).ResizeObserver)(measure);
     observer.observe(row);
     return () => {
       alive = false;
@@ -528,7 +529,7 @@ function Counter({
       spin();
       return undefined;
     }
-    const observer = new IntersectionObserver(
+    const observer = new (winOf(root).IntersectionObserver)(
       entries => {
         if (!entries.some(entry => entry.isIntersecting)) return;
         observer.disconnect();

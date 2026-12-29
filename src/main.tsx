@@ -1,3 +1,5 @@
+import "./lib/frames";
+import { connectWindows } from "./lib/windows";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
@@ -24,6 +26,7 @@ connect()
   .then(restore)
   .then(giveKeys)
   .then(connectAlerts)
+  .then(connectWindows)
   .then(connectTray)
   .then(() => (keepUpdated(), findAgents(), watchChats(), connectGithub(), connectRemote()));
 

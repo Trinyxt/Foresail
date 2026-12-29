@@ -5,6 +5,8 @@ import { usualModel } from "./providers";
 import { probe } from "./runner";
 import { useStore } from "./store";
 import { profileOf } from "./profiles";
+import { keysNote } from "./keys";
+import { skillsNote } from "./skills";
 import { toolOn, toolsFor } from "./tools";
 import type { Agent, Thread, Tool } from "./types";
 
@@ -38,7 +40,7 @@ export function claudeArgs(agent: Agent, off: { tools?: string[]; skills?: boole
 export function chatArgs(agent: Agent, thread: Thread, note = "") {
   const { settings, tools, extras, projects, found } = get();
   const off = allTools(tools, extras.tools).map((t) => t.name).filter((n) => !toolOn(n, settings.tools));
-  const rules = [note, settings.instructions, projects.find((p) => p.id === thread.projectId)?.instructions, profileOf(thread, agent)?.instructions].map((r) => r && r.trim()).filter(Boolean).join("\n\n");
+  const rules = [note, skillsNote(agent, thread.cwd), keysNote(thread), settings.instructions, projects.find((p) => p.id === thread.projectId)?.instructions, profileOf(thread, agent)?.instructions].map((r) => r && r.trim()).filter(Boolean).join("\n\n");
   // Installed through npm, Claude is a batch file, and those can't be given more than one line.
   const oneLine = /\.(cmd|bat)$/i.test(found[agent.command] ?? "");
   return [

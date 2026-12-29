@@ -1,3 +1,4 @@
+import { winOf } from "../lib/frames";
 import { Check, Copy } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useStore } from "../lib/store";
@@ -26,7 +27,7 @@ export function CopyButton({ label, text, className = "" }: { label: string; tex
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <button type="button" aria-label={copied ? "Copied" : label} title={copied ? "Copied" : label} onClick={() => navigator.clipboard.writeText(text()).then(() => setCopied(true))} className={`grid size-7 shrink-0 place-items-center rounded-md text-soft transition hover:bg-ink/8 hover:text-ink ${className}`}>
+    <button type="button" aria-label={copied ? "Copied" : label} title={copied ? "Copied" : label} onClick={(e) => winOf(e.currentTarget).navigator.clipboard.writeText(text()).then(() => setCopied(true))} className={`grid size-7 shrink-0 place-items-center rounded-md text-soft transition hover:bg-ink/8 hover:text-ink ${className}`}>
       {copied ? <Check size={15} weight="bold" /> : <Copy size={15} />}
     </button>
   );
@@ -67,6 +68,7 @@ export function Popover({ label, trigger, children, up: usual = true, align = "l
 
   useEffect(() => {
     if (!open) return;
+    const w = winOf(root.current);
     const items = () => [...(root.current?.querySelectorAll<HTMLElement>("[data-option]") ?? [])];
     (root.current?.querySelector<HTMLElement>("[data-focus]") ?? root.current?.querySelector<HTMLElement>("[data-option][aria-checked=true]") ?? items()[0])?.focus();
     const outside = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
@@ -75,18 +77,18 @@ export function Popover({ label, trigger, children, up: usual = true, align = "l
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
       const all = items();
-      const at = all.indexOf(document.activeElement as HTMLElement);
+      const at = all.indexOf(w.document.activeElement as HTMLElement);
       all[(at + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
     };
-    addEventListener("pointerdown", outside);
-    addEventListener("keydown", keys);
+    w.addEventListener("pointerdown", outside);
+    w.addEventListener("keydown", keys);
     // It was measured for the window as it was.
     const resized = () => setOpen(false);
-    addEventListener("resize", resized);
+    w.addEventListener("resize", resized);
     return () => {
-      removeEventListener("resize", resized);
-      removeEventListener("pointerdown", outside);
-      removeEventListener("keydown", keys);
+      w.removeEventListener("resize", resized);
+      w.removeEventListener("pointerdown", outside);
+      w.removeEventListener("keydown", keys);
     };
   }, [open]);
 
@@ -101,6 +103,7 @@ export function Popover({ label, trigger, children, up: usual = true, align = "l
         onClick={() => {
           if (!open) onOpen?.();
           // Moved sideways when it would run past the edge of the window, or of the chats in split view.
+          const { innerWidth, innerHeight } = winOf(root.current);
           const box = root.current!.getBoundingClientRect();
           const edge = root.current!.closest("[data-panes]")?.getBoundingClientRect() ?? { left: 0, right: innerWidth };
           // Never taller than the space there is. With hardly any, it opens the other way.

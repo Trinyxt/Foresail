@@ -103,7 +103,36 @@ pub fn find_commands(commands: Vec<String>) -> HashMap<String, Option<String>> {
         .collect()
 }
 
-fn pump(app: AppHandle, run: String, stream: &'static str, source: impl std::io::Read + Send + 'static) -> thread::JoinHandle<()> {
+/// What to look for in an agent's output, and what to show instead, so a key it prints doesn't end up in the chat.
+#[derive(Clone, Default)]
+struct Hidden(Vec<(String, String)>);
+
+impl Hidden {
+    fn new(vars: &HashMap<String, String>) -> Self {
+        let mut all = Vec::new();
+        for (name, value) in vars.iter().filter(|(_, v)| v.len() >= 6) {
+            let shown = format!("[hidden {name}]");
+            // Most agents write JSON, where some characters look different. A command's output can be JSON inside of that.
+            let mut seen = value.clone();
+            for _ in 0..3 {
+                if !all.iter().any(|(v, _)| *v == seen) {
+                    all.push((seen.clone(), shown.clone()));
+                }
+                let quoted = serde_json::to_string(&seen).unwrap_or_default();
+                seen = quoted.trim_start_matches('"').strip_suffix('"').unwrap_or(&seen).to_string();
+            }
+        }
+        // A key can be part of a longer one.
+        all.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
+        Self(all)
+    }
+
+    fn hide(&self, line: String) -> String {
+        self.0.iter().fold(line, |line, (value, shown)| if line.contains(value) { line.replace(value, shown) } else { line })
+    }
+}
+
+fn pump(app: AppHandle, hidden: Hidden, run: String, stream: &'static str, source: impl std::io::Read + Send + 'static) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut reader = BufReader::new(source);
         let mut buf = Vec::new();
@@ -113,6 +142,7 @@ fn pump(app: AppHandle, run: String, stream: &'static str, source: impl std::io:
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
                     let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
+                    let line = hidden.hide(line);
                     let _ = app.emit("agent-line", Line { run: run.clone(), stream, line });
                 }
             }
@@ -153,6 +183,7 @@ pub fn agent_start(
     }
     let mut input = input;
     let mut cmd;
+    let mut hidden = Hidden::default();
     if let Some(at) = &place {
         // Keys saved on this PC don't leave it.
         if server.is_some() || secrets.is_some_and(|s| !s.is_empty()) {
@@ -172,7 +203,9 @@ pub fn agent_start(
             cmd.env_remove(name);
         }
         cmd.envs(env.unwrap_or_default());
-        cmd.envs(crate::tools::variables(&app, secrets.unwrap_or_default())?);
+        let vars = crate::tools::variables(&app, secrets.unwrap_or_default())?;
+        hidden = Hidden::new(&vars);
+        cmd.envs(vars);
         if let Some(token) = &bridge {
             cmd.env(crate::bridge::GIVEN, app.state::<crate::bridge::Bridge>().open(&app, token, &run)?);
         }
@@ -195,8 +228,8 @@ pub fn agent_start(
     let child = Arc::new(Mutex::new(child));
     let registry = agents.inner().clone();
 
-    let out = pump(app.clone(), run.clone(), "out", stdout);
-    let err = pump(app.clone(), run.clone(), "err", stderr);
+    let out = pump(app.clone(), hidden.clone(), run.clone(), "out", stdout);
+    let err = pump(app.clone(), hidden, run.clone(), "err", stderr);
 
     // Before the input goes in, which can take as long as the agent likes. It can be stopped from here on.
     registry.0.lock().unwrap().insert(run.clone(), Running { child: child.clone(), stdin: None, pid, host: host.clone() });
@@ -256,5 +289,19 @@ pub fn agent_stop(agents: State<'_, Agents>, run: String) {
             crate::ssh::stop(host, &run);
         }
         kill_tree(r.pid, &r.child);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hides_keys_an_agent_prints() {
+        let hidden = Hidden::new(&HashMap::from([("A_KEY".into(), "abc\"12345".into()), ("LONG".into(), "abc\"12345xyz".into()), ("TINY".into(), "ab".into())]));
+        assert_eq!(hidden.hide("it is abc\"12345, ab".into()), "it is [hidden A_KEY], ab");
+        let line = serde_json::json!({ "out": serde_json::json!({ "k": "abc\"12345xyz" }).to_string(), "k": "abc\"12345" }).to_string();
+        let shown = hidden.hide(line);
+        assert!(!shown.contains("12345") && shown.contains("[hidden LONG]") && shown.contains("[hidden A_KEY]"), "{shown}");
     }
 }

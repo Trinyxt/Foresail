@@ -1,5 +1,6 @@
 'use client';
 
+import { winOf } from '../../lib/frames';
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type RefObject } from 'react';
 
 export type GradualBlurPosition = 'top' | 'bottom' | 'left' | 'right';
@@ -158,7 +159,7 @@ const GradualBlur = ({
     }
     const scroller = findScroller(container, root, target, vertical);
     if (!scroller) return undefined;
-    const element = scroller instanceof Element ? scroller : null;
+    const element = scroller && 'ownerDocument' in scroller ? scroller : null;
     const start = edge === 'top' || edge === 'left';
 
     const update = () => {
@@ -187,7 +188,7 @@ const GradualBlur = ({
     const source = element ?? window;
     source.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
-    const observer = element && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    const observer = element && typeof ResizeObserver !== 'undefined' ? new (winOf(element).ResizeObserver)(update) : null;
     if (observer && element) {
       observer.observe(element);
       if (element.firstElementChild) observer.observe(element.firstElementChild);

@@ -1,3 +1,4 @@
+import { OwnMark } from "./OwnWindows";
 import { Archive, ArrowClockwise, CaretRight, Check, CheckSquare, DotsThree, Folder, FolderOpen, FolderPlus, GearSix, MagnifyingGlass, Minus, Moon, NotePencil, Plugs, SidebarSimple, Sun, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
@@ -86,6 +87,7 @@ const Row = memo(function Row({ thread, agent, project, selected, depth, kids, n
             <div className="pointer-events-none absolute inset-0 flex items-center gap-2 px-2.5 text-left text-sm">
               <span id={`row-${thread.id}`} className={`min-w-0 truncate ${loud ? "font-semibold" : ""}`}>{thread.title}</span>
               {kids > 0 && <button type="button" aria-expanded={!thread.folded} aria-label={`Subchats of ${thread.title}`} title={thread.folded ? "Show subchats" : "Hide subchats"} onClick={() => patchThread(thread.id, () => ({ folded: !thread.folded }))} className="pointer-events-auto -mx-1 grid size-6 shrink-0 place-items-center rounded-md text-soft hover:bg-ink/10 hover:text-ink"><CaretRight size={11} weight="bold" className={`transition-transform ${thread.folded ? "" : "rotate-90"}`} /></button>}
+              <OwnMark id={thread.id} />
               <span className="flex-1" />
               {/* Chats in split view share a title, so the agent tells them apart. */}
               {thread.group && agent && <span className="max-w-20 shrink-0 truncate text-[13px] text-soft">{agent}</span>}

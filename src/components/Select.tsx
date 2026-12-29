@@ -1,3 +1,4 @@
+import { winOf } from "../lib/frames";
 import { CaretDown, Check, MagnifyingGlass } from "@phosphor-icons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
@@ -40,6 +41,7 @@ export function Select<T extends string | number>({ label, value, choices, onPic
   useLayoutEffect(() => {
     const el = list.current;
     if (!open || !el) return;
+    const { innerWidth, innerHeight } = winOf(el);
     el.showPopover();
     const box = button.current!.getBoundingClientRect();
     const below = innerHeight - box.bottom - 16;
@@ -63,18 +65,19 @@ export function Select<T extends string | number>({ label, value, choices, onPic
 
   useEffect(() => {
     if (!open) return;
+    const w = winOf(button.current);
     const away = (e: Event) => {
       const target = e.target as Node;
       if (!list.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
     };
     const resized = () => setOpen(false);
-    addEventListener("pointerdown", away, true);
-    addEventListener("scroll", away, true);
-    addEventListener("resize", resized);
+    w.addEventListener("pointerdown", away, true);
+    w.addEventListener("scroll", away, true);
+    w.addEventListener("resize", resized);
     return () => {
-      removeEventListener("pointerdown", away, true);
-      removeEventListener("scroll", away, true);
-      removeEventListener("resize", resized);
+      w.removeEventListener("pointerdown", away, true);
+      w.removeEventListener("scroll", away, true);
+      w.removeEventListener("resize", resized);
     };
   }, [open]);
 

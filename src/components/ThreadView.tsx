@@ -1,3 +1,5 @@
+import { winOf } from "../lib/frames";
+import { useOwn } from "./OwnWindows";
 import { ArrowClockwise, ArrowCounterClockwise, ArrowDown, CaretRight, ChatsCircle, PencilSimple, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -41,6 +43,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
   const agents = useStore((s) => s.agents);
   const settings = useStore((s) => s.settings);
   const terminal = useStore((s) => !!s.terminals[id]);
+  const own = useOwn();
   const [away, setAway] = useState(false);
   const agent = agents.find((a) => a.id === thread?.agentId);
   const team = !!agent && canTeam(agent) && !!thread?.team;
@@ -60,6 +63,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
       <div className="flex min-w-0 flex-1 flex-col">
       <section className="relative flex min-h-0 flex-1 flex-col px-6">
         <div className="relative flex min-h-0 flex-1 flex-col">
+          {own && <div aria-hidden className="pointer-events-none absolute inset-0 z-10"><div className="mx-auto h-full max-w-[760px]"><span className="block h-full w-[3px] rounded-t-full" style={{ marginLeft: 18.5, background: agent?.color ?? "var(--line)" }} /></div></div>}
           <Conversation thread={thread} color={agent?.color ?? "var(--line)"} away={away} setAway={setAway} />
           <GradualBlur position="bottom" height="3.5rem" strength={1} layers={5} zIndex={5} />
           <AnimatePresence>
@@ -250,8 +254,9 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
   // The search in the page only finds what's there.
   useEffect(() => {
     const find = (e: KeyboardEvent) => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && setAway(true) === undefined && setFrom(0);
-    addEventListener("keydown", find);
-    return () => removeEventListener("keydown", find);
+    const w = winOf(scroller.current);
+    w.addEventListener("keydown", find);
+    return () => w.removeEventListener("keydown", find);
   }, []);
 
   return (

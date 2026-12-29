@@ -46,6 +46,9 @@ In a version like 0.14.2:
 - **Subagents.** `/swarm` splits a big task between lots of subagents. A panel on the side shows what each is doing, step by step. They can use a cheaper model than the chat, which you pick in Settings.
 - **Subchats.** Start a chat under another one, and they stay together in the sidebar. Agents can start them too, for work that can happen at the same time, and hear back when it's done.
 - **Boss chats.** Give one chat a big job. It splits it between other chats, checks their work and puts it together, and only asks you what it has to. They share a token limit, and the boss reads their replies in one go to use less of it.
+- **Skills for every agent.** Set up a skill once, for Claude or Codex, and every agent can use it.
+- **Hidden keys.** Agents can use a key without it being in the chat. They only get its name, and Windows keeps the rest.
+- **Chats in their own window.** Put one on your other screen while you work in the rest.
 - **Second opinions.** Have another company's model check what an agent changed, with one click. It only gets your messages and the changes, so it's cheap, and the agent can fix what it finds.
 - **Chats that talk to each other.** An agent can look up your other chats, read them and send them messages, whichever agent they use. It can't get another chat to do something it isn't allowed to do itself. There's a switch for it in Settings.
 - **On another computer.** Pick a folder on a Linux or macOS computer you can reach over SSH, and agents work on its files, terminal and Git. Nothing has to be installed there, because the agents stay on your PC. Everything goes through one connection that stays open, so firewalls that limit how often you connect aren't a problem. Pick it under "Runs on", for a new chat or one you've already started. Keys, passphrases and passwords all work.
@@ -104,7 +107,8 @@ Foresail can only do what each agent's command allows.
 | Tools set up in Foresail | Yes | Yes | No | OpenCode only |
 | Start subchats, message other chats, boss chats | Yes | Yes | No | OpenCode only |
 | Work on another computer | Yes | Yes | No | OpenCode only |
-| Your own instructions and skills | Yes | No | No | No |
+| Your own instructions | Yes | No | No | No |
+| Your own skills | Yes | Yes | Yes | Yes |
 
 ## Commands
 
@@ -119,6 +123,8 @@ Type `/` in the message box to see them all, along with the agent's own.
 | `/plan` | Agree on a plan before anything is changed |
 | `/grill-me` | Have the agent ask you questions before it starts |
 | `/review` | Look for bugs in the changes |
+| `/window` | Open the chat in its own window, or put it back |
+| `/key` | Give agents a key without putting it in the chat |
 | `/second-opinion` | Have another model look at the changes |
 | `/commit`, `/pr` | Have the agent commit the changes or open a pull request |
 | `/diff`, `/branch` | Show the changes, or list and start branches |
@@ -145,7 +151,7 @@ Start a message with `!` to run a terminal command yourself, like `!git status`.
 
 ## Privacy
 
-Your chats and settings stay on your PC, in `%APPDATA%\Foresail`. API keys are kept in Windows Credential Manager. What you send goes to the agent you picked, under that company's terms.
+Your chats and settings stay on your PC, in `%APPDATA%\Foresail`. API keys, and the ones you hide from chats, are kept in Windows Credential Manager. An agent can still read a hidden key when it runs something with it, so only give it ones it may use. What you send goes to the agent you picked, under that company's terms.
 
 Foresail itself only goes online for these:
 

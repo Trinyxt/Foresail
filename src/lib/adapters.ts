@@ -9,6 +9,8 @@ import { allowedEffort } from "./catalog";
 import { addItem, closeOpenItems, patchItem, patchThread, threadById, uid, useStore } from "./store";
 import { addStep, findHelper, lastAsk, patchDeep, patchHelper, took, wrote, type Helper } from "./helpers";
 import { BLOCKED } from "./team";
+import { keysFor, keysNews } from "./keys";
+import { skillsNote } from "./skills";
 import { takesTools, toolsFor } from "./tools";
 import type { Agent, Attachment, Filled, Item, Question, TeamRole, Thread, Tokens } from "./types";
 
@@ -176,6 +178,12 @@ const fill = (threadId: string, agentId: string, filled: Filled | undefined) =>
 
 const effortFor = (thread: Thread, agent: Agent) => allowedEffort(thread.effort, agent, thread.model, useStore.getState().catalogs);
 
+/** What goes in front of a message for agents that can't be told any other way. `remembers` is whether it was told before. */
+function preface(thread: Thread, agent: Agent, note: string | undefined, remembers = false) {
+  const all = [!remembers && note, !remembers && skillsNote(agent, thread.cwd), keysNews(thread, agent, remembers)].filter(Boolean);
+  return all.length ? `${all.join("\n\n")}\n\n---\n\n` : "";
+}
+
 /* ---- Claude Code: JSON lines both ways, so it can stop and ask ---- */
 
 /** Claude says it has finished, but a subagent it wasn't waiting for is about to make it carry on. */
@@ -322,7 +330,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
 
   return {
     // Without this they only send which tools they use, not what they write. Older versions ignore it.
-    start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, secrets: tools.secrets, bridge: tools.bridge, ...server, env: { ...server.env, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" } },
+    start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, secrets: [...keysFor(thread), ...tools.secrets], bridge: tools.bridge, ...server, env: { ...server.env, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" } },
     say(id, words, files, images) {
       unread.add(id);
       return native.write(run, JSON.stringify({ type: "user", uuid: id, priority: "next", message: withPictures(withFiles(words, pathsToMention(files)), files, images) }));
@@ -537,7 +545,7 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
   if (away) args.push("-c", "features.shell_tool=false");
   for (const f of files) if (f.image) args.push(`--image=${f.path}`);
   args.push("-");
-  const full = (way && !session ? `${noteFor({ threadId: id, role })}\n\n---\n\n` : "") + withFiles(prompt, pathsToMention(files));
+  const full = preface(thread, agent, way && noteFor({ threadId: id, role }), !!session) + withFiles(prompt, pathsToMention(files));
   const helpers = followHelpers(id, agent.id, cwd, heard);
   /** What it took since the last time that was counted, going by the running total of its session. */
   const since = (total: Tokens) => {
@@ -556,7 +564,7 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
   let over = false;
 
   return {
-    start: { args, input: session || fresh ? full : catchUp(thread, full), keepOpen: false, secrets: tools.secrets, bridge: tools.bridge, ...serverFor(agent) },
+    start: { args, input: session || fresh ? full : catchUp(thread, full), keepOpen: false, secrets: [...keysFor(thread), ...tools.secrets], bridge: tools.bridge, ...serverFor(agent) },
     line(raw) {
       const m = parse(raw);
       if (!m) return;
@@ -621,12 +629,12 @@ function plain({ run, thread, agent, prompt, files, role }: TurnContext): Turn {
   const text = live(thread.id, "text", agent.id);
   const viaArgs = agent.args.some((a) => a.includes("{prompt}"));
   const way = takesTools(agent) ? openBridge({ run, threadId: thread.id, agent, role }) : undefined;
-  const words = (way ? `${noteFor({ threadId: thread.id, role })}\n\n---\n\n` : "") + withFiles(prompt, files.map((f) => f.there ?? f.source ?? f.path));
+  const words = preface(thread, agent, way && noteFor({ threadId: thread.id, role })) + withFiles(prompt, files.map((f) => f.there ?? f.source ?? f.path));
   // Windows takes about 32,000 characters on a command line.
   const full = role === "check" ? words : catchUp(thread, words, viaArgs ? Math.min(24_000, 29_000 - words.length) : undefined);
   const { env, secrets, bridge } = toolsFor(agent, way);
   return {
-    start: { env, secrets, bridge, args: [...(isAgy(agent) ? [...agyArgs(agent, thread.model, effortFor(thread, agent)), ...(role === "code" ? agyCoderArgs(agent) : [])] : []), ...agent.args.map((a) => a.replaceAll("{prompt}", full).replaceAll("{model}", thread.model))], input: viaArgs ? null : full, keepOpen: false },
+    start: { env, secrets: [...keysFor(thread), ...secrets], bridge, args: [...(isAgy(agent) ? [...agyArgs(agent, thread.model, effortFor(thread, agent)), ...(role === "code" ? agyCoderArgs(agent) : [])] : []), ...agent.args.map((a) => a.replaceAll("{prompt}", full).replaceAll("{model}", thread.model))], input: viaArgs ? null : full, keepOpen: false },
     // eslint-disable-next-line no-control-regex
     line: (raw) => text.append(raw.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "") + "\n"),
   };

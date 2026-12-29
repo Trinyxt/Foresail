@@ -1,3 +1,4 @@
+import { docOf, inApp, inOwnWindow } from "./windows";
 import { ADAPTERS, sideRun, type Turn } from "./adapters";
 import { chatArgs, claudeArgs } from "./claude";
 import { brief, checksNote, checksOf, checksResult, failedNote, fixChecks, lastCheck, mistyped, type Check } from "./checks";
@@ -443,7 +444,7 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     const why = [error, last?.kind === "error" && last.text, printed?.kind === "text" && printed.text].filter(Boolean).join("\n");
     const goalNow = entry.goal && { ...entry.goal, spent: (entry.goal.spent ?? 0) + (tokens ? totalOf(tokens) : 0) };
     const until = failed && !stopped && whose ? limitEnds(why, entry.limitEnds, limits[whose]) : undefined;
-    const looking = view.page === "thread" && panesOf(view.id, threads).some((t) => t.id === threadId) && document.hasFocus();
+    const looking = inOwnWindow(threadId) ? docOf(threadId).hasFocus() : view.page === "thread" && panesOf(view.id, threads).some((t) => t.id === threadId) && document.hasFocus();
     patchThread(threadId, (t) => ({
       status: failed && !until ? "failed" : "idle",
       limited: until ? { until, agentId: whose!, message: resumes ?? { text, display, goal: goalNow, files, from } } : undefined,
@@ -507,7 +508,7 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     // From the next message on. The agent that's running keeps the model it has.
     stepUp(threadId, "the same thing kept failing");
     if (say) say(id, nudge(what, stuck.times), [], {}).catch(() => {});
-    else if (!document.hasFocus()) native.notify(threadId, threadById(threadId)!.title.slice(0, 160), `May be stuck. The same thing has failed ${stuck.times} times.`).catch(() => {});
+    else if (!inApp()) native.notify(threadId, threadById(threadId)!.title.slice(0, 160), `May be stuck. The same thing has failed ${stuck.times} times.`).catch(() => {});
   };
   if (!agent) return finish("The agent this chat used has been removed. Pick another one below.");
 

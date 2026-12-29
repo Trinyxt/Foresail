@@ -1,5 +1,11 @@
 # What's new
 
+## 0.25.0 (2026-12-29)
+
+- Skills work with every agent. Set one up for Claude or Codex and the others can use it too, by themselves or when you type `/` and its name. Each new chat gets a short list of them, about 1,000 tokens at most. Turn off the ones you don't need, or sharing altogether, in Settings, Skills
+- Hidden keys. Give agents a key without pasting it into the chat, in Settings, Keys, or with `/key`. They're only told its name, and the commands they run can use it. Windows keeps the key itself, and if an agent prints it, the chat shows `[hidden]` instead. For every chat, or for one project
+- Chats in their own window. Pick "Open in its own window" in a chat's menu, or type `/window`, and put it on your other screen. It keeps working if you close it or hide the main window
+
 ## 0.24.1 (2026-12-29)
 
 - The buttons below the message box, such as Team and Boss, have more space between them

@@ -1,11 +1,16 @@
 //! What the person has set up for Claude Code themselves: the names of their tools, and their skills.
 
 use serde::Serialize;
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 use tauri::{AppHandle, Manager};
 
 #[derive(Serialize)]
 pub struct Skill {
+    from: Vec<&'static str>,
+    path: String,
     folder: String,
     name: String,
     hint: String,
@@ -65,23 +70,68 @@ fn field(text: &str, key: &str) -> Option<String> {
     Some(value.trim_matches(['"', '\'']).to_string())
 }
 
-fn skills(dir: &Path) -> Vec<Skill> {
-    let mut found: Vec<Skill> = fs::read_dir(dir)
+/// Where each agent keeps the person's skills. The last is shared by several.
+fn places(home: &Path) -> [(&'static str, PathBuf); 3] {
+    [("claude", home.join(".claude").join("skills")), ("codex", codex_home(home).join("skills")), ("agents", home.join(".agents").join("skills"))]
+}
+
+fn codex_home(home: &Path) -> PathBuf {
+    std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".codex"))
+}
+
+/// All of them. One that's in several places is listed once, with every place.
+fn all_skills(places: &[(&'static str, PathBuf)]) -> Vec<Skill> {
+    let mut all: Vec<Skill> = Vec::new();
+    for (from, dir) in places {
+        for skill in skills(from, dir) {
+            match all.iter_mut().find(|s| s.folder == skill.folder) {
+                Some(had) => had.from.push(from),
+                None => all.push(skill),
+            }
+        }
+    }
+    all.sort_by(|a, b| a.folder.cmp(&b.folder));
+    all
+}
+
+/// A text file from inside a skill's own folder, and nowhere else.
+fn read_inside(places: &[(&'static str, PathBuf)], path: &str, file: &str) -> Result<String, String> {
+    let gone = || format!("There's no {file} in that skill.");
+    let folder = Path::new(path).parent().ok_or_else(gone)?;
+    if !places.iter().any(|(_, dir)| folder.parent() == Some(dir)) {
+        return Err(gone());
+    }
+    let folder = folder.canonicalize().map_err(|_| gone())?;
+    let at = folder.join(file).canonicalize().map_err(|_| gone())?;
+    if !at.starts_with(&folder) || at.metadata().map_or(true, |m| !m.is_file() || m.len() > 400_000) {
+        return Err(gone());
+    }
+    fs::read_to_string(at).map_err(|_| gone())
+}
+
+#[tauri::command(async)]
+pub fn skill_read(app: AppHandle, path: String, file: String) -> Result<String, String> {
+    read_inside(&places(&app.path().home_dir().map_err(|e| e.to_string())?), &path, &file)
+}
+
+fn skills(from: &'static str, dir: &Path) -> Vec<Skill> {
+    fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|entry| {
-            let text = fs::read_to_string(entry.path().join("SKILL.md")).ok()?;
+            let path = entry.path().join("SKILL.md");
+            let text = fs::read_to_string(&path).ok()?;
             let folder = entry.file_name().to_string_lossy().to_string();
             Some(Skill {
+                from: vec![from],
+                path: path.display().to_string(),
                 name: field(&text, "name").unwrap_or_else(|| folder.clone()),
                 hint: field(&text, "description").unwrap_or_default(),
                 folder,
             })
         })
-        .collect();
-    found.sort_by(|a, b| a.folder.cmp(&b.folder));
-    found
+        .collect()
 }
 
 #[tauri::command(async)]
@@ -92,14 +142,30 @@ pub fn claude_extras(app: AppHandle) -> Result<Extras, String> {
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .and_then(|v| Some(v.get("mcpServers")?.as_object()?.keys().cloned().collect()))
         .unwrap_or_default();
-    let codex = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".codex"));
-    let codex = fs::read_to_string(codex.join("config.toml")).map(|t| codex_tools(&t)).unwrap_or_default();
-    Ok(Extras { tools, codex, skills: skills(&home.join(".claude").join("skills")) })
+    let codex = fs::read_to_string(codex_home(&home).join("config.toml")).map(|t| codex_tools(&t)).unwrap_or_default();
+    Ok(Extras { tools, codex, skills: all_skills(&places(&home)) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_every_agents_skills_and_reads_only_those() {
+        let home = std::env::temp_dir().join(format!("foresail-skills-{}", std::process::id()));
+        let at = [("claude", home.join("a")), ("codex", home.join("b"))];
+        for (dir, name) in [("a", "tides"), ("b", "tides"), ("b", "knots")] {
+            fs::create_dir_all(home.join(dir).join(name)).unwrap();
+            fs::write(home.join(dir).join(name).join("SKILL.md"), format!("---\nname: {name}\ndescription: About {name}\n---\n")).unwrap();
+        }
+        fs::write(home.join("secret.txt"), "no").unwrap();
+        let all = all_skills(&at);
+        assert_eq!(all.iter().map(|s| (s.name.as_str(), s.from.clone())).collect::<Vec<_>>(), [("knots", vec!["codex"]), ("tides", vec!["claude", "codex"])]);
+        assert!(read_inside(&at, &all[0].path, "SKILL.md").unwrap().contains("About knots"));
+        assert!(read_inside(&at, &all[0].path, "../../secret.txt").is_err());
+        assert!(read_inside(&at, &home.join("x/SKILL.md").display().to_string(), "SKILL.md").is_err());
+        fs::remove_dir_all(home).unwrap();
+    }
 
     #[test]
     fn finds_codex_tools() {

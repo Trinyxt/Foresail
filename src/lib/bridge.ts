@@ -5,6 +5,7 @@ import { bossOf, patchItem, patchThread, addItem, threadById, uid, useStore } fr
 import { closePage, hasPageTools, LOOK, lookNote } from "./look";
 import { bossNote, canKeep, hasChatTools, KEEP, TALK, talkNote } from "./talk";
 import { pagesOf } from "./preview";
+import { lentTo, READ_SKILL } from "./skills";
 import type { Agent, Item, TeamRole, Thread } from "./types";
 
 type Json = any;
@@ -53,7 +54,7 @@ const seesPages = (thread: Thread, role?: TeamRole) => hasPageTools() && role !=
 export function toolsOf({ threadId, agent, role }: Pick<Caller, "threadId" | "agent" | "role">): OwnTool[] {
   const thread = threadById(threadId);
   if (!thread) return [];
-  return [...(isAfar(thread.cwd) ? AFAR.filter((t) => t.reads || !(role ? role === "plan" : thread.plan) || agent.driver === "claude") : []), ...(seesPages(thread, role) ? LOOK.filter((t) => t.reads || !(role ? role !== "code" : thread.plan)) : []), ...(!role && (hasChatTools() || bossOf(thread)) ? TALK.filter((t) => t.name !== KEEP || canKeep(thread)) : [])];
+  return [...(isAfar(thread.cwd) ? AFAR.filter((t) => t.reads || !(role ? role === "plan" : thread.plan) || agent.driver === "claude") : []), ...(isAfar(thread.cwd) && lentTo(agent).length ? [READ_SKILL] : []), ...(seesPages(thread, role) ? LOOK.filter((t) => t.reads || !(role ? role !== "code" : thread.plan)) : []), ...(!role && (hasChatTools() || bossOf(thread)) ? TALK.filter((t) => t.name !== KEEP || canKeep(thread)) : [])];
 }
 
 /** What an agent has to know about where it is and what it can reach. */
@@ -160,6 +161,7 @@ export function describeOwn(name: string, input: Json): { label: string; detail:
   switch (name) {
     case "run_command": return { label: "Run", detail: text(input?.command) };
     case "read_file": return { label: "Read", detail: text(input?.path) };
+    case "read_skill": return { label: "Read skill", detail: [text(input?.name), text(input?.file)].filter(Boolean).join(", ") };
     case "write_file": return { label: "Write", detail: text(input?.path) };
     case "edit_file": return { label: "Edit", detail: text(input?.path) };
     case "search_files": return { label: "Search", detail: text(input?.pattern) };

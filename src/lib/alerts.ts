@@ -1,3 +1,4 @@
+import { inApp } from "./windows";
 import { atWhen, duration } from "../components/ui";
 import { lastCheck } from "./checks";
 import { native } from "./native";
@@ -45,7 +46,7 @@ export async function connectAlerts() {
     if (threadById(id)) (useStore.setState({ settingsOpen: false, palette: false, menu: null }), go({ page: "thread", id }));
   });
   useStore.subscribe((now, before) => {
-    if (now.threads === before.threads || document.hasFocus()) return;
+    if (now.threads === before.threads || inApp()) return;
     for (const { id, status } of now.threads) {
       const was = before.threads.find((t) => t.id === id)?.status;
       if (status === was || status === "working" || (was !== "working" && was !== "waiting")) continue;

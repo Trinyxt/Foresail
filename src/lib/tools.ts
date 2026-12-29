@@ -107,7 +107,7 @@ export function unusedTools() {
 }
 
 /** Names agents and the system need for themselves. */
-const TAKEN = /^(PATH|HOME|USERPROFILE|TEMP|TMP|SYSTEMROOT|COMSPEC|SHELL)$|^(ANTHROPIC|CLAUDE|OPENAI|CODEX|FORESAIL|OPENCODE)_/i;
+export const TAKEN = /^(PATH|HOME|USERPROFILE|TEMP|TMP|SYSTEMROOT|COMSPEC|SHELL)$|^(ANTHROPIC|CLAUDE|OPENAI|CODEX|FORESAIL|OPENCODE)_/i;
 
 /** What's wrong with a tool, if anything. */
 export function problemWithTool(tool: SharedTool, others: SharedTool[]) {

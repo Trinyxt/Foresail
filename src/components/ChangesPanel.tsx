@@ -11,7 +11,7 @@ import { Button, IconButton, sends } from "./ui";
 
 export const count = (patch: string, sign: "+" | "-") => patch.split("\n").filter((l) => l[0] === sign && !l.startsWith(sign.repeat(3))).length;
 
-export function ChangesPanel({ thread }: { thread: Head }) {
+export function ChangesPanel({ thread, onClose = () => useStore.setState({ panel: false }) }: { thread: Head; onClose?: () => void }) {
   const [changes, setChanges] = useState<Change[] | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -78,7 +78,7 @@ export function ChangesPanel({ thread }: { thread: Head }) {
             )}
             <span className="flex-1" />
             <IconButton label="Check again" onClick={refresh}><ArrowsClockwise size={16} /></IconButton>
-            <IconButton label="Close changes (Ctrl+D)" onClick={() => useStore.setState({ panel: false })}><X size={16} /></IconButton>
+            <IconButton label="Close changes (Ctrl+D)" onClick={onClose}><X size={16} /></IconButton>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto pb-3">
             {error ? <p className="px-5 text-sm text-soft">{error}</p> : changes?.length === 0 && <p className="px-5 text-sm text-soft">No uncommitted changes. Files the agent edits show up here.</p>}

@@ -4,7 +4,7 @@ import type { Filled, Item, SharedTool, Save, Server, Tokens } from "./types";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { appDataDir } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWebview, Webview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -145,6 +145,8 @@ const real = {
     await listen<{ id: string }>("terminal-ended", ({ payload }) => ended(payload.id));
   },
   claudeExtras: () => invoke<State["extras"]>("claude_extras"),
+  /** A file in one of the skill folders. */
+  readSkill: (path: string, file: string) => invoke<string>("skill_read", { path, file }),
   saveToolSecrets: (id: string, values: Record<string, string>) => invoke<void>("tool_secrets_save", { id, values }),
   removeToolSecrets: (id: string, names: string[]) => invoke<void>("tool_secrets_remove", { id, names }),
   /** Copies one of Claude Code's tools, with its keys going straight into safe keeping. */
@@ -164,6 +166,13 @@ const real = {
     await listen<string>("open-chat", ({ payload }) => open(payload));
   },
   /** Whether closing the window leaves the app in the tray. */
+  /** Does something with a chat's own window, or without an id, with the main one. */
+  chatWindow: (id: string, what: "show" | "focus" | "minimize" | "maximize" | "drag" | "title" | "zoom" | "close", zoom?: number, title?: string) => invoke<void>("chat_window", { id, what, zoom, title }),
+  /** Has the next window that asks for this address be a chat's. */
+  expectWindow: (id: string, address: string) => invoke<void>("chat_window", { id, what: "expect", address }),
+  async onChatWindowClosed(closed: (id: string) => void) {
+    await listen<string>("chat-window-closed", ({ payload }) => closed(payload));
+  },
   setTray: (on: boolean) => invoke<void>("tray_set", { on }),
   quit: () => invoke<void>("quit"),
   async onQuit(quit: () => void) {
@@ -210,8 +219,8 @@ const real = {
   pruneUploads: (keep: string[]) => invoke<void>("prune_uploads", { keep }),
   setZoom: (zoom: number) => getCurrentWebview().setZoom(zoom),
   /** Files dragged over the window, and where they are once dropped. */
-  onDrop: (over: (dragging: boolean) => void, drop: (paths: string[]) => void) =>
-    getCurrentWebview().onDragDropEvent(({ payload }) => {
+  onDrop: (over: (dragging: boolean) => void, drop: (paths: string[]) => void, own = "") =>
+    (own ? new Webview(getCurrentWindow(), `chat-${own}`, { skip: true } as never) : getCurrentWebview()).onDragDropEvent(({ payload }) => {
       if (payload.type === "enter") over(payload.paths.length > 0);
       if (payload.type === "leave" || payload.type === "drop") over(false);
       if (payload.type === "drop") drop(payload.paths);

@@ -1,3 +1,4 @@
+import { docOf } from "../lib/windows";
 import { ArrowUp, Trash, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -20,7 +21,7 @@ export function SideChat({ thread }: { thread: Head }) {
 
   const close = () => {
     useStore.setState({ aside: null });
-    document.querySelector<HTMLElement>(`[data-pane="${thread.id}"] [data-composer] textarea`)?.focus();
+    docOf(thread.id).querySelector<HTMLElement>(`[data-pane="${thread.id}"] [data-composer] textarea`)?.focus();
   };
   const ask = () => {
     if (!text.trim() || busy || !able) return;

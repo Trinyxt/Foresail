@@ -2,6 +2,8 @@ import { loadCommands } from "./models";
 import { expand } from "./prompts";
 import { askAside, send, startThreads } from "./runner";
 import { canReview, secondOpinion, whoToAsk } from "./second";
+import { docOf, inOwnWindow, openWindow, putBack, showChanges } from "./windows";
+import { lentTo, skillMessage } from "./skills";
 import { go, patchThread, setDraft, showSubagents, threadById, useStore } from "./store";
 import { runInTerminal } from "./terminals";
 import type { Agent, Attachment, Command, Thread } from "./types";
@@ -28,7 +30,7 @@ const HIDDEN = new Set([
   "reload-skills", "reload-plugins", "auto-mode-setup", "workflow-launch-exec", "extra-usage", "ultrareview", "debug",
 ]);
 
-const press = (id: string, label: string) => setTimeout(() => document.querySelector<HTMLElement>(`[data-pane="${id}"] [aria-label="${label}"]`)?.click());
+const press = (id: string, label: string) => setTimeout(() => docOf(id).querySelector<HTMLElement>(`[data-pane="${id}"] [aria-label="${label}"]`)?.click());
 const quote = (s: string) => (/^[\w:\\/.=,-]+$/.test(s) ? s : `'${s.replaceAll("'", "''")}'`);
 
 /** Only these can start subagents that are shown here. */
@@ -44,7 +46,8 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
     { name: "clear", hint: "Start fresh in a new chat, keeping this one", run: () => (setDraft({ projectId: thread.projectId, agentIds: [thread.agentId] }), go({ page: "home" })) },
     { name: "rename", hint: "Rename this chat", args: "[name]", run: (name) => (name ? patchThread(id, () => ({ title: name, titled: true })) : useStore.setState({ renaming: { id, place: "title" } })) },
     { name: "terminal", hint: "Open the terminal", run: () => useStore.setState((s) => ({ terminals: { ...s.terminals, [id]: true } })) },
-    { name: "changes", hint: "See what changed in the project", run: () => useStore.setState({ panel: true, aside: null, subagents: null }) },
+    { name: "window", hint: inOwnWindow(id) ? "Put this chat back in the main window" : "Open this chat in its own window", run: () => (inOwnWindow(id) ? putBack(id) : openWindow(id)) },
+    { name: "changes", hint: "See what changed in the project", run: () => (inOwnWindow(id) ? showChanges(id, true) : useStore.setState({ panel: true, aside: null, subagents: null })) },
     { name: "subagents", hint: "See what this chat's subagents are doing", run: () => showSubagents(id) },
     { ...GOAL, run: (rest) => runGoal(id, rest) },
     ...(swarms(agent) ? [{ ...SWARM, run: (rest: string) => rest.trim() && (sendCommand(id, `/swarm ${rest}`), showSubagents(id)) }] : []),
@@ -60,9 +63,11 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
     { name: "branch", hint: "List branches, or start a new one", args: "[name]", run: (name) => send(id, name.trim() ? `!git switch -c ${quote(name.trim())}` : "!git branch") },
     { name: "fork", hint: "Carry on from here in a new chat, keeping this one", args: "[name]", run: (name) => forkThread(id, name) },
     { name: "export", hint: "Save this chat as a file in Downloads", run: () => exportThread(id) },
+    { name: "key", hint: "Give the agent a key without putting it in the chat", run: () => useStore.setState({ settingsOpen: true, settingsPage: "Keys", palette: false }) },
+    ...lentTo(agent).map((s): AppCommand => ({ name: s.name, hint: s.hint, args: "[task]", spare: true, run: (rest) => { const { text, display } = skillMessage(s, rest, thread.cwd); send(id, text, [], undefined, { display }); } })),
     RESUME,
   ];
-  if (document.querySelector(`[data-pane="${id}"] [aria-label="Effort for ${agent?.name}"]`)) list.splice(2, 0, { name: "effort", hint: "Choose how hard it thinks", run: () => press(id, `Effort for ${agent!.name}`) });
+  if (docOf(id).querySelector(`[data-pane="${id}"] [aria-label="Effort for ${agent?.name}"]`)) list.splice(2, 0, { name: "effort", hint: "Choose how hard it thinks", run: () => press(id, `Effort for ${agent!.name}`) });
   // Claude has a real one, which frees up space.
   if (agent?.driver !== "claude") list.push({ name: "compact", hint: "Shrink the chat to a short summary, to save tokens", spare: true, run: () => shrink(id) });
   if (agent?.driver === "claude") {
@@ -88,6 +93,7 @@ function atStart(launch: Launch, agent: Agent | undefined): AppCommand[] {
     { name: "plan", hint: "Agree on a plan before anything is changed", args: "[task]", sends: true, run: (rest, files) => (setDraft({ plan: true }), rest.trim() ? launch(() => startThreads(rest.trim(), files)) : undefined) },
     { ...REVIEW, sends: true, run: begin("/review") },
     { ...GRILL, sends: true, run: begin("/grill-me") },
+    ...lentTo(agent).map((s): AppCommand => ({ name: s.name, hint: s.hint, args: "[task]", spare: true, sends: true, run: (rest, files) => launch(() => { const { draft, projects } = useStore.getState(); const message = skillMessage(s, rest, projects.find((p) => p.id === draft.projectId)?.path ?? ""); return startThreads(message.display!, files, undefined, () => message); }) })),
     RESUME,
   ];
 }

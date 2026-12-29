@@ -10,6 +10,7 @@ mod import_agy;
 mod import_codex;
 mod import_droid;
 mod notify;
+mod own;
 mod page;
 mod preview;
 mod project;
@@ -63,10 +64,12 @@ pub fn run() {
         .manage(undo::Snapshots::default())
         .manage(preview::Ways::default())
         .manage(tray::Stays::default())
+        .manage(own::Expected::default())
         .setup(|app| {
             if let Err(e) = notify::register(app.handle()) {
                 eprintln!("Couldn't set up alerts: {e}");
             }
+            own::make_main(app.handle())?;
             Ok(())
         })
         .invoke_handler(only_ours(tauri::generate_handler![
@@ -80,6 +83,7 @@ pub fn run() {
             bridge::bridge_answer,
             bridge::bridge_program,
             extras::claude_extras,
+            extras::skill_read,
             files::save_upload,
             files::read_upload,
             files::remove_uploads,
@@ -121,6 +125,7 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_end,
+            own::chat_window,
             page::page_ask,
             page::page_close,
             page::page_open,
@@ -159,6 +164,12 @@ pub fn run() {
         .run(|app, event| match event {
             // An agent's page isn't one of the app's own windows.
             RunEvent::WindowEvent { label, .. } if page::is_page(&label) => {}
+            // Nor is a chat's, which can close by itself.
+            RunEvent::WindowEvent { label, event, .. } if own::chat_of(&label).is_some() => match event {
+                WindowEvent::Destroyed => own::closed(app, own::chat_of(&label).unwrap()),
+                WindowEvent::Focused(true) => notify::clear(app),
+                _ => {}
+            },
             RunEvent::WindowEvent { event: WindowEvent::CloseRequested { api, .. }, .. } if tray::stays(app) => {
                 api.prevent_close();
                 tray::hide(app);
@@ -166,6 +177,7 @@ pub fn run() {
             RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => {
                 // Or they'd keep the app open with nothing to see.
                 page::close_all(app);
+                own::close_all(app);
                 updates::leave_soon();
             }
             RunEvent::ExitRequested { .. } => updates::leave_soon(),

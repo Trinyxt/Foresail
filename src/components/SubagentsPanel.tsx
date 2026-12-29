@@ -1,3 +1,4 @@
+import { docOf } from "../lib/windows";
 import { ArrowLeft, CaretRight, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -16,11 +17,11 @@ export function SubagentsPanel({ thread }: { thread: Head }) {
   const box = useRef<HTMLElement>(null);
   const close = () => {
     showSubagents(null);
-    document.querySelector<HTMLElement>(`[data-pane="${thread.id}"] [data-composer] textarea`)?.focus();
+    docOf(thread.id).querySelector<HTMLElement>(`[data-pane="${thread.id}"] [data-composer] textarea`)?.focus();
   };
   // So Escape works, and the keyboard is where the reader is. Not while they're typing.
   useEffect(() => {
-    if (!(document.activeElement instanceof HTMLTextAreaElement)) box.current?.focus({ preventScroll: true });
+    if (docOf(thread.id).activeElement?.tagName !== "TEXTAREA") box.current?.focus({ preventScroll: true });
   }, [one?.helper.id]);
 
   return (

@@ -51,7 +51,10 @@ pub fn notify(app: AppHandle, alerts: State<'_, Alerts>, chat: String, title: St
         toast.SetTag(&HSTRING::from(&chat))?;
         let (at_click, id) = (app.clone(), chat.clone());
         toast.Activated(&TypedEventHandler::new(move |_, _| {
-            crate::tray::show(&at_click);
+            // One with its own window comes to the front there.
+            if !crate::own::is_open(&at_click, &id) {
+                crate::tray::show(&at_click);
+            }
             let _ = at_click.emit("open-chat", &id);
             Ok(())
         }))?;

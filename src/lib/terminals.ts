@@ -1,3 +1,4 @@
+import { winOf } from "./frames";
 import type { FitAddon } from "@xterm/addon-fit";
 import type { ITheme, Terminal } from "@xterm/xterm";
 import { native, openLink } from "./native";
@@ -62,20 +63,22 @@ export async function showTerminal(id: string, cwd: string, host: HTMLElement) {
   let s = sessions.get(id);
   if (s) {
     host.append(s.el);
+    // Tells it when it's in another window now.
+    if (s.term.element) s.term.open(s.el);
   } else {
     const term = new Terminal({
       theme: colours(),
       fontFamily: '"Commit Mono", Consolas, monospace', fontSize: useStore.getState().settings.terminalText, lineHeight: 1.35, scrollback: 10_000, cursorBlink: true, minimumContrastRatio: 4.5,
     });
     const fit = new FitAddon();
-    const el = document.createElement("div");
+    const el = host.ownerDocument.createElement("div");
     el.className = "h-full";
     s = { term, fit, el, cwd, queue: Promise.resolve() };
     sessions.set(id, s);
     const own = s;
     host.append(el);
     // Cells are measured from the font, so it has to be there first.
-    await document.fonts.load('13px "Commit Mono"').catch(() => {});
+    await host.ownerDocument.fonts.load('13px "Commit Mono"').catch(() => {});
     if (sessions.get(id) !== own) return;
     term.loadAddon(fit);
     term.loadAddon(new WebLinksAddon((_, url) => openLink(url)));
@@ -89,7 +92,7 @@ export async function showTerminal(id: string, cwd: string, host: HTMLElement) {
       if (key === "v") return false; // the browser's own paste
       if (key === "c" && term.hasSelection()) {
         if (e.type === "keydown") {
-          navigator.clipboard.writeText(term.getSelection());
+          winOf(el).navigator.clipboard.writeText(term.getSelection());
           term.clearSelection();
           e.preventDefault();
         }

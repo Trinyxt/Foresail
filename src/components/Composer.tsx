@@ -1,3 +1,4 @@
+import { useOwn } from "./OwnWindows";
 import { isRemote, placeOf } from "../lib/places";
 import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, Play, ShieldCheck, Stop, TreeStructure } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -34,6 +35,7 @@ export function Composer({ id, placeholder, controls, onSend, onStop, onContinue
   onCommands: () => void;
 }) {
   const [{ text, files = [] }, setMessage] = useState<Message>(() => unsent.get(id) ?? { text: "" });
+  const own = useOwn();
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -108,7 +110,7 @@ export function Composer({ id, placeholder, controls, onSend, onStop, onContinue
   };
 
   useEffect(() => {
-    const listening = native.onDrop((over) => setDragging(over && active.current), (paths) => active.current && attach(paths.map(attachPath)));
+    const listening = native.onDrop((over) => setDragging(over && active.current), (paths) => active.current && attach(paths.map(attachPath)), own);
     return () => void listening.then((stop) => stop());
   }, [id]);
 

@@ -13,6 +13,7 @@ import { go, patchProject, setInstructions, setSettings, useStore, type Theme, u
 import type { Project } from "../lib/types";
 import { checkForUpdates, relaunch } from "../lib/updates";
 import { ImportPage } from "./ImportPage";
+import { KeysPage } from "./KeysPage";
 import { ProfilesPage } from "./Profiles";
 import { RemotePage } from "./RemotePage";
 import { Select } from "./Select";
@@ -44,7 +45,7 @@ export function Settings() {
   return open ? <Panel /> : null;
 }
 
-const PAGES = ["General", "Instructions", "Profiles", "Models", "Team", "Checks", "Notes", "Copies", "Tools", "Skills", "Remote", "Import", "Shortcuts", "What's new"] as const;
+const PAGES = ["General", "Instructions", "Profiles", "Models", "Team", "Checks", "Notes", "Copies", "Tools", "Skills", "Keys", "Remote", "Import", "Shortcuts", "What's new"] as const;
 /** Opens settings on one page. */
 export const openSettings = (page: (typeof PAGES)[number]) => ((lastPage = page), useStore.setState({ settingsOpen: true, palette: false }));
 
@@ -52,11 +53,12 @@ let lastPage: (typeof PAGES)[number] = "General";
 
 function Panel() {
   const root = useRef<HTMLDialogElement>(null);
-  const [page, setPage] = useState(lastPage);
+  const [page, setPage] = useState(() => PAGES.find((p) => p === useStore.getState().settingsPage) ?? lastPage);
   lastPage = page;
 
   useEffect(() => {
     if (!root.current?.open) root.current?.showModal();
+    useStore.setState({ settingsPage: undefined });
     // Otherwise the close button starts out focused, with its outline showing.
     root.current?.focus();
     loadExtras().catch((e) => console.error("Couldn't read Claude's tools and skills", e));
@@ -93,6 +95,7 @@ function Panel() {
             {page === "Copies" && <CopiesPage />}
             {page === "Tools" && <ToolsPage />}
             {page === "Skills" && <Skills />}
+            {page === "Keys" && <KeysPage />}
             {page === "Remote" && <RemotePage />}
             {page === "Import" && <ImportPage />}
             {page === "Shortcuts" && <Shortcuts />}
@@ -502,17 +505,22 @@ function Skills() {
   const off = new Set(settings.skillsOff);
   const allOff = shown.every((s) => off.has(s.folder));
   const turn = (folders: string[], on: boolean) => setSettings({ skillsOff: on ? settings.skillsOff.filter((f) => !folders.includes(f)) : [...new Set([...settings.skillsOff, ...folders])] });
-  if (!skills.length) return <p className="text-sm">No skills yet. Put one in <code className="font-mono text-[13px]">.claude/skills</code> in your user folder and it shows up here.</p>;
+  if (!skills.length) return <p className="text-sm">No skills yet. Put one in <code className="font-mono text-[13px]">.claude/skills</code> in your user folder, and every agent can use it.</p>;
   return (
     <>
-      <p className="mb-4 text-sm text-soft">Know-how Claude picks up when a job calls for it. You can also start one yourself by typing / and its name.</p>
+      <p className="mb-2 text-sm text-soft">Know-how agents pick up when a job calls for it. You can also start one yourself by typing / and its name.</p>
+      <div className="mb-3 border-b border-line pb-1">
+        <Row name="Share them between agents" hint="Every agent can use every skill, whoever it was set up for. Each new chat gets a short list of them, so turn off the ones you don't need.">
+          <Switch label="Share them between agents" on={settings.shareSkills} onChange={(shareSkills) => setSettings({ shareSkills })} />
+        </Row>
+      </div>
       <div className="mb-2 flex gap-2">
         <input type="search" aria-label="Find a skill" placeholder={`Find in ${skills.length} skills`} value={find} onChange={(e) => setFind(e.target.value)} className="h-9 min-w-0 flex-1 rounded-lg bg-ground px-3 text-sm ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink/50" />
         <Button disabled={!shown.length} onClick={() => turn(shown.map((s) => s.folder), allOff)}>{allOff ? "Turn on" : "Turn off"} {find.trim() ? "these" : "all"}</Button>
       </div>
       {!shown.length && <p className="py-3 text-sm">No skill matches that.</p>}
       {shown.map((s) => (
-        <Row key={s.folder} name={s.folder} hint={s.hint} clamp>
+        <Row key={s.folder} name={s.folder} hint={`${s.from.includes("claude") ? "" : s.from.includes("agents") ? "From .agents. Codex always has it. " : "From Codex, which always has it. "}${s.hint}`} clamp>
           <Switch label={s.folder} on={!off.has(s.folder)} onChange={(on) => turn([s.folder], on)} />
         </Row>
       ))}

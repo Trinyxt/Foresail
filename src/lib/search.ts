@@ -1,3 +1,4 @@
+import { winOf } from "./frames";
 import type { Head, Item } from "./types";
 
 export interface Hit {
@@ -41,16 +42,17 @@ export function searchMessages(threads: (Head & { items: Item[] })[], query: str
 /** Marks a phrase on the page for a moment. Returns where it is. */
 export function mark(root: Element, phrase: string) {
   const find = phrase.trim().toLowerCase();
-  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const walk = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
     const at = node.nodeValue!.toLowerCase().indexOf(find);
     if (at < 0) continue;
-    const range = new Range();
+    const range = root.ownerDocument.createRange();
     range.setStart(node, at);
     range.setEnd(node, Math.min(at + find.length, node.nodeValue!.length));
-    CSS.highlights?.set("found", new Highlight(range));
+    const w = winOf(root);
+    w.CSS.highlights?.set("found", new w.Highlight(range));
     clearTimeout(timer);
-    timer = window.setTimeout(() => CSS.highlights?.delete("found"), 4000);
+    timer = window.setTimeout(() => w.CSS.highlights?.delete("found"), 4000);
     return range;
   }
 }

@@ -70,6 +70,10 @@ export interface Settings {
   /** Tools switched on or off by hand. */
   tools: Record<string, boolean>;
   skillsOff: string[];
+  /** Every agent can use every skill, wherever it was set up. */
+  shareSkills: boolean;
+  /** The names of the keys agents have in every chat. */
+  keys: string[];
   team: Team;
 }
 
@@ -110,6 +114,10 @@ export interface State {
   hosts: Record<string, { home: string; found: Record<string, string | null> }>;
   /** The chat whose preview is showing. */
   preview: string | null;
+  /** The chats that have a window to themselves. */
+  windows: string[];
+  /** Those of them that show what changed. */
+  changesIn: string[];
   previewWidth: number;
   /** What each chat's preview shows. */
   previews: Record<string, { tab?: "page" | "window"; url?: string }>;
@@ -130,6 +138,8 @@ export interface State {
   settings: Settings;
   update: UpdateState;
   settingsOpen: boolean;
+  /** The page they open on, when it's a certain one. */
+  settingsPage?: string;
   /** Tools Claude reported, and how they were last time it checked. */
   tools: Tool[];
   checkingTools: boolean;
@@ -185,6 +195,8 @@ export const useStore = create<State>(() => ({
   hosts: {},
   placing: null,
   preview: null,
+  windows: [],
+  changesIn: [],
   previewWidth: 560,
   previews: {},
   served: {},
@@ -193,7 +205,7 @@ export const useStore = create<State>(() => ({
   limits: {},
   resets: {},
   keys: {},
-  settings: { bossTokens: 20_000_000, zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], team: DEFAULT_TEAM },
+  settings: { bossTokens: 20_000_000, zoom: 1, looks: {}, terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], codex: [], skills: [] },
@@ -265,8 +277,12 @@ export function addItem(threadId: string, item: Item) {
   patchThread(threadId, (t) => ({ items: [...t.items, item] }));
 }
 
+/** Set once chats can have windows of their own. */
+export const elsewhere = { show: (_id: string): boolean => false, main: (): unknown => undefined };
+
 export function go(view: View) {
-  set({ view, palette: false });
+  if (view.page === "thread" && elsewhere.show(view.id)) set({ palette: false });
+  else (elsewhere.main(), set({ view, palette: false }));
   if (view.page !== "thread") return;
   patchThread(view.id, () => ({ unread: false }));
   const parent = threadById(view.id)?.parentId;

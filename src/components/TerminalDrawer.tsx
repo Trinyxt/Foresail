@@ -1,3 +1,5 @@
+import { winOf } from "../lib/frames";
+import { docOf } from "../lib/windows";
 import { Trash, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
@@ -14,26 +16,27 @@ export function TerminalDrawer({ thread }: { thread: Head }) {
   const saved = useStore((s) => s.terminalHeight);
   const [dragging, setDragging] = useState(false);
   // Always leaves room for the conversation, however small the window gets.
-  const [room, setRoom] = useState(innerHeight - 330);
+  const [room, setRoom] = useState(docOf(thread.id).defaultView!.innerHeight - 330);
   const max = Math.max(MIN, room);
   const height = Math.min(Math.max(saved, MIN), max);
   const resize = (h: number) => useStore.setState({ terminalHeight: Math.round(Math.min(Math.max(h, MIN), max)) });
 
   useEffect(() => {
     const el = host.current!;
+    const w = winOf(el);
     showTerminal(thread.id, thread.cwd, el);
     let timer = 0;
-    const watch = new ResizeObserver(() => {
+    const watch = new w.ResizeObserver(() => {
       clearTimeout(timer);
       timer = window.setTimeout(() => fitTerminal(thread.id), 60);
     });
-    const measure = () => setRoom(innerHeight - 330);
+    const measure = () => setRoom(w.innerHeight - 330);
     watch.observe(el);
-    addEventListener("resize", measure);
+    w.addEventListener("resize", measure);
     return () => {
       watch.disconnect();
       clearTimeout(timer);
-      removeEventListener("resize", measure);
+      w.removeEventListener("resize", measure);
     };
   }, [thread.id, thread.cwd]);
 
@@ -59,7 +62,7 @@ export function TerminalDrawer({ thread }: { thread: Head }) {
             e.currentTarget.setPointerCapture(e.pointerId);
             setDragging(true);
           }}
-          onPointerMove={(e) => dragging && resize(innerHeight - e.clientY)}
+          onPointerMove={(e) => dragging && resize(winOf(e.currentTarget).innerHeight - e.clientY)}
           onPointerUp={() => setDragging(false)}
           onPointerCancel={() => setDragging(false)}
           onKeyDown={(e) => {

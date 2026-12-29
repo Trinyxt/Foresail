@@ -1,3 +1,4 @@
+import { winOf } from "../lib/frames";
 import { CaretRight } from "@phosphor-icons/react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -27,23 +28,24 @@ export function Submenu({ label, icon, note, children }: { label: string; icon?:
   useLayoutEffect(() => {
     const el = menu.current;
     if (!open || !el) return;
+    const w = winOf(el);
     el.showPopover();
     const place = () => {
       // Beside the menu this row is in, on whichever side has room.
       const host = (row.current!.closest("[role=menu]") ?? row.current!).getBoundingClientRect();
       const at = row.current!.getBoundingClientRect();
       const right = host.right + 4;
-      const left = right + el.offsetWidth <= innerWidth - 8 ? right : Math.max(8, host.left - el.offsetWidth - 4);
-      Object.assign(el.style, { left: `${left}px`, top: `${Math.max(8, Math.min(at.top - 6, innerHeight - el.offsetHeight - 8))}px` });
+      const left = right + el.offsetWidth <= w.innerWidth - 8 ? right : Math.max(8, host.left - el.offsetWidth - 4);
+      Object.assign(el.style, { left: `${left}px`, top: `${Math.max(8, Math.min(at.top - 6, w.innerHeight - el.offsetHeight - 8))}px` });
     };
     place();
     if (enter.current) focusFirst();
     const outer = row.current!.closest("[role=menu]");
     outer?.addEventListener("scroll", place);
-    addEventListener("resize", place);
+    w.addEventListener("resize", place);
     return () => {
       outer?.removeEventListener("scroll", place);
-      removeEventListener("resize", place);
+      w.removeEventListener("resize", place);
     };
   }, [open]);
   useLayoutEffect(() => () => clearTimeout(timer.current), []);
@@ -78,7 +80,7 @@ export function Submenu({ label, icon, note, children }: { label: string; icon?:
           aria-label={label}
           onKeyDown={(e) => {
             const all = options();
-            const at = all.indexOf(document.activeElement as HTMLElement);
+            const at = all.indexOf(e.currentTarget.ownerDocument.activeElement as HTMLElement);
             const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
             if (step) all[(at + step + all.length) % all.length]?.focus();
             else if (e.key === "ArrowLeft" || e.key === "Escape") back();
