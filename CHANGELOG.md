@@ -1,5 +1,9 @@
 # What's new
 
+## 0.24.1 (2026-12-29)
+
+- The buttons below the message box, such as Team and Boss, have more space between them
+
 ## 0.24.0 (2026-12-29)
 
 - Second opinion. When an agent has changed files, press "Second opinion" below its reply and pick another model, such as GPT to check Claude's work. It gets your messages and the changes, but not the replies, so it uses few tokens. If it finds something, one click has the chat's agent check it and fix it. `/second-opinion` does the same

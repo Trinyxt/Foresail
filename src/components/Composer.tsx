@@ -228,7 +228,7 @@ export function Composer({ id, placeholder, controls, onSend, onStop, onContinue
       {(shell || error) && <p role="status" className={`px-5 pb-2 text-[13px] ${error ? "text-cut" : "text-soft"}`}>{error || "Runs in this project's folder. The agent sees the result with your next message."}</p>}
       <div className="flex items-center gap-0.5 px-3 pb-3">
         <IconButton label="Attach files" onClick={async () => attach((await native.pickFiles()).map(attachPath))}><Paperclip size={17} /></IconButton>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">{controls}</div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">{controls}</div>
         <button
           type="button"
           aria-label={showStop ? "Stop the agent" : showContinue ? "Continue" : shell ? "Run" : "Send"}
