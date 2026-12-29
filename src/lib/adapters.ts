@@ -637,11 +637,15 @@ function plain({ run, thread, agent, prompt, files, role }: TurnContext): Turn {
 export function sideRun(thread: Thread, agent: Agent, question: string): Pick<StartOptions, "args" | "input" | "server" | "env"> & { read: (out: string) => { text: string; ok: boolean } } {
   const viaArgs = agent.driver === "text" && agent.args.some((a) => a.includes("{prompt}"));
   const known = saidIn(thread.items, Math.max(0, viaArgs ? Math.min(24_000, 28_000 - question.length) : 24_000), true);
-  const words = `${known ? `Here is a conversation between me and an agent that's working for me${thread.status === "working" ? ", and still at it" : ""}:\n\n${known}\n\n---\n\n` : ""}I have a question on the side. Answer it briefly, as that agent would. Only read what you need to: don't change any files, and don't carry on with the work.${isRemote(thread.cwd) ? " The project's files are on another computer, and you can't reach them for this." : ""}\n\n${question}`;
+  return bare(thread, agent, `${known ? `Here is a conversation between me and an agent that's working for me${thread.status === "working" ? ", and still at it" : ""}:\n\n${known}\n\n---\n\n` : ""}I have a question on the side. Answer it briefly, as that agent would. Only read what you need to: don't change any files, and don't carry on with the work.${isRemote(thread.cwd) ? " The project's files are on another computer, and you can't reach them for this." : ""}\n\n${question}`);
+}
+
+/** Asks an agent one thing, with none of what was said before. This isn't for Claude Code, which has ways of its own. */
+export function bare(thread: Thread, agent: Agent, words: string): Pick<StartOptions, "args" | "input" | "server" | "env"> & { read: (out: string) => { text: string; ok: boolean; tokens?: Tokens } } {
   if (agent.driver === "text")
     return {
       args: [...(isAgy(agent) ? agyArgs(agent, thread.model, effortFor(thread, agent)) : []), ...agent.args.map((a) => a.replaceAll("{prompt}", words).replaceAll("{model}", thread.model))],
-      input: viaArgs ? null : words,
+      input: agent.args.some((a) => a.includes("{prompt}")) ? null : words,
       // eslint-disable-next-line no-control-regex
       read: (out) => ({ text: out.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "").trim(), ok: !!out.trim() }),
     };
@@ -654,7 +658,10 @@ export function sideRun(thread: Thread, agent: Agent, question: string): Pick<St
     read(out) {
       const all = out.split("\n").flatMap((l) => parse(l) ?? []);
       const text = all.findLast((m) => m.type === "item.completed" && m.item?.type === "agent_message")?.item.text;
-      return text ? { text, ok: true } : { text: all.findLast((m) => m.type === "turn.failed")?.error?.message ?? "", ok: false };
+      const u = all.findLast((m) => m.type === "turn.completed")?.usage;
+      const reused = u?.cached_input_tokens ?? 0;
+      const tokens = u && { fresh: (u.input_tokens ?? 0) - reused, reused, written: u.output_tokens ?? 0 };
+      return text ? { text, ok: true, tokens } : { text: all.findLast((m) => m.type === "turn.failed")?.error?.message ?? "", ok: false, tokens };
     },
   };
 }

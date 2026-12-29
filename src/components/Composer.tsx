@@ -363,7 +363,7 @@ export function Toggle({ on, onChange, icon, children, hint }: { on: boolean; on
   );
 }
 
-export function AgentPicker({ folder, agentId, model, trigger, profileId, onProfile, onPick, auto }: { folder?: string; /** The model is picked for it. */ auto?: boolean; profileId?: string; onProfile?: (p: Profile | null) => void; agentId: string; model: string; /** Said instead of what's picked now. */ trigger?: string; onPick: (agentId: string, model: string) => void }) {
+export function AgentPicker({ folder, agentId, model, trigger, note, profileId, onProfile, onPick, auto }: { /** Said at the top. Picking then starts something, so it has to be one model. */ note?: string; folder?: string; /** The model is picked for it. */ auto?: boolean; profileId?: string; onProfile?: (p: Profile | null) => void; agentId: string; model: string; /** Said instead of what's picked now. */ trigger?: string; onPick: (agentId: string, model: string) => void }) {
   const { agents, found, catalogs, keys, settings } = usePick("agents", "found", "catalogs", "keys", "settings");
   const ready = readyAt({ found, keys }, folder);
   const profile = settings.profiles.find((p) => p.id === profileId && p.agentId === agentId);
@@ -380,6 +380,7 @@ export function AgentPicker({ folder, agentId, model, trigger, profileId, onProf
     >
       {(close) => (
         <>
+          {note && <p className="mb-1.5 border-b border-line px-2.5 pt-1 pb-2.5 text-[13px] leading-snug whitespace-normal text-soft">{note}</p>}
           {onProfile && settings.profiles.length > 0 && <div role="group" aria-label="Profile" className="mb-1.5 border-b border-line pb-1.5"><ProfileOptions folder={folder} value={profile?.id} onPick={(p) => (onProfile(p), close())} /></div>}
           <div role="group" aria-label="Agent" className="mb-1.5 flex flex-wrap gap-0.5 border-b border-line pb-1.5">
             {agents.map((a) => {
@@ -391,7 +392,7 @@ export function AgentPicker({ folder, agentId, model, trigger, profileId, onProf
               );
             })}
           </div>
-          <ModelList key={showing.id} agent={showing} value={showing.id === agentId ? (auto ? AUTO : model) : "-"} onPick={(m) => (onPick(showing.id, m), close())} />
+          <ModelList key={showing.id} named={!!note} agent={showing} value={showing.id === agentId ? (auto ? AUTO : model) : "-"} onPick={(m) => (onPick(showing.id, m), close())} />
           <div className="mt-1.5 border-t border-line pt-1.5"><Option onSelect={() => go({ page: "agents" })}>Manage agents</Option></div>
         </>
       )}

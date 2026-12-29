@@ -5,7 +5,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopShell, usedTogether } from "../lib/runner";
+import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopReview, stopShell, usedTogether } from "../lib/runner";
 import { doing, lastAsk, type Helper } from "../lib/helpers";
 import { isStale } from "../lib/limits";
 import { removeNote } from "../lib/notes";
@@ -29,6 +29,7 @@ import { FileChip } from "./FileChip";
 import { Prose } from "./Prose";
 import { ChatRunsOn } from "./RunsOn";
 import { canBoss, stopAll } from "../lib/talk";
+import { canReview, secondOpinion, sendReview, whoToAsk } from "../lib/second";
 import { TeamPicker } from "./TeamPicker";
 import { TerminalDrawer } from "./TerminalDrawer";
 import { EffortPicker } from "./EffortPicker";
@@ -164,7 +165,7 @@ function Crew({ boss }: { boss: Head }) {
     <>
       {held && <Capped thread={held} capped={held.capped!} />}
       <div role="status" className="relative z-10 mb-2 flex min-h-9 items-center gap-2 pr-1.5 pl-13 text-sm">
-        <p className="min-w-0 flex-1 leading-snug">{kids.length === 1 ? "1 chat" : `${kids.length} chats`} for this boss: {said || "stopped"}. <span className="whitespace-nowrap text-soft tabular-nums">{count(usedTogether(boss.id))}{most ? ` of ${count(most)}` : ""} tokens</span></p>
+        <p className="min-w-0 flex-1 leading-snug">{kids.length === 1 ? "1 chat" : `${kids.length} chats`} for this boss: {said || "stopped"}. {boss.held?.length ? "It reads what's done once the rest is in. " : ""}<span className="whitespace-nowrap text-soft tabular-nums">{count(usedTogether(boss.id))}{most ? ` of ${count(most)}` : ""} tokens</span></p>
         {needs && <Button onClick={() => go({ page: "thread", id: needs.id })}>{needs.status === "failed" ? "See what failed" : "Answer it"}</Button>}
         {working + waiting > 0 && <Button onClick={() => stopAll(boss.id)}>Stop all</Button>}
       </div>
@@ -367,6 +368,8 @@ export const Entry = memo(function Entry({ item, threadId, last, failed }: { ite
       return <Undone item={item} threadId={threadId} />;
     case "kept":
       return <Kept item={item} threadId={threadId} />;
+    case "review":
+      return <SecondOpinion item={item} threadId={threadId} />;
     case "end":
       return (
         <div className="flex h-7 items-center gap-1 pb-4 text-[13px] text-soft box-content">
@@ -375,6 +378,7 @@ export const Entry = memo(function Entry({ item, threadId, last, failed }: { ite
           {failed && (
             <button type="button" onClick={() => retry(threadId)} className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-ink hover:bg-ink/8"><ArrowClockwise size={14} weight="bold" /> Try again</button>
           )}
+          <AskAnother threadId={threadId} endId={item.id} />
         </div>
       );
   }
@@ -625,6 +629,43 @@ function Kept({ item, threadId }: Shown<"kept">) {
         {undoable && <button type="button" onClick={() => useStore.setState({ undoing: { threadId, itemId: item.id } })} className="h-7 rounded-md px-2 font-medium hover:bg-ink/8">Undo</button>}
       </div>
       {open && <ul className="mt-2 rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed break-all select-text">{item.files.map((f) => <li key={f}>{f}</li>)}</ul>}
+    </div>
+  );
+}
+
+/** Picks who looks at the changes. Only below the last turn, once it changed something. */
+function AskAnother({ threadId, endId }: { threadId: string; endId: string }) {
+  const able = useStore((s) => { const t = s.threads.find((t) => t.id === threadId); return t?.items.findLast((i) => i.kind === "end")?.id === endId && canReview(t); });
+  if (!able) return null;
+  const to = whoToAsk(threadById(threadId));
+  return <AgentPicker trigger="Second opinion" note="Another model looks at what changed. It gets your messages but not the replies, so it uses few tokens." agentId={to?.agentId ?? ""} model={to?.model ?? ""} onPick={(agentId, model) => secondOpinion(threadId, { agentId, model })} />;
+}
+
+const OPINION = { pass: "No problems found", problems: "Found problems", unclear: "Couldn't tell if it's right" };
+
+/** What another model said about the changes. */
+function SecondOpinion({ item, threadId }: Shown<"review">) {
+  const color = useStore((s) => s.agents.find((a) => a.id === item.agentId)?.color);
+  const running = item.state === "running";
+  const done = item.state === "done";
+  return (
+    <div className="relative rounded-xl px-4 py-3 text-sm ring-1 ring-line">
+      <Clip color={color} top={18} solid={done} />
+      <div className="flex min-h-7 flex-wrap items-center gap-x-2">
+        <h3 className="font-semibold">Second opinion</h3>
+        <span className="text-soft">from {item.model}</span>
+        <span className={`ml-auto font-medium ${item.verdict === "problems" || item.state === "failed" ? "text-cut" : ""}`}>{running ? <WorkingText>Looking at the changes</WorkingText> : done ? OPINION[item.verdict ?? "unclear"] : item.state === "failed" ? "Didn't work" : "Stopped"}</span>
+        {running && <><span className="text-soft tabular-nums"><Since at={item.startedAt} /></span><button type="button" onClick={() => stopReview(threadId, item.id)} className="h-7 rounded-md px-2 text-[13px] font-medium hover:bg-ink/8">Stop</button></>}
+      </div>
+      {item.text && (done ? <div className="prose-agent mt-2"><Prose text={item.text} /></div> : <p className="mt-1 leading-relaxed whitespace-pre-wrap text-soft select-text">{item.text}</p>)}
+      {done && (
+        <div className="mt-3 flex items-center gap-2">
+          {item.verdict !== "pass" && !item.sent && <Button onClick={() => sendReview(threadId, item)}>Have it fixed</Button>}
+          {item.sent && <span className="text-[13px] text-soft">Sent to the chat's agent</span>}
+          <CopyButton label="Copy second opinion" text={() => item.text} />
+          <span className="ml-auto text-[13px] text-soft">Took {duration(item.seconds ?? 0)}{item.tokens && `, ${count(totalOf(item.tokens))} tokens`}</span>
+        </div>
+      )}
     </div>
   );
 }

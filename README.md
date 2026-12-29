@@ -45,7 +45,8 @@ In a version like 0.14.2:
 - **Teams.** One model plans, another writes the code and a third checks it. They can be from different companies.
 - **Subagents.** `/swarm` splits a big task between lots of subagents. A panel on the side shows what each is doing, step by step. They can use a cheaper model than the chat, which you pick in Settings.
 - **Subchats.** Start a chat under another one, and they stay together in the sidebar. Agents can start them too, for work that can happen at the same time, and hear back when it's done.
-- **Boss chats.** Give one chat a big job. It splits it between other chats, checks their work and puts it together, and only asks you what it has to. They share a token limit.
+- **Boss chats.** Give one chat a big job. It splits it between other chats, checks their work and puts it together, and only asks you what it has to. They share a token limit, and the boss reads their replies in one go to use less of it.
+- **Second opinions.** Have another company's model check what an agent changed, with one click. It only gets your messages and the changes, so it's cheap, and the agent can fix what it finds.
 - **Chats that talk to each other.** An agent can look up your other chats, read them and send them messages, whichever agent they use. It can't get another chat to do something it isn't allowed to do itself. There's a switch for it in Settings.
 - **On another computer.** Pick a folder on a Linux or macOS computer you can reach over SSH, and agents work on its files, terminal and Git. Nothing has to be installed there, because the agents stay on your PC. Everything goes through one connection that stays open, so firewalls that limit how often you connect aren't a problem. Pick it under "Runs on", for a new chat or one you've already started. Keys, passphrases and passwords all work.
 - **Goals.** `/goal` keeps an agent going until the task is done and checked, for as many rounds as you allow.
@@ -118,6 +119,7 @@ Type `/` in the message box to see them all, along with the agent's own.
 | `/plan` | Agree on a plan before anything is changed |
 | `/grill-me` | Have the agent ask you questions before it starts |
 | `/review` | Look for bugs in the changes |
+| `/second-opinion` | Have another model look at the changes |
 | `/commit`, `/pr` | Have the agent commit the changes or open a pull request |
 | `/diff`, `/branch` | Show the changes, or list and start branches |
 | `/compact` | Shrink a long chat to a summary, to save tokens |

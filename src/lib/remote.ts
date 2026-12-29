@@ -295,6 +295,7 @@ function slim(i: Item, depth = 0): Slim | null {
     case "ask": return { id, kind: i.kind, helper: i.helper, tool: i.tool, label: i.label, detail: cut(i.detail, 12_000), state: i.state };
     case "question": return { id, kind: i.kind, questions: i.input.questions ?? [], state: i.state, answers: i.answers };
     case "stuck": return { id, kind: "text", text: stuckText(i), agentId: "" };
+    case "review": return { id, kind: "text", text: `**Second opinion from ${i.model}**\n\n${i.state === "running" ? "Looking at the changes." : i.state === "stopped" ? "Stopped." : cut(i.text, 20_000)}`, agentId: i.agentId };
     case "error": return { id, kind: i.kind, text: cut(i.text, 4000) };
     case "step": return { id, kind: i.kind, role: i.role, model: i.model, fixing: i.fixing, answered: i.answered, state: i.state, verdict: i.verdict };
     case "shell": return { id, kind: i.kind, command: i.check ? `${CHECKED[i.state]}: ${cut(i.command, 500)}` : cut(i.command, 500), output: i.check && i.state === "done" ? "" : i.output.slice(-2000), state: i.state };

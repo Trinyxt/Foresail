@@ -7,7 +7,7 @@ import type { Agent, Model } from "../lib/types";
 import { Submenu } from "./Submenu";
 import { Option } from "./ui";
 
-export function ModelList({ agent, value, automatic, onPick }: { agent: Agent; value: string; /** For picking the default itself, where "Default" would mean nothing. */ automatic?: boolean; onPick: (model: string) => void }) {
+export function ModelList({ agent, value, automatic, named, onPick }: { agent: Agent; value: string; /** For picking the default itself, where "Default" would mean nothing. */ automatic?: boolean; /** It has to be one model, and not whichever suits. */ named?: boolean; onPick: (model: string) => void }) {
   const catalogs = useStore((s) => s.catalogs);
   const models = modelsOf(agent, catalogs);
   const older = models.filter((m) => m.older);
@@ -37,7 +37,7 @@ export function ModelList({ agent, value, automatic, onPick }: { agent: Agent; v
   return (
     <>
       {search}
-      {!automatic && canAuto(agent, catalogs) && <Option checked={value === AUTO} hint="The cheapest one that can do the job" onSelect={() => onPick(AUTO)}>Automatic</Option>}
+      {!automatic && !named && canAuto(agent, catalogs) && <Option checked={value === AUTO} hint="The cheapest one that can do the job" onSelect={() => onPick(AUTO)}>Automatic</Option>}
       {rows(models.filter((m) => !m.older), true)}
       {older.length > 0 && <Submenu label="More models" note={older.find((m) => m.id === value)?.name}>{rows(older, false)}</Submenu>}
     </>

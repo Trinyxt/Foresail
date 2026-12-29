@@ -16,7 +16,7 @@ import { endTerminal } from "./terminals";
 import { canTeam, changedFiles, checkPrompt, CODE_PROMPT, fixPrompt, handOver, planPrompt, readMark, roleAgent, teamNotes, textOf } from "./team";
 import { closeBridge } from "./bridge";
 import { serverFor } from "./providers";
-import { canBoss, reportBack } from "./talk";
+import { canBoss, freeHeld, reportBack } from "./talk";
 import { addTokens, refreshUsage, totalOf } from "./usage";
 import { briefing } from "./profiles";
 import { countTools } from "./tools";
@@ -30,6 +30,8 @@ export const unsent = new Map<string, Message>();
 
 interface Run {
   threadId: string;
+  /** The chat it was started for, when it isn't that chat's turn. */
+  of?: string;
   /** What it keeps working on until that's done. */
   goal?: Message["goal"];
   turn: Turn;
@@ -154,7 +156,7 @@ export function carryOnDue(now = Date.now()) {
   swept = now;
   if (!woke) for (const t of useStore.getState().threads) if (isDue(t, now)) carryOnNow(t.id);
 }
-export const watchChats = () => setInterval(() => (stopQuiet(), carryOnDue()), TICK);
+export const watchChats = () => setInterval(() => (stopQuiet(), carryOnDue(), freeHeld()), TICK);
 
 /** Starts an agent just to ask it something, and stops it once `read` recognises the answer. */
 export function probe<T>(start: Omit<StartOptions, "run">, read: (message: unknown, write: (line: string) => void) => T | undefined, limit = 30_000): Promise<T | undefined> {
@@ -181,8 +183,7 @@ export function probe<T>(start: Omit<StartOptions, "run">, read: (message: unkno
 }
 
 /** Runs a command to the end. Returns what it printed, and what went wrong if something did. */
-export function runThrough(start: Omit<StartOptions, "run" | "keepOpen">, limit: number): Promise<{ said: string; error?: string }> {
-  const run = uid();
+export function runThrough(start: Omit<StartOptions, "run" | "keepOpen">, limit: number, { run = uid(), of }: { run?: string; of?: string } = {}): Promise<{ said: string; error?: string }> {
   return new Promise((resolve) => {
     let said = "";
     const finish = (error?: string) => {
@@ -191,9 +192,21 @@ export function runThrough(start: Omit<StartOptions, "run" | "keepOpen">, limit:
       resolve({ said, error });
     };
     const timer = window.setTimeout(() => (native.stop(run), finish("It took too long.")), limit);
-    runs.set(run, { threadId: "", turn: { start: { args: [], input: null, keepOpen: false }, line: (text) => void (said += text + "\n") }, errors: [], finish });
+    runs.set(run, { threadId: "", of, turn: { start: { args: [], input: null, keepOpen: false }, line: (text) => void (said += text + "\n") }, errors: [], finish });
     native.start({ run, keepOpen: false, ...start }).catch((e) => finish(String(e)));
   });
+}
+
+/** Ends one of those early. */
+export function endThrough(run: string) {
+  native.stop(run);
+  runs.get(run)?.finish("Stopped.");
+}
+
+/** Stops a model that's looking at a chat's changes. */
+export function stopReview(threadId: string, id: string) {
+  patchItem(threadId, (i) => i.id === id && i.kind === "review", (i) => ({ ...i, state: "stopped" }) as Item);
+  endThrough(id);
 }
 
 /** The same, for when only what it printed matters. Nothing if it failed. */
@@ -450,6 +463,8 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     if (next) takeTurn(threadId, next);
     // One that's waiting for a limit isn't done yet.
     else if (!until && !entry.capped) reportBack(threadId, { stopped, hops: entry.hops ?? 0, ...(failed && !stopped && { error: why }) });
+    // Nobody has to wait for this one until it goes on.
+    else freeHeld();
   };
 
   const spend = (id: string, t: Tokens) => {
@@ -779,20 +794,23 @@ function nextUp(threadId: string): Message | undefined {
   return along.length ? { ...next, along } : next;
 }
 
-/** Gives a chat a message from another one. A chat the person stopped isn't started again, unless `anyway`. */
-export function deliver(threadId: string, message: Message, anyway = false): "sent" | "queued" | "held" {
+/** Gives a chat a message from another one, or several. A chat the person stopped isn't started again, unless `anyway`. */
+export function deliver(threadId: string, message: Message | Message[], anyway = false): "sent" | "queued" | "held" {
   const thread = threadById(threadId)!;
-  const wait = () => patchThread(threadId, (t) => ({ queue: [...t.queue, message] }));
+  const all = [message].flat();
+  const wait = () => patchThread(threadId, (t) => ({ queue: [...t.queue, ...all] }));
   const run = runs.get(runOf(threadId) ?? "");
   if (run) {
     const { say } = run.turn;
     if (!say || thread.team || run.goal || thread.queue.length) return wait(), "queued";
-    const item = uid();
-    addItem(threadId, { id: item, kind: "user", text: message.display ?? message.text, sent: message.text, steer: true, from: message.from });
-    owe(threadId, message);
-    run.hops = Math.max(run.hops ?? 0, message.from?.hops ?? 0);
-    // If this fails the process is ending, and the message goes back in line.
-    say(item, message.text, [], {}).catch(() => {});
+    for (const m of all) {
+      const item = uid();
+      addItem(threadId, { id: item, kind: "user", text: m.display ?? m.text, sent: m.text, steer: true, from: m.from });
+      owe(threadId, m);
+      run.hops = Math.max(run.hops ?? 0, m.from?.hops ?? 0);
+      // If this fails the process is ending, and the message goes back in line.
+      say(item, m.text, [], {}).catch(() => {});
+    }
     return "sent";
   }
   const end = thread.items.findLast((i) => i.kind === "end");
@@ -940,6 +958,7 @@ export function deleteThreads(ids: string[]) {
   const going = threads.filter((t) => gone.has(t.id));
   for (const { id, items } of going) {
     stop(id);
+    for (const [run, r] of [...runs]) if (r.of === id) endThrough(run);
     items.forEach((i) => i.kind === "shell" && i.state === "running" && stopShell(id, i.id));
     endTerminal(id);
     unsent.delete(id);

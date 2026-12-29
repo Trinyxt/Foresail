@@ -93,6 +93,75 @@ test("a boss and its chats share one limit, and go on together", async () => {
   assert.equal(kids().length, 1);
 });
 
+/** Three chats that are done when they're told to be. */
+function three(more = {}) {
+  const ends = {}, heard = [];
+  job(async (o, n) => {
+    if (n) return void heard.push(words(o));
+    for (const title of ["One", "Two", "Three"]) await use(o.run, "start_subchat", { title, task: `Do ${title}`, ...more[title] });
+  }, (o) => new Promise((done) => (ends[/Do (\w+)/.exec(words(o))[1]] = done)));
+  runner.send("c", "Build it");
+  return { ends, heard, ready: () => until(() => Object.keys(ends).length === 3 && chat("c").status === "idle") };
+}
+
+test("a boss reads all the replies in one go", async () => {
+  const { ends, heard, ready } = three();
+  await ready();
+  ends.One(), ends.Two();
+  await until(() => chat("c").held?.length === 2);
+  await sleep(40);
+  assert.deepEqual([heard.length, chat("c").status], [0, "idle"]);
+  ends.Three();
+  await until(() => heard.length && idle());
+  await sleep(40);
+  assert.equal(heard.length, 1);
+  assert.equal(heard[0].match(/Your subchat/g).length, 3);
+  assert.equal(chat("c").held, undefined);
+});
+
+test("a boss hears at once from a chat that fails, or that another part waits for", async () => {
+  const first = three({ Two: { needed_first: true } });
+  await first.ready();
+  first.ends.One();
+  await until(() => chat("c").held?.length === 1);
+  first.ends.Two();
+  await until(() => first.heard.length === 1 && chat("c").status === "idle");
+  // What had been held back comes along.
+  assert.equal(first.heard[0].match(/Your subchat/g).length, 2);
+  first.ends.Three();
+  await until(() => first.heard.length === 2 && idle());
+
+  const next = three();
+  await next.ready();
+  next.ends.One();
+  await until(() => chat("c").held?.length === 1);
+  runner.stop(kids().find((k) => k.title === "Two").id);
+  await until(() => next.heard.length === 1);
+  assert.match(next.heard[0], /was stopped by the user/);
+  next.ends.Three();
+  await until(() => idle());
+});
+
+test("replies aren't stuck when the last chat waits for a limit, and wait for you when all is stopped", async () => {
+  const a = three();
+  await a.ready();
+  a.ends.One(), a.ends.Two();
+  await until(() => chat("c").held?.length === 2);
+  store.patchThread(kids().find((k) => k.title === "Three").id, () => ({ limited: { until: Date.now() + 1e7, agentId: "claude", message: { text: "x" } } }));
+  talk.freeHeld();
+  await until(() => a.heard.length === 1);
+  a.ends.Three();
+  await until(() => a.heard.length === 2 || chat("c").status === "idle");
+
+  const b = three();
+  await b.ready();
+  b.ends.One();
+  await until(() => chat("c").held?.length === 1);
+  talk.stopAll("c");
+  await sleep(60);
+  assert.deepEqual([b.heard.length, chat("c").held, chat("c").queue.length], [0, undefined, 1]);
+});
+
 test("stopping all of them doesn't start the boss again", async () => {
   job((o, n) => (n ? undefined : use(o.run, "start_subchat", { title: "One", task: "Do one" })), () => new Promise(() => {}));
   runner.send("c", "Build it");

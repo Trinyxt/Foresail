@@ -1,10 +1,11 @@
 import { loadCommands } from "./models";
 import { expand } from "./prompts";
 import { askAside, send, startThreads } from "./runner";
-import { go, patchThread, setDraft, showSubagents, useStore } from "./store";
+import { canReview, secondOpinion, whoToAsk } from "./second";
+import { go, patchThread, setDraft, showSubagents, threadById, useStore } from "./store";
 import { runInTerminal } from "./terminals";
 import type { Agent, Attachment, Command, Thread } from "./types";
-import { exportThread, forkThread, runGoal, runLimit, runLoop, runPlan, sendCommand, shrink } from "./workflows";
+import { exportThread, forkThread, note, runGoal, runLimit, runLoop, runPlan, sendCommand, shrink } from "./workflows";
 
 export interface AppCommand extends Command {
   /** The app does this itself instead of sending it to the agent. */
@@ -36,6 +37,7 @@ const swarms = (agent: Agent | undefined) => agent?.driver === "claude" || agent
 /** What the app itself can do for a thread. */
 function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
   const { id } = thread;
+  const asked = useStore.getState().agents.find((a) => a.id === whoToAsk(thread)?.agentId);
   const list: AppCommand[] = [
     { name: "btw", hint: "Ask something on the side, in a chat of its own on the right", args: "[question]", run: (question) => askAside(id, question) },
     { name: "model", hint: "Choose the agent and model", run: () => press(id, "Agent and model") },
@@ -50,6 +52,7 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
     { name: "loop", hint: "Send the same message every so often", args: "<5m message, or stop>", run: (rest) => runLoop(id, rest) },
     { name: "plan", hint: "Agree on a plan before anything is changed", args: "[task]", run: (rest) => runPlan(id, rest) },
     { ...REVIEW, run: (rest) => sendCommand(id, `/review ${rest}`) },
+    { name: "second-opinion", hint: `Have ${asked ? asked.name : "another model"} look at the changes`, run: () => { if (canReview(threadById(id))) return secondOpinion(id); note(id, "There's nothing to look at yet. Once an agent has changed files here and is done, another model can."); } },
     { ...GRILL, run: (rest) => sendCommand(id, `/grill-me ${rest}`) },
     { name: "commit", hint: "Have the agent commit the changes", args: "[message]", spare: true, run: (rest) => sendCommand(id, `/commit ${rest}`) },
     { name: "pr", hint: "Have the agent open a pull request", args: "[title]", spare: true, run: (rest) => sendCommand(id, `/pr ${rest}`) },

@@ -50,6 +50,8 @@ export interface Settings {
   notes: boolean;
   /** The model for a swarm's subagents, by the agent leading it. Missing means the same as the chat's. */
   swarmModels: Record<string, string>;
+  /** Who gave the last second opinion. */
+  reviewer?: { agentId: string; model: string };
   /** Use the signed-in Claude account, whatever server Claude Code itself is set to. */
   ownAccount: boolean;
   /** How Claude should act, in every chat. */
@@ -433,8 +435,8 @@ function fileOlder() {
 
 /** Commands and side questions stop with the app. The same list comes back when there's nothing to correct. */
 function ended(items: Item[]) {
-  if (!items.some((i) => (i.kind === "shell" || i.kind === "aside") && i.state === "running")) return items;
-  return items.map((i) => (i.kind === "shell" && i.state === "running" ? { ...i, state: "stopped" as const } : i.kind === "aside" && i.state === "running" ? { ...i, state: "failed" as const, answer: "The app closed before this was answered." } : i));
+  if (!items.some((i) => (i.kind === "shell" || i.kind === "aside" || i.kind === "review") && i.state === "running")) return items;
+  return items.map((i) => ((i.kind === "shell" || i.kind === "review") && i.state === "running" ? { ...i, state: "stopped" as const } : i.kind === "aside" && i.state === "running" ? { ...i, state: "failed" as const, answer: "The app closed before this was answered." } : i));
 }
 
 /** Saves anything still waiting to be saved. */
@@ -450,7 +452,9 @@ export async function restore() {
       const saved = (s.threads ?? []).map((t) => ({
         ...t,
         // Queued messages used to be plain text.
-        queue: t.queue.map((q) => (typeof q === "string" ? { text: q } : q)),
+        // Replies that were held back wait there too, since the chats they waited for have stopped.
+        queue: [...t.queue.map((q) => (typeof q === "string" ? { text: q } : q)), ...(t.held ?? [])],
+        held: undefined,
         // They used to be kept with everything else.
         items: ended(t.items ?? chats[t.id] ?? []),
         // Agents used to run on the other computer, and what they remember is still there. They read the chat again instead.

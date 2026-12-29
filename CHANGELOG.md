@@ -1,5 +1,10 @@
 # What's new
 
+## 0.24.0 (2026-12-29)
+
+- Second opinion. When an agent has changed files, press "Second opinion" below its reply and pick another model, such as GPT to check Claude's work. It gets your messages and the changes, but not the replies, so it uses few tokens. If it finds something, one click has the chat's agent check it and fix it. `/second-opinion` does the same
+- Boss chats use fewer tokens. The boss used to read its whole chat again each time one of its chats was done. Now the replies come together once all of them are, and it only hears earlier when a chat fails, asks something, or has a part that another one waits for
+
 ## 0.23.3 (2026-12-29)
 
 - Every model that can think harder or less hard has an effort selector now, on services you add with your own key that list the levels. Before, only Claude and GPT models had one there, with three levels

@@ -42,7 +42,7 @@ export const bossNote = (keeps: boolean) =>
       ? "\n- When several of them change files at the same time, give each a separate_copy. Once you're happy with one, bring its work into the project with keep_work, one at a time. A copy starts from the last commit, so work that builds on something not committed yet belongs in the project itself."
       : "\n- Don't let two of them change the same files at the same time."
   }
-- Replies come to you as messages. When there's nothing left for you to do until then, say in a line what's under way and end your turn. Never wait or check in between.
+- Replies come to you as messages, all together once every chat is done, so you only read into it once. You hear at once when one fails or asks something. If another part has to wait for one, start that one with needed_first and you hear from it at once too. When there's nothing left for you to do until then, say in a line what's under way and end your turn. Never wait or check in between.
 - Don't take their word for it. Look at the changes, and run the tests or look at the page. If something isn't right, tell the same chat with send_message, since it already knows the work.
 - Answer their questions yourself where you can. Go to the user only for what's really theirs: what they want, what costs money, and what can't be undone.
 - Carry on until all of it is done, fits together and has been checked. Then give the user one short answer: what's done, what isn't, and what to look at.`;
@@ -76,7 +76,7 @@ const agentOf = (t: Thread) => useStore.getState().agents.find((a) => a.id === t
 const reach = (t: Pick<Thread, "mode" | "plan" | "cwd">, agent?: Agent) => (agent?.driver === "text" && !isRemote(t.cwd) ? 4 : t.plan ? 0 : { ask: 1, edits: 2, auto: 3, full: 4 }[t.mode]);
 
 const state = (t: Thread) =>
-  t.status === "working" ? "working" : t.status === "waiting" ? "waiting for the user" : t.limited ? "waiting for a usage limit" : t.capped ? "stopped at its token limit" : t.status === "failed" ? "failed" : "idle";
+  t.status === "working" ? "working" : t.status === "waiting" ? "waiting for the user" : t.limited ? "waiting for a usage limit" : t.capped ? "stopped at its token limit" : t.status === "failed" ? "failed" : threadById(t.parentId ?? "")?.held?.some((m) => m.from?.id === t.id) ? "done, and its reply comes with the others'" : "idle";
 
 /** The last thing a chat's agent wrote. */
 const lastReply = (t: Thread) => {
@@ -119,6 +119,18 @@ const letter = (from: Thread, text: string, hops: number): Message => ({
   from: { id: from.id, title: from.title, hops },
 });
 
+/** Whether any of a boss's chats is still at something it wants to hear about. Ones that wait for a limit could take hours, so they don't count. */
+const pending = (boss: string) => useStore.getState().threads.some((t) => t.parentId === boss && !t.settled && !t.limited && !t.capped && !!t.owes?.includes(boss) && !!runOf(t.id));
+
+/** Hands over the replies that were held back, once there's nothing left to wait for. */
+export function freeHeld() {
+  for (const { id, held } of useStore.getState().threads) {
+    if (!held?.length || pending(id)) continue;
+    patchThread(id, () => ({ held: undefined }));
+    deliver(id, held);
+  }
+}
+
 /** Tells the chats that asked for it how this one's work went. */
 export function reportBack(threadId: string, { error, stopped, hops }: { error?: string; stopped?: boolean; hops: number }) {
   const thread = threadById(threadId);
@@ -130,11 +142,18 @@ export function reportBack(threadId: string, { error, stopped, hops }: { error?:
   for (const id of owes) {
     const to = threadById(id);
     if (!to || to.settled) continue;
-    deliver(id, {
+    const report: Message = {
       text: `${thread.parentId === id ? "Your subchat" : "The chat"} ${called(thread)} ${how}. ${NOTE}${said ? ` ${error !== undefined || stopped ? "The last thing it wrote" : "Its reply"}:\n\n${cut(said, threadId)}` : ""}`,
       display: error !== undefined || stopped ? `${stopped ? "Stopped before it was done." : `Failed${error ? `. ${error}` : "."}`}${said ? `\n\n${said}` : ""}` : said || "Done.",
       from: { id: threadId, title: thread.title, report: true, hops },
-    });
+    };
+    // Each time a boss is woken up it reads its whole chat again, so good news waits for the rest.
+    if (to.boss && thread.parentId === id && error === undefined && !stopped && !thread.first && pending(id)) {
+      patchThread(id, (t) => ({ held: [...(t.held ?? []), report] }));
+      continue;
+    }
+    patchThread(id, () => ({ held: undefined }));
+    deliver(id, [...(to.held ?? []), report]);
   }
 }
 
@@ -210,10 +229,11 @@ export const TALK: OwnTool[] = [
       task: { type: "string" },
       agent: { type: "string", description: "The same one as here if left out" },
       model: { type: "string", description: "Its id. One that suits is used if left out." },
+      needed_first: { type: "boolean", description: "Only for a boss chat: another part waits for this one, so its reply comes as soon as it's done instead of with the others." },
       separate_copy: { type: "boolean", description: "Works in its own copy of the project, on its own branch. Use it when both of you change the same files. Only works in a Git project." },
     },
     needs: ["title", "task"],
-    async run({ title, task, agent: wanted, model, separate_copy }, by) {
+    async run({ title, task, agent: wanted, model, separate_copy, needed_first }, by) {
       const mine = me(by);
       if (swarming(by.run)) throw new Error("The user asked for a swarm, which runs on subagents inside this chat. Use your own tool for starting subagents instead. If you don't have one, do the parts yourself and tell the user.");
       if (mine.parentId && threadById(mine.parentId)) throw new Error("This is a subchat, so it can't start more of them. Do it here, or tell the chat you're under.");
@@ -228,13 +248,13 @@ export const TALK: OwnTool[] = [
       if (agent.id !== by.agent.id && reach(mine, agent) > reach(mine, by.agent)) throw new Error(`${agent.name} doesn't ask before it does things, and this chat has to. Use another agent, or ask the user to start it.`);
       const hops = nextHop(by);
       const same = agent.id === mine.agentId;
-      const made = await under(mine, { title: title.trim().split("\n")[0].slice(0, 80), titled: true, agentId: agent.id, ...chosen(model ? String(model) : mine.boss && canAuto(agent) ? AUTO : same ? pickedOf(mine) : ""), effort: same && !model && !mine.boss ? mine.effort : "", ...(!same && { profileId: undefined }) }, !!separate_copy);
+      const made = await under(mine, { title: title.trim().split("\n")[0].slice(0, 80), titled: true, ...(needed_first && mine.boss && { first: true }), agentId: agent.id, ...chosen(model ? String(model) : mine.boss && canAuto(agent) ? AUTO : same ? pickedOf(mine) : ""), effort: same && !model && !mine.boss ? mine.effort : "", ...(!same && { profileId: undefined }) }, !!separate_copy);
       deliver(made.id, {
         text: `You're a subchat of ${called(mine)}. Its agent gave you the task below. ${NOTE} What you write last goes back to that chat by itself, so end with what it needs to know, and keep that short.\n\n${task}`,
         display: task,
         from: { id: mine.id, title: mine.title, hops },
       }, true);
-      return `Started ${called(made)}${made.branch && separate_copy ? `, in its own copy on the branch ${made.branch}` : ""}. You'll get its reply as a message.`;
+      return `Started ${called(made)}${made.branch && separate_copy ? `, in its own copy on the branch ${made.branch}` : ""}. You'll get its reply as a message${mine.boss && !needed_first ? ", together with those of the others" : ""}.`;
     },
   },
   {
@@ -249,6 +269,7 @@ export const TALK: OwnTool[] = [
       // It hears about it right here.
       patchThread(it.id, (t) => ({ owes: t.owes?.filter((o) => o !== mine.id) }));
       stop(it.id);
+      freeHeld();
       return `Stopped ${called(it)}.`;
     },
   },
@@ -270,7 +291,8 @@ export const TALK: OwnTool[] = [
 /** Stops a boss and everyone who works for it. Nobody hears about it, as they'd only start again. */
 export function stopAll(id: string) {
   const all = familyOf(id);
-  for (const t of all) patchThread(t, () => ({ owes: undefined }));
+  // What was held back stays with the messages that wait, for you to send or remove.
+  for (const t of all) patchThread(t, ({ queue, held = [] }) => ({ owes: undefined, held: undefined, queue: [...queue, ...held] }));
   for (const t of all) stop(t);
 }
 

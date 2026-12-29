@@ -225,6 +225,8 @@ export type Item =
   | { id: string; kind: "undo"; redo: boolean; files: string[]; failed?: string[]; saves: Save[]; reversed?: boolean; /** In the project, not in the copy this chat works in. */ apart?: boolean }
   /** This chat's version was brought into the project. */
   | { id: string; kind: "kept"; project: string; files: string[]; saves: Save[]; reversed?: boolean }
+  /** What another model said about the changes. `sent` is whether the chat's agent was asked to deal with it. */
+  | { id: string; kind: "review"; agentId: string; model: string; state: "running" | "done" | "failed" | "stopped"; text: string; verdict?: "pass" | "problems" | "unclear"; startedAt: number; seconds?: number; tokens?: Tokens; sent?: boolean }
   /** Where one of the team takes over. */
   | { id: string; kind: "step"; role: TeamRole; agentId?: string; model: string; fixing?: boolean; answered?: boolean; state: "running" | "done" | "stopped"; verdict?: "pass" | "problems" | "unclear"; /** What the checker changed, though it was asked not to. */ changed?: string[]; saves?: Save[] }
   | { id: string; kind: "end"; seconds: number; stopped?: boolean; /** Its token limit stopped it. */ capped?: boolean; tokens?: Tokens };
@@ -305,6 +307,10 @@ export interface Thread {
   folded?: boolean;
   /** Chats that get to hear how the current work went, once it's done. */
   owes?: string[];
+  /** Its boss hears from it straight away, because another part waits for this one. */
+  first?: boolean;
+  /** Replies from its subchats that wait for the others to be done, so a boss reads them all in one go. */
+  held?: Message[];
   /** Kept at the top of the open threads. */
   pinned?: boolean;
   queue: Message[];

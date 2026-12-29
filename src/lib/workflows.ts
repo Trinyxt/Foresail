@@ -9,7 +9,7 @@ import { count } from "./usage";
 
 const loops = new Map<string, number>();
 
-const note = (threadId: string, text: string) => addItem(threadId, { id: uid(), kind: "text", text, agentId: threadById(threadId)?.agentId ?? "" });
+export const note = (threadId: string, text: string) => addItem(threadId, { id: uid(), kind: "text", text, agentId: threadById(threadId)?.agentId ?? "" });
 
 /** Sends a command that's really a longer message. */
 export function sendCommand(threadId: string, text: string) {
@@ -98,8 +98,8 @@ export function forkThread(threadId: string, title: string) {
   const id = uid();
   const copy: Thread = {
     ...thread, id, title: title.trim() || `${thread.title} (fork)`.slice(0, 80), titled: true, group: undefined, importedFrom: undefined, pinned: false, settled: false,
-    sessions, at, rewind: at, used: undefined, counted: undefined, filled: undefined, longIsFine: undefined, queue: [], limited: undefined, capped: undefined, status: "idle", unread: false, startedAt: undefined, updatedAt: Date.now(),
-    items: closeOpenItems(thread.items).filter((i) => i.kind !== "aside"),
+    sessions, at, rewind: at, used: undefined, counted: undefined, filled: undefined, longIsFine: undefined, queue: [], held: undefined, owes: undefined, limited: undefined, capped: undefined, status: "idle", unread: false, startedAt: undefined, updatedAt: Date.now(),
+    items: closeOpenItems(thread.items).filter((i) => i.kind !== "aside" && !(i.kind === "review" && i.state === "running")),
   };
   useStore.setState((s) => ({ threads: [copy, ...s.threads] }));
   go({ page: "thread", id });
@@ -140,6 +140,7 @@ export function asMarkdown(thread: Thread) {
   const parts = thread.items.flatMap((i) => {
     if (i.kind === "user") return [`## You\n\n${[i.text, ...(i.files ?? []).map((f) => `Attached: ${f.name}`)].filter(Boolean).join("\n\n")}`];
     if (i.kind === "text") return [`## ${name}\n\n${i.text}`];
+    if (i.kind === "review") return i.state === "done" ? [`## Second opinion from ${i.model}\n\n${i.text}`] : [];
     if (i.kind === "shell") return [`## You ran a command\n\n${fence(i.command + i.output)}\n$ ${i.command}\n${i.output.trimEnd()}\n${fence(i.command + i.output)}`];
     if (i.kind === "error") return [`> **Error:** ${i.text.replaceAll("\n", "\n> ")}`];
     return [];
