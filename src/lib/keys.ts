@@ -1,6 +1,7 @@
 /** Keys an agent can use without them ever being typed into a chat. Windows keeps what they are, and only their names are here. */
 import { native } from "./native";
 import { isRemote } from "./places";
+import { partsOf } from "./spaces";
 import { patchProject, patchThread, setSettings, useStore } from "./store";
 import { TAKEN } from "./tools";
 import type { Agent, Thread } from "./types";
@@ -13,11 +14,12 @@ export function keysIn(projectId: string) {
   return (projectId ? projects.find((p) => p.id === projectId)?.keys : settings.keys) ?? [];
 }
 
-/** The ones a chat's agents get. A project's own goes before one for every chat. They don't leave this PC. */
-export function keysFor(thread: Pick<Thread, "projectId" | "cwd">) {
+/** The ones a chat's agents get. A project's own goes before one for every chat, and a workspace's before those of its projects. They don't leave this PC. */
+export function keysFor(thread: Pick<Thread, "projectId" | "cwd" | "parts">) {
   if (isRemote(thread.cwd)) return [];
-  const own = thread.projectId ? keysIn(thread.projectId) : [];
-  return [...keysIn("").filter((k) => !own.includes(k)).map((name) => ({ id: placeFor(""), name, as: name })), ...own.map((name) => ({ id: placeFor(thread.projectId), name, as: name }))];
+  const from = ["", ...partsOf(thread).flatMap((p) => p.project?.id ?? []).reverse(), ...(thread.projectId ? [thread.projectId] : [])];
+  const places = from.filter((id, i) => from.lastIndexOf(id) === i);
+  return places.flatMap((id, i) => keysIn(id).filter((k) => !places.slice(i + 1).some((later) => keysIn(later).includes(k))).map((name) => ({ id: placeFor(id), name, as: name })));
 }
 
 const words = (names: string[]) => `The user gave you these keys, as environment variables: ${names.join(", ")}. Commands and code you run can use them by name. Never print them, look at what they are, or write them into files, messages or commits.`;

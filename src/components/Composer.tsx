@@ -1,11 +1,12 @@
 import { useOwn } from "./OwnWindows";
-import { isRemote, placeOf } from "../lib/places";
-import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, Play, ShieldCheck, Stop, TreeStructure } from "@phosphor-icons/react";
+import { insideOf, isRemote, placeOf } from "../lib/places";
+import { ArrowUp, CaretDown, FolderSimple, GitBranch, ListChecks, Paperclip, PencilSimple, Play, ShieldCheck, Stack, Stop, TreeStructure } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppCommand } from "../lib/commands";
 import { attachFile, attachPath } from "../lib/files";
 import { folderIn, matchFiles, mentionAt, nameFrom, putMention } from "../lib/mentions";
 import { native } from "../lib/native";
+import { isSpace, membersOf } from "../lib/spaces";
 import { unsent } from "../lib/runner";
 import { go, useStore, usePick } from "../lib/store";
 import { AUTO, autoName } from "../lib/auto";
@@ -16,7 +17,7 @@ import { ModelList } from "./ModelList";
 import { ProfileOptions } from "./Profiles";
 import { Dot, IconButton, Option, Popover, sends } from "./ui";
 
-export function Composer({ id, placeholder, controls, onSend, onStop, onContinue, large, autoFocus = true, folder, commands, onCommands }: {
+export function Composer({ id, placeholder, controls, onSend, onStop, onContinue, large, autoFocus = true, folder, others = [], commands, onCommands }: {
   /** Whose unsent message this is. */
   id: string;
   placeholder: string;
@@ -29,6 +30,8 @@ export function Composer({ id, placeholder, controls, onSend, onStop, onContinue
   autoFocus?: boolean;
   /** Whose files "@" offers. */
   folder: string;
+  /** More folders whose files it offers, in full. */
+  others?: string[];
   /** What "/" offers. */
   commands: () => AppCommand[];
   /** The list is about to be shown, so it can be brought up to date. */
@@ -75,9 +78,9 @@ export function Composer({ id, placeholder, controls, onSend, onStop, onContinue
     const none = () => [];
     setFound(null);
     if (looking) native.listFolder(looking).catch(none).then((inside) => here && setFound({ looking, inside }));
-    else Promise.all([folder ? native.listFiles(folder).catch(none) : [], isRemote(folder) ? [] : native.listOwn().catch(none)]).then(([project, own]) => here && setFound({ looking, project, own }));
+    else Promise.all([Promise.all([folder, ...others].filter(Boolean).map((f, i) => native.listFiles(f).catch(none).then((all: string[]) => (i ? all.map((x) => `${insideOf(f).replaceAll("\\", "/").replace(/\/$/, "")}/${x}`) : all)))).then((all) => all.flat()), isRemote(folder) ? [] : native.listOwn().catch(none)]).then(([project, own]) => here && setFound({ looking, project, own }));
     return () => void (here = false);
-  }, [pointing, folder, looking]);
+  }, [pointing, folder, others.join(), looking]);
 
   useLayoutEffect(() => {
     const el = input.current!;
@@ -312,17 +315,27 @@ export function ProjectPicker({ value, onPick, onAdd }: { value: string | null; 
   // Only those on the computer that's picked.
   const host = placeOf(current?.path ?? "")?.host;
   const here = projects.filter((p) => placeOf(p.path)?.host === host);
+  const spaces = here.filter(isSpace);
+  const edit = (id?: string) => useStore.setState({ spacing: { id, first: current?.id } });
   return (
-    <Popover label="Folder" up={false} width={300} trigger={<><FolderSimple size={16} className="shrink-0" /><span className="truncate">{current?.name ?? (value === "" ? "No folder" : "Choose a folder")}</span><Caret /></>}>
+    <Popover label="Folder" up={false} width={300} trigger={<>{isSpace(current) ? <Stack size={16} className="shrink-0" /> : <FolderSimple size={16} className="shrink-0" />}<span className="truncate">{current?.name ?? (value === "" ? "No folder" : "Choose a folder")}</span><Caret /></>}>
       {(close) => (
         <>
-          {here.map((p) => (
+          {spaces.map((p) => (
+            <div key={p.id} className="relative">
+              <Option checked={p.id === value} hint={<span className="block truncate pr-9 pl-6">{membersOf(p).map((m) => m.name).join(", ")}</span>} onSelect={() => (onPick(p.id), close())}><Stack size={16} className="shrink-0" /><span className="truncate pr-9">{p.name}</span></Option>
+              <button type="button" data-option aria-label={`Edit ${p.name}`} title="Edit workspace" onClick={() => (close(), edit(p.id))} className="absolute top-1/2 right-1 grid size-7 -translate-y-1/2 place-items-center rounded-md text-soft hover:bg-ink/8 hover:text-ink focus:bg-ink/8"><PencilSimple size={15} /></button>
+            </div>
+          ))}
+          {spaces.length > 0 && <div className="my-1.5 border-t border-line" />}
+          {here.filter((p) => !isSpace(p)).map((p) => (
             <Option key={p.id} checked={p.id === value} hint={<span className="block truncate">{placeOf(p.path)?.folder ?? p.path}</span>} onSelect={() => (onPick(p.id), close())}>{p.name}</Option>
           ))}
           {/* Stays in reach, however many projects there are. */}
           <div className={here.length ? "sticky -bottom-1.5 -mb-1.5 mt-1.5 border-t border-line bg-raised py-1.5" : ""}>
             {!host && <Option checked={value === ""} hint="Just a chat. Files it makes go in a place of its own." onSelect={() => (onPick(""), close())}>No folder</Option>}
             <Option onSelect={() => (close(), host ? useStore.setState({ placing: { host } }) : onAdd())}>{here.length ? "Add another folder" : "Choose a folder"}</Option>
+            {here.length > 0 && <Option onSelect={() => (close(), edit())} hint={spaces.length ? undefined : "Several folders that one chat can work in"}>New workspace</Option>}
           </div>
         </>
       )}

@@ -125,7 +125,7 @@ export async function moveChat(threadId: string, project: Project) {
   const here = (files?: Attachment[]) => files?.map(({ there: _, ...f }) => f);
   const folder = folderFor(project.id);
   patchThread(threadId, (t) => ({
-    cwd: project.path, projectId: project.id, branch: repo?.branch, folder, movedFrom: placeName(from),
+    cwd: project.path, projectId: project.id, branch: repo?.branch, parts: undefined, toldFolders: undefined, folder, movedFrom: placeName(from),
     // Agents keep their memory of a chat on the computer it was on, so they're told the conversation instead.
     sessions: {}, at: undefined, rewind: undefined, counted: undefined, filled: undefined, longIsFine: undefined, briefed: undefined, unready: undefined,
     items: t.items.map((i) => (i.kind === "user" && i.files ? { ...i, files: here(i.files) } : i)),

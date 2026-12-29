@@ -3,6 +3,7 @@ import { inApp } from "./windows";
 import { brief } from "./checks";
 import { native } from "./native";
 import { captureHere, capture, runOf, send } from "./runner";
+import { partsOf } from "./spaces";
 import { patchThread, threadById, useStore } from "./store";
 import type { Item, PullRequest, Thread } from "./types";
 
@@ -41,9 +42,14 @@ const see = async (url: string): Promise<Json | undefined> => {
 
 /** Whether a pull request is for the branch this chat is on. */
 async function isOurs(thread: Thread, pr: Json) {
-  const branch = (await capture("git", ["rev-parse", "--abbrev-ref", "HEAD"], thread.cwd)).trim();
+  for (const { path } of partsOf(thread)) if (await isFrom(path, pr)) return true;
+  return false;
+}
+
+async function isFrom(cwd: string, pr: Json) {
+  const branch = (await capture("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd)).trim();
   if (!branch || branch !== pr.headRefName) return false;
-  const remotes = (await capture("git", ["remote", "-v"], thread.cwd)).toLowerCase();
+  const remotes = (await capture("git", ["remote", "-v"], cwd)).toLowerCase();
   const repo = `${pr.headRepositoryOwner?.login}/${pr.headRepository?.name}`.toLowerCase();
   return remotes.split(/\s+/).some((r) => r.replace(/\.git$/, "").endsWith(`/${repo}`) || r.replace(/\.git$/, "").endsWith(`:${repo}`));
 }

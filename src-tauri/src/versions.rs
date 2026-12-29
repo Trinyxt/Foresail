@@ -76,9 +76,9 @@ pub struct Kept {
     conflicts: Vec<String>,
 }
 
-/// Puts a copy's changes in the project, on top of whatever is there. Nothing is changed unless all of it fits.
+/// Puts a copy's changes in the project, on top of whatever is there. Nothing is changed unless all of it fits, and nothing at all when it's `dry`.
 #[tauri::command(async)]
-pub fn keep_version(copy: String, project: String) -> Result<Kept, String> {
+pub fn keep_version(copy: String, project: String, dry: Option<bool>) -> Result<Kept, String> {
     let ends = ends(&copy, &project)?;
     let patch = diff(&copy, &ends, &["--binary", "--full-index"])?;
     if patch.is_empty() {
@@ -88,7 +88,7 @@ pub fn keep_version(copy: String, project: String) -> Result<Kept, String> {
     let root = git(&project, &["rev-parse", "--show-toplevel"])?;
     let apply = |how: &[&str]| run(&root, None, Some(patch.clone()), &[&["apply", "--whitespace=nowarn"], how].concat());
     // It checks every file before it writes the first.
-    let said = apply(&[])?;
+    let said = apply(if dry == Some(true) { &["--check"] } else { &[] })?;
     if said.ok {
         return Ok(Kept { files: names, ..Kept::default() });
     }
@@ -147,7 +147,7 @@ mod tests {
             fs::read_to_string(self.0.join(path)).ok()
         }
         fn keep(&self) -> Result<Kept, String> {
-            keep_version(self.at("copy"), self.at("my project"))
+            keep_version(self.at("copy"), self.at("my project"), None)
         }
     }
     impl Drop for Place {

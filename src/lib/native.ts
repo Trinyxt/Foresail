@@ -93,7 +93,7 @@ const real = {
     if (starting.has(run)) starting.set(run, true);
     return invoke<void>("agent_stop", { run });
   },
-  repo: (cwd: string) => invoke<{ branch: string; has_commits: boolean } | null>("git_repo", { cwd }),
+  repo: (cwd: string) => invoke<{ branch: string; has_commits: boolean; /** The top of the repository, and the way from there to this folder. */ root?: string; inside?: string } | null>("git_repo", { cwd }),
   changes: (cwd: string) => invoke<Change[]>("git_changes", { cwd }),
   worktree: (cwd: string, name: string) => invoke<{ path: string; branch: string }>("git_worktree", { cwd, name }),
   folderExists: (path: string) => invoke<boolean>("folder_exists", { path }),
@@ -131,7 +131,8 @@ const real = {
   undoPlan: (turns: Save[]) => invoke<Undo[]>("undo_plan", { turns }),
   undoApply: (turns: Save[], picks: Pick<Undo, "root" | "path" | "now">[]) => invoke<{ turns: Save[]; done: string[]; failed: string[] }>("undo_apply", { turns, picks }),
   versionChanges: (copy: string, project: string) => invoke<Change[]>("version_changes", { copy, project }),
-  keepVersion: (copy: string, project: string) => invoke<{ files: string[]; already: boolean; conflicts: string[] }>("keep_version", { copy, project }),
+  /** `dry` only says whether it would fit. */
+  keepVersion: (copy: string, project: string, dry = false) => invoke<{ files: string[]; already: boolean; conflicts: string[] }>("keep_version", { copy, project, dry }),
   commit: (cwd: string, message: string) => invoke<void>("git_commit", { cwd, message }),
   openTerminal(id: string, cwd: string, cols: number, rows: number, onData: (data: ArrayBuffer) => void) {
     const output = new Channel<ArrayBuffer>();

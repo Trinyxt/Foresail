@@ -1,7 +1,7 @@
 import { winOf } from "../lib/frames";
 import { frontWindow, inOwnWindow, openWindow, putBack } from "../lib/windows";
 import { placeName } from "../lib/places";
-import { AppWindow, Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, ArrowBendDownRight, ArrowBendUpLeft, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
+import { AppWindow, Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, ArrowBendDownRight, ArrowBendUpLeft, DownloadSimple, Folder, FolderMinus, FolderPlus, PencilSimple, PushPin, PushPinSlash, Stack, Trash } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { deleteFolder, moveToFolder, moveUnder, newFolder, patchFolder, placeFolder, visibleFolders } from "../lib/folders";
@@ -9,6 +9,7 @@ import { deleteThreads } from "../lib/runner";
 import { startSelecting } from "../lib/select";
 import { archive, familyOf, leaveSplit, openBeside, panesOf, patchThread, useHead, useHeads, useStore } from "../lib/store";
 import { newSubchat } from "../lib/talk";
+import { copiesOf, isSpace } from "../lib/spaces";
 import { hasCopy } from "../lib/versions";
 import type { Folder as FolderType, Head } from "../lib/types";
 import { Submenu } from "./Submenu";
@@ -121,7 +122,7 @@ function ThreadItems({ thread, place }: { thread: Head; place: "row" | "title" }
 }
 
 function FolderItems({ folder }: { folder: FolderType }) {
-  const { folders, threads } = useStore.getState();
+  const { folders, threads, projects } = useStore.getState();
   const shown = visibleFolders(threads, folders);
   const at = shown.findIndex((f) => f.id === folder.id);
   const inside = threads.filter((t) => t.folder === folder.id && !t.settled && !t.pinned).map((t) => t.id);
@@ -129,6 +130,7 @@ function FolderItems({ folder }: { folder: FolderType }) {
   return (
     <>
       <Item icon={<PencilSimple size={16} />} run={() => useStore.setState({ renamingFolder: folder.id })}>Rename</Item>
+      {isSpace(projects.find((p) => p.id === folder.projectId)) && <Item icon={<Stack size={16} />} run={() => useStore.setState({ spacing: { id: folder.projectId } })}>Edit workspace</Item>}
       {at > 0 && <Item icon={<ArrowUp size={16} />} run={() => swap(at - 1)}>Move up</Item>}
       {at < shown.length - 1 && <Item icon={<ArrowDown size={16} />} run={() => swap(at + 1)}>Move down</Item>}
       {inside.length > 0 && <Item icon={<CheckSquare size={16} />} run={() => startSelecting(inside)}>Select its chats</Item>}
@@ -194,8 +196,8 @@ function Confirm({ threads }: { threads: Head[] }) {
   const many = threads.length > 1;
   const [thread] = threads;
   const busy = threads.filter((t) => t.status === "working" || t.status === "waiting").length;
-  const hasOwn = (t: Head) => projects.some((p) => p.id === t.projectId && p.path !== t.cwd);
-  const path = <span className="font-mono text-[13px] break-all">{placeName(thread.cwd)}</span>;
+  const hasOwn = (t: Head) => (t.parts ? copiesOf(t).length > 0 : projects.some((p) => p.id === t.projectId && !isSpace(p) && p.path !== t.cwd));
+  const path = <span className="font-mono text-[13px] break-all">{(thread.parts ? copiesOf(thread).map((p) => p.path) : [thread.cwd]).map(placeName).join(", ")}</span>;
 
   useEffect(() => {
     if (!root.current?.open) root.current?.showModal();

@@ -1,11 +1,13 @@
 /** A project's own checks: Foresail runs them when an agent has changed files, so only failures cost tokens. */
 import { lastAsk } from "./helpers";
-import { useStore } from "./store";
+import { insideOf } from "./places";
+import { partsOf } from "./spaces";
 import type { Item, Thread } from "./types";
 
 export type Check = Extract<Item, { kind: "shell" }>;
 
-export const checksOf = (thread: Thread | undefined) => useStore.getState().projects.find((p) => p.id === thread?.projectId)?.checks?.trim() ?? "";
+/** The checks of each folder a chat works in. `where` is only there for ones it doesn't start in. */
+export const checksOf = (thread: Thread | undefined) => (thread ? partsOf(thread) : []).flatMap((p, i) => (p.project?.checks?.trim() ? [{ command: p.project.checks.trim(), path: p.path, where: i ? p.path : undefined }] : []));
 
 const oneLine = (command: string) => command.split("\n").map((l) => l.trim()).filter(Boolean).join(" && ");
 
@@ -43,9 +45,14 @@ export function brief(output: string, most = 6000) {
 }
 
 /** Goes with a request, so the agent doesn't spend tokens on what's about to be done for it. */
-export const checksNote = (command: string) => `\n\n(If you change files, \`${oneLine(command)}\` runs by itself when you finish, and you're told if it fails. So don't run it, or parts of it, yourself.)`;
+export const checksNote = (all: { command: string; path: string }[]) =>
+  all.length === 1
+    ? `\n\n(If you change files, \`${oneLine(all[0].command)}\` runs by itself when you finish, and you're told if it fails. So don't run it, or parts of it, yourself.)`
+    : `\n\n(If you change files in one of these folders, its checks run by themselves when you finish, and you're told if they fail. So don't run them, or parts of them, yourself.\n${all.map((c) => `- ${insideOf(c.path)}: \`${oneLine(c.command)}\``).join("\n")})`;
 
-export const fixChecks = (check: Check) => `I ran the project's checks after your changes, and they failed:
+const at = ({ where }: Check) => (where ? ` in ${insideOf(where)}` : "");
+
+export const fixChecks = (check: Check) => `I ran the project's checks${at(check)} after your changes, and they failed:
 
 $ ${oneLine(check.command)}
 ${brief(check.output)}
@@ -53,10 +60,10 @@ ${brief(check.output)}
 Fix what your changes broke, then finish with a short summary. If something the checks need isn't installed here, install it. If a failure has nothing to do with your changes, leave it and say so. The checks run again when you finish, so don't run them, or single tests, yourself.`;
 
 /** For the next message, when the agent hasn't been told yet. */
-export const failedNote = (check: Check) => `After your last changes, I ran the project's checks and they failed:\n\n$ ${oneLine(check.command)}\n${brief(check.output)}\n\n`;
+export const failedNote = (check: Check) => `After your last changes, I ran the project's checks${at(check)} and they failed:\n\n$ ${oneLine(check.command)}\n${brief(check.output)}\n\n`;
 
 /** For the team's checker. */
-export const checksResult = (check: Check) => `I've already run the project's checks on this, with \`${oneLine(check.command)}\`. ${check.state === "done" ? "They pass, so don't run them again. Look at what they can't tell." : `They fail, so don't run them again just to see that:\n${brief(check.output, 4000)}`}`;
+export const checksResult = (check: Check) => `I've already run the project's checks${at(check)} on this, with \`${oneLine(check.command)}\`. ${check.state === "done" ? "They pass, so don't run them again. Look at what they can't tell." : `They fail, so don't run them again just to see that:\n${brief(check.output, 4000)}`}`;
 
 /** The command itself couldn't be found, which no agent can fix by changing the project. */
 export const mistyped = (command: string, output: string) => {

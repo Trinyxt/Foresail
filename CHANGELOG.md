@@ -1,5 +1,9 @@
 # What's new
 
+## 0.26.0 (2026-12-29)
+
+- Workspaces. Put project folders together that belong together, such as an app and its website, and one chat can read and change all of them. Pick "New workspace" where you choose the folder for a new chat. Changes, undo, checks, separate copies and `@` files cover every folder, and it works with every agent and with folders on another computer
+
 ## 0.25.0 (2026-12-29)
 
 - Skills work with every agent. Set one up for Claude or Codex and the others can use it too, by themselves or when you type `/` and its name. Each new chat gets a short list of them, about 1,000 tokens at most. Turn off the ones you don't need, or sharing altogether, in Settings, Skills

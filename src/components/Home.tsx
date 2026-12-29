@@ -15,6 +15,7 @@ import { EffortPicker } from "./EffortPicker";
 import { ModelList } from "./ModelList";
 import { checkHost, nameOf } from "../lib/hosts";
 import { placeOf } from "../lib/places";
+import { membersOf } from "../lib/spaces";
 import { ProfilePicker } from "./Profiles";
 import { canBoss } from "../lib/talk";
 import { TeamPicker } from "./TeamPicker";
@@ -127,6 +128,7 @@ export function Home() {
           large
           placeholder={project ? `Describe a task for ${project.name}` : "Describe a task"}
           folder={project?.path ?? ""}
+          others={membersOf(project, projects).slice(1).map((p) => p.path)}
           commands={() => commandsFor(speaker, project?.path ?? "", launch)}
           onCommands={() => refreshCommands(speaker, project?.path ?? "")}
           onSend={(text: string, files: Attachment[]) => launch(() => startThreads(text, files))}

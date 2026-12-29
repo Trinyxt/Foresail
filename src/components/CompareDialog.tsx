@@ -1,10 +1,10 @@
 import { X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { modelsOf } from "../lib/catalog";
-import { native, type Change } from "../lib/native";
+import type { Change } from "../lib/native";
 import { threadById, useHeads, usePick, useStore } from "../lib/store";
 import type { Head } from "../lib/types";
-import { busy, keepVersion, versionsOf } from "../lib/versions";
+import { busy, keepVersion, versionOf, versionsOf } from "../lib/versions";
 import { count, File } from "./ChangesPanel";
 import { Button, Dot, duration, IconButton } from "./ui";
 
@@ -47,8 +47,7 @@ function Dialog({ id }: { id: string }) {
   useEffect(() => {
     let gone = false;
     for (const t of shown) {
-      const path = projects.find((p) => p.id === t.projectId)?.path;
-      if (path) native.versionChanges(t.cwd, path).catch((e) => `Couldn't read its changes. ${e}`).then((c) => gone || setChanges((now) => ({ ...now, [t.id]: c })));
+      versionOf(t).catch((e) => `Couldn't read its changes. ${e}`).then((c) => gone || setChanges((now) => ({ ...now, [t.id]: c })));
     }
     return () => void (gone = true);
   }, [states]);

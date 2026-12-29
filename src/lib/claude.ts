@@ -7,6 +7,7 @@ import { useStore } from "./store";
 import { profileOf } from "./profiles";
 import { keysNote } from "./keys";
 import { skillsNote } from "./skills";
+import { foldersNote, isSpace, othersOf, partsOf } from "./spaces";
 import { toolOn, toolsFor } from "./tools";
 import type { Agent, Thread, Tool } from "./types";
 
@@ -40,13 +41,16 @@ export function claudeArgs(agent: Agent, off: { tools?: string[]; skills?: boole
 export function chatArgs(agent: Agent, thread: Thread, note = "") {
   const { settings, tools, extras, projects, found } = get();
   const off = allTools(tools, extras.tools).map((t) => t.name).filter((n) => !toolOn(n, settings.tools));
-  const rules = [note, skillsNote(agent, thread.cwd), keysNote(thread), settings.instructions, projects.find((p) => p.id === thread.projectId)?.instructions, profileOf(thread, agent)?.instructions].map((r) => r && r.trim()).filter(Boolean).join("\n\n");
+  const project = projects.find((p) => p.id === thread.projectId);
+  const theirs = isSpace(project) ? partsOf(thread).flatMap((p) => (p.project?.instructions?.trim() ? [`In ${p.name}:\n${p.project.instructions.trim()}`] : [])) : [];
+  const rules = [note, foldersNote(thread), skillsNote(agent, thread.cwd), keysNote(thread), settings.instructions, ...theirs, project?.instructions, profileOf(thread, agent)?.instructions].map((r) => r && r.trim()).filter(Boolean).join("\n\n");
   // Installed through npm, Claude is a batch file, and those can't be given more than one line.
   const oneLine = /\.(cmd|bat)$/i.test(found[agent.command] ?? "");
   return [
     ...claudeArgs(agent, { tools: off, skills: true }),
     // Its own tools for files and commands would only find an empty folder here.
     ...(isRemote(thread.cwd) ? ["--tools", CLAUDE_KEEPS.join(",")] : []),
+    ...(isRemote(thread.cwd) ? [] : othersOf(thread).flatMap((p) => ["--add-dir", p.path])),
     // Claude otherwise keeps the instructions a chat began with, even after they're changed here.
     "--system-prompt-snapshot", "off",
     ...(rules ? ["--append-system-prompt", oneLine ? rules.replace(/\s*\n\s*/g, " / ") : rules] : []),

@@ -9,8 +9,9 @@ import { serverFor, usualModel } from "./providers";
 import { runThrough, send } from "./runner";
 import { addItem, patchItem, patchThread, setSettings, threadById, uid, useStore } from "./store";
 import { changedFiles, readMark } from "./team";
+import { changesOf, fileIn, foldersNote, othersOf } from "./spaces";
 import type { Agent, Item, Thread, Tokens } from "./types";
-import { savesOf } from "./undo";
+import { changedBetween, linesIn, savesOf } from "./undo";
 import { addTokens } from "./usage";
 
 type Json = any;
@@ -65,14 +66,15 @@ async function changesIn(thread: Thread): Promise<{ files: string[]; lines: stri
   if (!isRemote(cwd))
     for (const part of [items.slice(items.findLastIndex((i) => i.kind === "review" && i.state === "done") + 1), items]) {
       const saves = savesOf(part);
-      const last = saves.findLast((s) => s.after);
-      const first = last && saves.find((s) => s.root === last.root);
-      if (!last || !first || first.before === last.after) continue;
-      const save = { root: last.root, before: first.before, after: last.after };
-      const files = await native.filesChanged(save);
-      if (files.length) return { files, lines: await native.linesChanged(save, MOST) };
+      const ends = [...new Set(saves.map((s) => s.root))].flatMap((root) => {
+        const first = saves.find((s) => s.root === root)!;
+        const last = saves.findLast((s) => s.root === root && s.after);
+        return last && first.before !== last.after ? [{ first, last: { root, before: last.after! } }] : [];
+      });
+      const did = await changedBetween(cwd, ends.map((e) => e.first), ends.map((e) => e.last));
+      if (did?.files.length) return { files: did.files, lines: await linesIn(did.saves, MOST) };
     }
-  const all = await native.changes(cwd).catch(() => []);
+  const all = (await changesOf(thread)).flatMap(({ root, changes }) => changes.map((c) => ({ ...c, path: fileIn(cwd, root, c.path) })));
   const lines = all.map((c) => `--- ${c.path}${c.added ? " (new)" : ""}\n${c.patch}`).join("\n\n");
   return all.length ? { files: all.map((c) => c.path), lines: lines.length > MOST ? null : lines } : undefined;
 }
@@ -89,7 +91,7 @@ function ask(thread: Thread, { files, lines }: { files: string[]; lines: string 
 
 What I asked for, the newest last:
 ${wanted || "(Nothing in words.)"}
-${before?.kind === "review" ? `\nAn earlier review found the problems below, and the agent was asked to fix them. Check whether it did.\n${before.text}\n` : ""}
+${foldersNote(thread) ? `\n${foldersNote(thread)}\n` : ""}${before?.kind === "review" ? `\nAn earlier review found the problems below, and the agent was asked to fix them. Check whether it did.\n${before.text}\n` : ""}
 Files that changed:
 ${files.slice(0, 200).map((f) => `- ${f}`).join("\n")}${files.length > 200 ? `\n- and ${files.length - 200} more` : ""}
 
@@ -107,7 +109,7 @@ End with one of these on a line of its own:
 function oneGo(thread: Thread, agent: Agent, model: string, words: string) {
   if (agent.driver !== "claude") return bare({ ...thread, model, effort: "" }, agent, words);
   return {
-    args: [...claudeArgs(agent), "-p", "--output-format", "json", "--strict-mcp-config", "--tools", isRemote(thread.cwd) ? "" : "Read,Grep,Glob", "--no-session-persistence", ...(model ? ["--model", model] : []), "--system-prompt", SYSTEM],
+    args: [...claudeArgs(agent), "-p", "--output-format", "json", "--strict-mcp-config", "--tools", isRemote(thread.cwd) ? "" : "Read,Grep,Glob", ...(isRemote(thread.cwd) ? [] : othersOf(thread).flatMap((p) => ["--add-dir", p.path])), "--no-session-persistence", ...(model ? ["--model", model] : []), "--system-prompt", SYSTEM],
     input: words,
     ...serverFor(agent, model),
     read(out: string): { text: string; ok: boolean; tokens?: Tokens } {

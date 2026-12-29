@@ -8,6 +8,7 @@ import { Settings } from "./components/Settings";
 import { Sidebar } from "./components/Sidebar";
 import { CompareDialog } from "./components/CompareDialog";
 import { PlaceDialog } from "./components/PlaceDialog";
+import { SpaceDialog } from "./components/SpaceDialog";
 import { UndoDialog } from "./components/UndoDialog";
 import { DeleteDialog, ThreadMenu } from "./components/ThreadMenu";
 import { InFront, OwnWindows } from "./components/OwnWindows";
@@ -39,7 +40,7 @@ export default function App() {
 
 function Main() {
   const { ready, view, theme, sidebar } = usePick("ready", "view", "theme", "sidebar");
-  const [menuOpen, deleting, undoing, placing, comparing] = [useStore((s) => !!s.menu), useStore((s) => !!s.deleting), useStore((s) => !!s.undoing), useStore((s) => !!s.placing), useStore((s) => !!s.comparing)];
+  const [menuOpen, deleting, undoing, placing, comparing, spacing] = [useStore((s) => !!s.menu), useStore((s) => !!s.deleting), useStore((s) => !!s.undoing), useStore((s) => !!s.placing), useStore((s) => !!s.comparing), useStore((s) => !!s.spacing)];
   const zoom = useStore((s) => s.settings.zoom);
   const looks = useStore((s) => s.settings.looks);
 
@@ -139,6 +140,7 @@ function Main() {
       <InFront when={undoing}><UndoDialog /></InFront>
       <InFront when={placing}><PlaceDialog /></InFront>
       <InFront when={comparing}><CompareDialog /></InFront>
+      <InFront when={spacing}><SpaceDialog /></InFront>
       <Settings />
     </MotionConfig>
   );

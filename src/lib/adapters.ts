@@ -10,6 +10,7 @@ import { addItem, closeOpenItems, patchItem, patchThread, threadById, uid, useSt
 import { addStep, findHelper, lastAsk, patchDeep, patchHelper, took, wrote, type Helper } from "./helpers";
 import { BLOCKED } from "./team";
 import { keysFor, keysNews } from "./keys";
+import { foldersNews, othersOf, partsOf } from "./spaces";
 import { skillsNote } from "./skills";
 import { takesTools, toolsFor } from "./tools";
 import type { Agent, Attachment, Filled, Item, Question, TeamRole, Thread, Tokens } from "./types";
@@ -80,13 +81,19 @@ function live(threadId: string, kind: "text" | "thinking", agentId: string) {
   };
 }
 
-const short = (path: string, cwd: string) => {
+/** `at` is the folder paths are shown from, or several. In all but the first, they start with the project's name. */
+type At = string | { path: string; name: string }[];
+
+const short = (path: string, at: At) => {
   const p = path.replaceAll("\\", "/");
-  const root = insideOf(cwd).replaceAll("\\", "/").replace(/\/$/, "") + "/";
-  return p.toLowerCase().startsWith(root.toLowerCase()) ? p.slice(root.length) : p;
+  for (const [i, { path, name }] of (typeof at === "string" ? [{ path: at, name: "" }] : at).entries()) {
+    const root = insideOf(path).replaceAll("\\", "/").replace(/\/$/, "") + "/";
+    if (p.toLowerCase().startsWith(root.toLowerCase())) return (i ? `${name}/` : "") + p.slice(root.length);
+  }
+  return p;
 };
 
-export function describeTool(name: string, input: Json, cwd: string): { label: string; detail: string } {
+export function describeTool(name: string, input: Json, cwd: At): { label: string; detail: string } {
   if (name.startsWith(`mcp__${OURS}__`)) {
     const own = describeOwn(name.slice(OURS.length + 7), input);
     return { ...own, detail: /^(Read|Write|Edit)$/.test(own.label) ? short(own.detail, cwd) : own.detail };
@@ -180,7 +187,7 @@ const effortFor = (thread: Thread, agent: Agent) => allowedEffort(thread.effort,
 
 /** What goes in front of a message for agents that can't be told any other way. `remembers` is whether it was told before. */
 function preface(thread: Thread, agent: Agent, note: string | undefined, remembers = false) {
-  const all = [!remembers && note, !remembers && skillsNote(agent, thread.cwd), keysNews(thread, agent, remembers)].filter(Boolean);
+  const all = [!remembers && note, foldersNews(thread, agent, remembers), !remembers && skillsNote(agent, thread.cwd), keysNews(thread, agent, remembers)].filter(Boolean);
   return all.length ? `${all.join("\n\n")}\n\n---\n\n` : "";
 }
 
@@ -197,6 +204,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   /** Replies the CLI writes itself: a command's result, or what went wrong. Which one shows at the end. */
   let said = "";
   const { id, cwd } = thread;
+  const at = partsOf(thread);
   const text = live(id, "text", agent.id);
   const thinking = live(id, "thinking", agent.id);
   // The checker starts with a clear head, outside the conversation.
@@ -276,7 +284,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
     if (tool) used(tool);
     return block.name === "Agent" || block.name === "Task"
       ? { id: block.id, kind: "helper", task: block.input?.description ?? "", type: block.input?.subagent_type, prompt: block.input?.prompt, steps: [], state: "running", startedAt: Date.now() }
-      : { id: block.id, kind: "tool", ...describeTool(block.name, block.input, cwd), state: "running", startedAt: Date.now() };
+      : { id: block.id, kind: "tool", ...describeTool(block.name, block.input, at), state: "running", startedAt: Date.now() };
   };
   /** What each of its replies took. One comes in several pieces, which all say the same. */
   const replies = new Map<string, Tokens>();
@@ -371,7 +379,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
       } else if (m.type === "stream_event" && m.event?.type === "content_block_start") {
         const { type, name } = m.event.content_block ?? {};
         if (type === "text" || type === "thinking") startsWriting(id, run, type);
-        if (type === "tool_use") startsWriting(id, run, "tool", describeTool(name, {}, cwd).label);
+        if (type === "tool_use") startsWriting(id, run, "tool", describeTool(name, {}, at).label);
       } else if (m.type === "stream_event" && /^(content_block|message)_stop$/.test(m.event?.type)) {
         stopsWriting(id);
       } else if (m.type === "stream_event" && m.event?.type === "content_block_delta") {
@@ -400,7 +408,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
       } else if (m.type === "control_request" && m.request?.subtype === "can_use_tool") {
         const { tool_name: tool, input } = m.request;
         if (tool === "AskUserQuestion") addItem(id, { id: m.request_id, kind: "question", input, state: "open" });
-        else addItem(id, { id: m.request_id, kind: "ask", helper: (m.request.agent_id && findHelper(id, (h) => h.taskId === m.request.agent_id)?.task) || undefined, tool, ...describeTool(tool, input, cwd), input, state: "open" });
+        else addItem(id, { id: m.request_id, kind: "ask", helper: (m.request.agent_id && findHelper(id, (h) => h.taskId === m.request.agent_id)?.task) || undefined, tool, ...describeTool(tool, input, at), input, state: "open" });
         patchThread(id, () => ({ status: "waiting" }));
       } else if (m.type === "control_cancel_request") {
         patchItem(id, (i) => i.id === m.request_id, (i) => ({ ...i, state: "expired" }) as Item);
@@ -470,7 +478,7 @@ function unwrap(command: string) {
 /* ---- Codex: JSON lines out, message on standard input ---- */
 
 /** `codex exec` only says that a subagent began. What it does is in a file Codex keeps for each one, so that's read while it works. */
-function followHelpers(threadId: string, agentId: string, cwd: string, heard: () => void) {
+function followHelpers(threadId: string, agentId: string, cwd: At, heard: () => void) {
   const mine = new Set<string>();
   let timer = 0;
   let reading = false;
@@ -522,6 +530,7 @@ function followHelpers(threadId: string, agentId: string, cwd: string, heard: ()
 
 function codex({ run, thread, agent, prompt, files, role, helperModel, spent, using, counted, used, heard, done }: TurnContext): Turn {
   const { id, cwd } = thread;
+  const at = partsOf(thread);
   // The checker starts with a clear head, outside the conversation.
   const fresh = role === "check";
   let session = fresh ? undefined : thread.sessions[agent.id];
@@ -533,7 +542,9 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
   // if this fails, trying again tells the conversation so far instead.
   const from = session && thread.rewind?.[agent.id] ? session : undefined;
   if (from) patchThread(id, (t) => ({ sessions: without(t.sessions, agent.id), rewind: without(t.rewind, agent.id) }));
-  const args = [...agent.args, "exec", ...(session ? [from ? "fork" : "resume", session] : []), "--json", "--skip-git-repo-check", "-c", `sandbox_mode=${sandbox}`, ...serverArgs(agent)];
+  // Reading is allowed anywhere. This lets it change files in the other folders too.
+  const also = sandbox === "workspace-write" ? at.slice(1).flatMap((p) => ["--add-dir", p.path]) : [];
+  const args = [...agent.args, "exec", ...also, ...(session ? [from ? "fork" : "resume", session] : []), "--json", "--skip-git-repo-check", "-c", `sandbox_mode=${sandbox}`, ...serverArgs(agent)];
   const model = thread.model || (agent.server && usualModel(agent));
   if (model) args.push("-m", model);
   const effort = effortFor(thread, agent);
@@ -546,7 +557,7 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
   for (const f of files) if (f.image) args.push(`--image=${f.path}`);
   args.push("-");
   const full = preface(thread, agent, way && noteFor({ threadId: id, role }), !!session) + withFiles(prompt, pathsToMention(files));
-  const helpers = followHelpers(id, agent.id, cwd, heard);
+  const helpers = followHelpers(id, agent.id, at, heard);
   /** What it took since the last time that was counted, going by the running total of its session. */
   const since = (total: Tokens) => {
     const seen = session ? threadById(id)?.counted?.[session] : undefined;
@@ -609,9 +620,9 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
       if (it.type === "agent_message" && finished) addItem(id, { id: key, kind: "text", text: it.text, agentId: agent.id });
       if (it.type === "reasoning" && finished) addItem(id, { id: key, kind: "thinking", text: it.text });
       if (it.type === "command_execution") upsert({ id: key, kind: "tool", label: "Run", detail: unwrap(it.command ?? ""), output: it.aggregated_output, state });
-      if (it.type === "file_change") upsert({ id: key, kind: "tool", label: "Edit", detail: (it.changes ?? []).map((c: Json) => short(c.path, cwd)).join(", "), state });
+      if (it.type === "file_change") upsert({ id: key, kind: "tool", label: "Edit", detail: (it.changes ?? []).map((c: Json) => short(c.path, at)).join(", "), state });
       if (it.type === "mcp_tool_call") used(String(it.server));
-      if (it.type === "mcp_tool_call") upsert({ id: key, kind: "tool", ...(it.server === OURS ? { ...describeTool(`mcp__${OURS}__${it.tool}`, it.arguments, cwd), output: (resultText(it.result?.content) || it.error?.message || "").slice(0, 20_000) || undefined } : { label: `${it.server} ${it.tool}`, detail: "" }), state: it.result?.isError || it.result?.is_error ? "failed" : state });
+      if (it.type === "mcp_tool_call") upsert({ id: key, kind: "tool", ...(it.server === OURS ? { ...describeTool(`mcp__${OURS}__${it.tool}`, it.arguments, at), output: (resultText(it.result?.content) || it.error?.message || "").slice(0, 20_000) || undefined } : { label: `${it.server} ${it.tool}`, detail: "" }), state: it.result?.isError || it.result?.is_error ? "failed" : state });
       if (it.type === "collab_tool_call" && it.tool === "spawn_agent") {
         for (const helper of it.receiver_thread_ids ?? []) helpers.add(helper, it.prompt ?? "");
         if (state === "failed" && !it.receiver_thread_ids?.length) upsert({ id: key, kind: "tool", label: "Start a subagent", detail: it.prompt ?? "", state });
@@ -632,9 +643,9 @@ function plain({ run, thread, agent, prompt, files, role }: TurnContext): Turn {
   const words = preface(thread, agent, way && noteFor({ threadId: thread.id, role })) + withFiles(prompt, files.map((f) => f.there ?? f.source ?? f.path));
   // Windows takes about 32,000 characters on a command line.
   const full = role === "check" ? words : catchUp(thread, words, viaArgs ? Math.min(24_000, 29_000 - words.length) : undefined);
-  const { env, secrets, bridge } = toolsFor(agent, way);
+  const { env, secrets, bridge } = toolsFor(agent, way, isRemote(thread.cwd) ? [] : othersOf(thread).map((p) => p.path));
   return {
-    start: { env, secrets: [...keysFor(thread), ...secrets], bridge, args: [...(isAgy(agent) ? [...agyArgs(agent, thread.model, effortFor(thread, agent)), ...(role === "code" ? agyCoderArgs(agent) : [])] : []), ...agent.args.map((a) => a.replaceAll("{prompt}", full).replaceAll("{model}", thread.model))], input: viaArgs ? null : full, keepOpen: false },
+    start: { env, secrets: [...keysFor(thread), ...secrets], bridge, args: [...(isAgy(agent) ? [...agyArgs(agent, thread.model, effortFor(thread, agent)), ...(role === "code" ? agyCoderArgs(agent) : []), ...othersOf(thread).flatMap((p) => ["--add-dir", p.path])] : []), ...agent.args.map((a) => a.replaceAll("{prompt}", full).replaceAll("{model}", thread.model))], input: viaArgs ? null : full, keepOpen: false },
     // eslint-disable-next-line no-control-regex
     line: (raw) => text.append(raw.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "") + "\n"),
   };

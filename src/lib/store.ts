@@ -169,6 +169,8 @@ export interface State {
   comments: Record<string, Comment[]>;
   /** The chat whose version may be kept, next to the others. */
   comparing: string | null;
+  /** A workspace being changed, or a new one, which starts with this project. */
+  spacing: { id?: string; first?: string } | null;
   /** A message to bring into view, and what was searched for. */
   jump: { threadId: string; itemId: string; phrase: string } | null;
   /** Threads whose terminal is showing. */
@@ -225,6 +227,7 @@ export const useStore = create<State>(() => ({
   undoing: null,
   comments: {},
   comparing: null,
+  spacing: null,
   jump: null,
   terminals: {},
   shells: {},
@@ -382,7 +385,7 @@ const OLD_ACCOUNT_FIX = "--setting-sources=project,local";
 export async function pickProject() {
   const path = await native.pickFolder();
   if (!path) return null;
-  const existing = get().projects.find((p) => p.path === path);
+  const existing = get().projects.find((p) => p.path === path && !p.folders);
   const project = existing ?? { id: uid(), name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, path };
   if (!existing) set((s) => ({ projects: [project, ...s.projects] }));
   return project;

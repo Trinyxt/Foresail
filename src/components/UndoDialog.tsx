@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Undo } from "../lib/native";
+import { othersOf, partsOf, within } from "../lib/spaces";
 import { useStore } from "../lib/store";
 import { applyUndo, planUndo } from "../lib/undo";
 import { Button } from "./ui";
@@ -18,13 +19,17 @@ function Dialog({ threadId, itemId }: { threadId: string; itemId: string }) {
   const yes = useRef<HTMLButtonElement>(null);
   const item = useStore((s) => s.threads.find((t) => t.id === threadId)?.items.find((i) => i.id === itemId));
   const crowded = useStore((s) => {
-    const cwd = s.threads.find((t) => t.id === threadId)?.cwd;
-    return s.threads.some((t) => t.id !== threadId && t.cwd === cwd && (t.status === "working" || t.status === "waiting"));
+    const mine = s.threads.find((t) => t.id === threadId);
+    const paths = mine ? partsOf(mine, s.projects).map((p) => p.path) : [];
+    return s.threads.some((t) => t.id !== threadId && (t.status === "working" || t.status === "waiting") && partsOf(t, s.projects).some((p) => paths.includes(p.path)));
   });
   const [files, setFiles] = useState<Undo[] | null>(null);
   const [off, setOff] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const thread = useStore((s) => s.threads.find((t) => t.id === threadId));
+  /** Which project a file is in, when the chat works in several. */
+  const inside = (f: Undo) => (thread && othersOf(thread).length ? partsOf(thread).find((p) => within(p.path, f.root) || within(f.root, p.path))?.name : undefined);
   const redo = item?.kind === "undo" && !item.redo;
   const word = redo ? "Redo" : "Undo";
   const picked = files?.filter((f) => !off.has(key(f))) ?? [];
@@ -89,7 +94,7 @@ function Dialog({ threadId, itemId }: { threadId: string; itemId: string }) {
                 <label className="flex items-start gap-3 px-3 py-1.5 text-sm hover:bg-ink/6">
                   <input type="checkbox" disabled={busy} checked={!off.has(key(f))} onChange={() => toggle(f)} className="mt-0.5 size-4 shrink-0 accent-ink" />
                   <span className="min-w-0 flex-1">
-                    <span className="font-mono text-[13px] break-all">{f.path}</span>
+                    <span className="font-mono text-[13px] break-all">{inside(f) && <span className="text-soft">{inside(f)}/</span>}{f.path}</span>
                     {f.touched && <span className="block text-[13px] text-soft">Also changed by you or another chat</span>}
                   </span>
                   <span className={`shrink-0 text-[13px] leading-5 ${f.kind === "added" ? "text-cut" : "text-soft"}`}>{DOES[f.kind]}</span>

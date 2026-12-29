@@ -1,5 +1,6 @@
 /** What agents found out about a project, kept for the next chat so it isn't worked out again. */
 import { patchItem, patchThread, threadById, useStore } from "./store";
+import { isSpace, partsOf } from "./spaces";
 import type { Item, Project, Thread } from "./types";
 
 /** Every new chat reads all of it, so it has to stay short. */
@@ -15,8 +16,10 @@ export function notesFor(thread: Thread, agentId: string | undefined) {
   const project = projectOf(thread);
   if (!project || !agentId || thread.sessions[agentId] || !useStore.getState().settings.notes) return { before: "", after: "" };
   const notes = linesOf(project.notes);
+  // A workspace has notes of its own, and what's known about its projects helps here too.
+  const about = isSpace(project) ? partsOf(thread).flatMap((p) => { const known = linesOf(p.project?.notes); return known.length ? [`Notes about ${p.name} from earlier chats. They can be out of date:\n${known.map((n) => `- ${n}`).join("\n")}\n\n---\n\n`] : []; }).join("") : "";
   return {
-    before: notes.length ? `Notes about this project from earlier chats. They can be out of date:\n${notes.map((n) => `- ${n}`).join("\n")}\n\n---\n\n` : "",
+    before: about + (notes.length ? `Notes about this project from earlier chats. They can be out of date:\n${notes.map((n) => `- ${n}`).join("\n")}\n\n---\n\n` : ""),
     after: `\n\n(If you find out something about this project that would save a later chat real time, and it isn't in ${notes.length ? "the notes above or " : ""}the project's own documentation, end your reply with it on a line of its own, like this: [note: the tests need "npm run build" first]. Only lasting facts you've seen to be true, each in one short sentence, two at most, never keys or personal details. Usually there's nothing to add.)`,
   };
 }

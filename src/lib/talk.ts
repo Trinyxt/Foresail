@@ -3,7 +3,7 @@ import type { Caller, OwnTool } from "./bridge";
 import { isRemote } from "./places";
 import { AUTO, canAuto, chosen, pickedOf } from "./auto";
 import { problemWith, readyAt } from "./catalog";
-import { native } from "./native";
+import { settle } from "./spaces";
 import { deliver, hopsOf, runOf, stop, swarming } from "./runner";
 import { bossOf, familyOf, go, kidsOf, patchThread, sortThreads, threadById, uid, useStore } from "./store";
 import type { Agent, Message, Thread } from "./types";
@@ -89,10 +89,10 @@ async function under(parent: Thread, more: Partial<Thread>, separate = false): P
   const { projects } = useStore.getState();
   const id = uid();
   const project = projects.find((p) => p.id === parent.projectId);
-  const copy = separate && project ? await native.worktree(project.path, `subchat-${id.slice(0, 8)}`) : undefined;
+  const copy = separate && project ? await settle(project, `subchat-${id.slice(0, 8)}`, true) : undefined;
+  if (copy && !copy.branch?.startsWith("foresail/") && !copy.parts) throw new Error("There can only be a separate copy of a Git project that has a commit.");
   const thread: Thread = {
-    id, parentId: parent.id, title: "New subchat", titled: false, folder: parent.folder, projectId: parent.projectId, cwd: copy?.path ?? parent.cwd, branch: copy?.branch ?? parent.branch,
-    ...(copy && (project!.setup?.trim() || project!.copies?.length) && { unready: true }),
+    id, parentId: parent.id, title: "New subchat", titled: false, folder: parent.folder, projectId: parent.projectId, cwd: parent.cwd, branch: parent.branch, parts: parent.parts, ...copy,
     agentId: parent.agentId, ...chosen(pickedOf(parent)), effort: parent.effort, mode: parent.mode, plan: parent.plan, profileId: parent.profileId,
     sessions: {}, items: [], status: "idle", unread: false, settled: false, queue: [], updatedAt: Date.now(), ...more,
   };
@@ -107,7 +107,7 @@ const topOf = (t: Thread) => threadById(t.parentId ?? "") ?? t;
 export async function newSubchat(of: string) {
   const from = threadById(of);
   if (!from) return;
-  const made = await under(topOf(from), { agentId: from.agentId, ...chosen(pickedOf(from)), effort: from.effort, mode: from.mode, plan: from.plan, cwd: from.cwd, branch: from.branch });
+  const made = await under(topOf(from), { agentId: from.agentId, ...chosen(pickedOf(from)), effort: from.effort, mode: from.mode, plan: from.plan, cwd: from.cwd, branch: from.branch, parts: from.parts });
   go({ page: "thread", id: made.id });
 }
 
@@ -282,7 +282,7 @@ export const TALK: OwnTool[] = [
       const [mine, it] = [me(by), find(chat)];
       if (it.parentId !== mine.id) throw new Error("You can only bring in the work of your own subchats.");
       if (!hasCopy(it, useStore.getState().projects)) throw new Error("It didn't work in a separate copy, so its changes are in the project already.");
-      const files = await keepVersion(it.id, [], mine.cwd);
+      const files = await keepVersion(it.id, [], mine);
       return `Brought in ${files.length === 1 ? files[0] : `${files.length} files: ${files.slice(0, 40).join(", ")}`}. Nothing has been committed.`;
     },
   },

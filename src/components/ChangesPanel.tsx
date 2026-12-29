@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { addComment, commentsMessage, commentsOf, linesOf, patchComment, placeOf, removeComments, useComments, type Comment } from "../lib/comments";
 import { native, type Change } from "../lib/native";
+import { changesOf, fileIn, othersOf, type Changed } from "../lib/spaces";
 import { send } from "../lib/runner";
 import { useStore } from "../lib/store";
 import type { Head } from "../lib/types";
@@ -12,24 +13,21 @@ import { Button, IconButton, sends } from "./ui";
 export const count = (patch: string, sign: "+" | "-") => patch.split("\n").filter((l) => l[0] === sign && !l.startsWith(sign.repeat(3))).length;
 
 export function ChangesPanel({ thread, onClose = () => useStore.setState({ panel: false }) }: { thread: Head; onClose?: () => void }) {
-  const [changes, setChanges] = useState<Change[] | null>(null);
-  const [error, setError] = useState("");
+  const [changes, setChanges] = useState<Changed[] | null>(null);
   const [message, setMessage] = useState("");
   const [note, setNote] = useState("");
 
-  const refresh = useCallback(async () => {
-    try {
-      setChanges(await native.changes(thread.cwd));
-      setError("");
-    } catch (e) {
-      setChanges([]);
-      setError(/not a git repository/i.test(String(e)) ? "This folder isn't a git repository, so there's nothing to compare against." : String(e));
-    }
-  }, [thread.cwd]);
+  const folders = [thread.cwd, ...othersOf(thread).map((p) => p.path)].join("\n");
+  const refresh = useCallback(async () => setChanges(await changesOf(thread)), [folders]);
+  const several = folders.includes("\n");
+  const problem = (error: string) => (/not a git repository/i.test(error) ? "This folder isn't a git repository, so there's nothing to compare against." : error);
+  /** What the agent knows a file by. */
+  const known = (c: Changed, path: string) => fileIn(thread.cwd, c.root, path);
+  const all = changes?.flatMap((c) => c.changes) ?? [];
 
   const comments = useComments(thread.id);
   const written = comments.filter((c) => c.words.trim());
-  const adrift = changes ? comments.filter((c) => !changes.some((f) => f.path === c.path)) : [];
+  const adrift = changes ? comments.filter((c) => !changes.some((f) => f.changes.some((x) => known(f, x.path) === c.path))) : [];
   const busy = thread.status === "working" || thread.status === "waiting";
   const sendAll = () => {
     const all = commentsOf(thread.id).filter((c) => c.words.trim());
@@ -46,18 +44,22 @@ export function ChangesPanel({ thread, onClose = () => useStore.setState({ panel
   }, [refresh, thread.status, steps]);
 
   const commit = async () => {
+    const done: string[] = [];
     try {
-      await native.commit(thread.cwd, message.trim());
+      for (const { part } of changes?.filter((c) => c.changes.length) ?? []) {
+        await native.commit(part.path, message.trim()).catch((e) => { throw several ? `${part.name}: ${e}${done.length ? ` (Committed in ${done.join(", ")}.)` : ""}` : e; });
+        done.push(part.name);
+      }
       setMessage("");
-      setNote("Committed.");
-      refresh();
+      setNote(several ? `Committed in ${done.join(", ")}.` : "Committed.");
     } catch (e) {
       setNote(String(e));
     }
+    refresh();
   };
 
-  const added = changes?.reduce((n, c) => n + count(c.patch, "+"), 0) ?? 0;
-  const removed = changes?.reduce((n, c) => n + count(c.patch, "-"), 0) ?? 0;
+  const added = all.reduce((n, c) => n + count(c.patch, "+"), 0);
+  const removed = all.reduce((n, c) => n + count(c.patch, "-"), 0);
 
   return (
     <motion.aside
@@ -70,7 +72,7 @@ export function ChangesPanel({ thread, onClose = () => useStore.setState({ panel
         <div className="flex min-h-0 flex-1 flex-col rounded-2xl bg-raised ring-1 ring-line ring-inset">
           <div className="flex items-center gap-3 py-3 pr-3 pl-5">
             <h2 className="font-semibold">Changes</h2>
-            {!!changes?.length && (
+            {!!all.length && (
               <span className="flex gap-2 text-sm font-medium">
                 <Counter value={added} prefix="+" fontSize={14} fontWeight={500} textColor="var(--add)" />
                 <Counter value={removed} prefix="−" fontSize={14} fontWeight={500} textColor="var(--cut)" />
@@ -81,9 +83,15 @@ export function ChangesPanel({ thread, onClose = () => useStore.setState({ panel
             <IconButton label="Close changes (Ctrl+D)" onClick={onClose}><X size={16} /></IconButton>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto pb-3">
-            {error ? <p className="px-5 text-sm text-soft">{error}</p> : changes?.length === 0 && <p className="px-5 text-sm text-soft">No uncommitted changes. Files the agent edits show up here.</p>}
+            {!several && changes?.[0]?.error ? <p className="px-5 text-sm text-soft">{problem(changes[0].error)}</p> : changes && !all.length && <p className="px-5 text-sm text-soft">No uncommitted changes. Files the agent edits show up here.</p>}
             {adrift.map((c) => <CommentBox key={c.id} threadId={thread.id} comment={c} lost={c.path} />)}
-            {changes?.map((c, i) => <File key={c.path} change={c} startOpen={i < 4} threadId={thread.id} />)}
+            {changes?.map((c, n) => (several ? c.changes.length > 0 || c.error : true) && (
+              <section key={c.part.path} aria-label={several ? c.part.name : undefined}>
+                {several && <h3 title={c.part.path} className="px-5 pt-3 pb-1 text-sm font-semibold">{c.part.name}</h3>}
+                {several && c.error && <p className="px-5 pb-1 text-sm text-soft">{problem(c.error)}</p>}
+                {c.changes.map((x, i) => <File key={x.path} change={x} known={known(c, x.path)} startOpen={i + changes.slice(0, n).reduce((sum, b) => sum + b.changes.length, 0) < 4} threadId={thread.id} />)}
+              </section>
+            ))}
           </div>
           {written.length > 0 && (
             <div className="flex items-center gap-3 border-t border-line py-3 pr-3 pl-5">
@@ -91,7 +99,7 @@ export function ChangesPanel({ thread, onClose = () => useStore.setState({ panel
               <Button solid onClick={sendAll}>{written.length === 1 ? "Send comment" : "Send comments"}</Button>
             </div>
           )}
-          {!!changes?.length && (
+          {!!all.length && (
             <form className="flex gap-2 border-t border-line p-3" onSubmit={(e) => (e.preventDefault(), commit())}>
               <input value={message} onChange={(e) => (setMessage(e.target.value), setNote(""))} aria-label="Commit message" placeholder="Describe these changes" className="h-9 min-w-0 flex-1 rounded-lg bg-ground px-3 text-sm ring-1 ring-line ring-inset focus:ring-ink/50" />
               <Button solid type="submit" disabled={!message.trim() || thread.status === "working"}>Commit all</Button>
@@ -160,12 +168,12 @@ function CommentBox({ threadId, comment: c, lost }: { threadId: string; comment:
 }
 
 /** With `threadId`, its lines can be commented on. */
-export function File({ change, startOpen, threadId = "" }: { change: Change; startOpen: boolean; threadId?: string }) {
+export function File({ change, known = change.path, startOpen, threadId = "" }: { change: Change; /** What the agent knows it by, when that's longer. */ known?: string; startOpen: boolean; threadId?: string }) {
   const [open, setOpen] = useState(startOpen);
   const slash = change.path.lastIndexOf("/") + 1;
   const lines = useMemo(() => linesOf(change.patch), [change.patch]);
   const all = useComments(threadId);
-  const mine = all.filter((c) => c.path === change.path).map((c) => ({ c, at: placeOf(c, lines) }));
+  const mine = all.filter((c) => c.path === known).map((c) => ({ c, at: placeOf(c, lines) }));
   const shown = (at: number) => at >= 0 && at < 1500;
   return (
     <section>
@@ -194,7 +202,7 @@ export function File({ change, startOpen, threadId = "" }: { change: Change; sta
                     <span className="relative mr-3 inline-block w-2 select-none">
                       {l.sign === "-" ? "−" : l.sign}
                       {threadId && (
-                        <button type="button" aria-label={`Comment on line ${l.number}`} title="Comment on this line" onClick={() => addComment(threadId, change.path, l)} className="absolute top-1/2 -left-1.5 grid size-5 -translate-y-1/2 place-items-center rounded bg-ink text-ground opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100">
+                        <button type="button" aria-label={`Comment on line ${l.number}`} title="Comment on this line" onClick={() => addComment(threadId, known, l)} className="absolute top-1/2 -left-1.5 grid size-5 -translate-y-1/2 place-items-center rounded bg-ink text-ground opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100">
                           <ChatText size={13} weight="fill" />
                         </button>
                       )}

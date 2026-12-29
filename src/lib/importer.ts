@@ -115,7 +115,7 @@ export const imported = (threads: Head[]) => new Set(threads.map((t) => t.import
 function projectFor(path: string) {
   const { projects } = useStore.getState();
   const same = (p: string) => p.replaceAll("/", "\\").replace(/\\$/, "").toLowerCase();
-  const existing = projects.find((p) => same(p.path) === same(path));
+  const existing = projects.find((p) => !p.folders && same(p.path) === same(path));
   const project = existing ?? { id: uid(), name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, path };
   if (!existing) useStore.setState({ projects: [...projects, project] });
   return project;

@@ -97,7 +97,7 @@ function ask(host: string) {
 export function placeAt(host: string, folder: string): Project {
   const path = onHost(host, folder.length > 1 ? folder.replace(/\/+$/, "") : folder);
   const { projects } = useStore.getState();
-  const project = projects.find((p) => p.path === path) ?? { id: uid(), name: folder.split("/").filter(Boolean).pop() ?? host, path };
+  const project = projects.find((p) => p.path === path && !p.folders) ?? { id: uid(), name: folder.split("/").filter(Boolean).pop() ?? host, path };
   if (!projects.includes(project)) useStore.setState({ projects: [project, ...projects] });
   return project;
 }

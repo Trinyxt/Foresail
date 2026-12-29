@@ -1,5 +1,6 @@
 import { Archive, Browser, CaretDown, CaretRight, ChatCircleDots, GitDiff, Minus, SidebarSimple, Square, TreeStructure, TerminalWindow, Trash, X } from "@phosphor-icons/react";
 import { helpersIn } from "../lib/helpers";
+import { isSpace, partsOf } from "../lib/spaces";
 import { desktop, win } from "../lib/native";
 import { archive, familyOf, flush, go, panesOf, showSubagents, togglePanel, togglePreview, toggleTerminal, useStore, usePick, useHeads } from "../lib/store";
 import { RenameInput } from "./ThreadMenu";
@@ -48,9 +49,9 @@ export function TopBar() {
                 </button>
               </h1>
             )}
-            <span className="pointer-events-none hidden max-w-[45%] shrink-0 truncate text-sm text-soft sm:block">
+            <span className={`${isSpace(project) ? "" : "pointer-events-none "}hidden max-w-[45%] shrink-0 truncate text-sm text-soft sm:block`} title={isSpace(project) ? partsOf(thread).map((p) => p.path).join("\n") : undefined}>
               {project?.name}
-              {thread.branch && ` on ${thread.branch}`}
+              {thread.branch && !isSpace(project) && ` on ${thread.branch}`}
             </span>
           </>
         )}

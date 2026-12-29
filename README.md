@@ -45,6 +45,7 @@ In a version like 0.14.2:
 - **Teams.** One model plans, another writes the code and a third checks it. They can be from different companies.
 - **Subagents.** `/swarm` splits a big task between lots of subagents. A panel on the side shows what each is doing, step by step. They can use a cheaper model than the chat, which you pick in Settings.
 - **Subchats.** Start a chat under another one, and they stay together in the sidebar. Agents can start them too, for work that can happen at the same time, and hear back when it's done.
+- **Workspaces.** Put project folders together, such as an app and its website, and one chat can work in all of them.
 - **Boss chats.** Give one chat a big job. It splits it between other chats, checks their work and puts it together, and only asks you what it has to. They share a token limit, and the boss reads their replies in one go to use less of it.
 - **Skills for every agent.** Set up a skill once, for Claude or Codex, and every agent can use it.
 - **Hidden keys.** Agents can use a key without it being in the chat. They only get its name, and Windows keeps the rest.

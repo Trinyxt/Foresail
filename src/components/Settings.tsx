@@ -286,8 +286,9 @@ function TeamPage() {
 }
 
 /** Which project a page is about. The one in use comes first, since that's the likely one. */
-function useProject(about: (p: Project) => string) {
-  const { projects, draft } = usePick("projects", "draft");
+function useProject(about: (p: Project) => string, /** Workspaces too. The rest is set for each of their projects. */ spaces = false) {
+  const { projects: all, draft } = usePick("projects", "draft");
+  const projects = spaces ? all : all.filter((p) => !p.folders);
   const sorted = [...projects].sort((a, b) => Number(b.id === draft.projectId) - Number(a.id === draft.projectId));
   const [picked, setPicked] = useState(sorted[0]?.id ?? "");
   const project = projects.find((p) => p.id === picked);
@@ -303,7 +304,7 @@ function useProject(about: (p: Project) => string) {
 /** What agents found out about each project. */
 function NotesPage() {
   const on = useStore((s) => s.settings.notes);
-  const [project, picker] = useProject((p) => (p.notes?.trim() ? " (has notes)" : ""));
+  const [project, picker] = useProject((p) => (p.notes?.trim() ? " (has notes)" : ""), true);
   return (
     <>
       <p className="mb-4 text-sm text-soft">Agents write down what they find out about a project, and every new chat there starts with it. So they don't spend tokens working it out again.</p>

@@ -187,6 +187,8 @@ export interface Project {
   /** The command that gets a separate copy ready, and the files git leaves out that it needs. */
   setup?: string;
   copies?: string[];
+  /** Makes it a workspace: the projects a chat in it works in, by id. Agents start in the first, and `path` is that one's. */
+  folders?: string[];
 }
 
 export interface Question {
@@ -215,7 +217,7 @@ export type Item =
   | { id: string; kind: "user"; text: string; /** What the agent was sent, when that isn't what's shown. */ sent?: string; goal?: Message["goal"]; files?: Attachment[]; /** Sent while the agent was working, as part of the same turn. */ steer?: boolean; /** Another chat's agent wrote it. */ from?: Sender; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
   /** A side question and its answer. Not part of the conversation. */
   | { id: string; kind: "aside"; question: string; answer?: string; state: "running" | "done" | "failed" }
-  | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped"; /** The project's checks, run by the app after an agent changed files. */ check?: boolean; /** Gets a separate copy of the project ready. */ setup?: boolean; seconds?: number; /** Who was asked to fix what failed. */ sentTo?: string }
+  | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped"; /** The project's checks, run by the app after an agent changed files. */ check?: boolean; /** Gets a separate copy of the project ready. */ setup?: boolean; /** Which folder it ran in, when that isn't the one the chat is in. */ where?: string; seconds?: number; /** Who was asked to fix what failed. */ sentTo?: string }
   | { id: string; kind: "text"; text: string; agentId: string; live?: boolean; /** Agents without a session of their own carry on from this, instead of from what came before it. */ summary?: boolean; /** Kept as notes about the project. */ noted?: string[] }
   | { id: string; kind: "thinking"; text: string; live?: boolean }
   /** It kept failing in the same way. `told` is whether the app has said so to the agent. */
@@ -273,6 +275,8 @@ export interface Thread {
   projectId: string;
   cwd: string;
   branch?: string;
+  /** Where it works for each project of a workspace, when those are copies made for it. `cwd` is the first. */
+  parts?: { projectId: string; path: string; branch?: string }[];
   agentId: string;
   model: string;
   /** The model was picked for it, by how hard the work looked. While it's empty, that's still to come. */
@@ -328,6 +332,8 @@ export interface Thread {
   briefed?: Record<string, string>;
   /** Which keys each agent was told it has, for those that only hear it in a message. */
   toldKeys?: Record<string, string>;
+  /** The same for the other folders of its workspace. */
+  toldFolders?: Record<string, string>;
   /** How many tokens it may use before it stops to ask. */
   budget?: number;
   /** Hands work out to chats of its own, checks it and puts it together. */

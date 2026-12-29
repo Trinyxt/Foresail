@@ -1,3 +1,4 @@
+import { othersOf, partsOf } from "../lib/spaces";
 import { winOf } from "../lib/frames";
 import { useOwn } from "./OwnWindows";
 import { ArrowClockwise, ArrowCounterClockwise, ArrowDown, CaretRight, ChatsCircle, PencilSimple, X } from "@phosphor-icons/react";
@@ -83,6 +84,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             autoFocus={active}
             placeholder={busy ? (split ? "Send next" : "Add a message to send next") : `Reply to ${agent?.name ?? "the agent"}${split ? "" : ", or type / for commands"}`}
             folder={thread.cwd}
+            others={othersOf(thread).map((p) => p.path)}
             commands={() => commandsFor(agent, thread.cwd, threadById(id)!)}
             onCommands={() => refreshCommands(agent, thread.cwd)}
             onSend={(text, files) => (setAway(false), send(id, text, files))}
@@ -720,12 +722,13 @@ function Checks({ item, threadId }: Shown<"shell">) {
   const [open, setOpen] = useState(false);
   const failed = item.state === "failed";
   const running = item.state === "running";
+  const where = item.where && partsOf(threadById(threadId)!).find((p) => p.path === item.where)?.name;
   return (
     <div className="relative text-sm">
       <Clip color={failed ? "var(--cut)" : undefined} top={5} solid={item.state === "done"} />
       <div className="flex items-center gap-2 text-soft">
         <button type="button" aria-expanded={open} disabled={!item.output.trim()} onClick={() => setOpen(!open)} className="flex min-w-0 items-center gap-2 rounded text-left enabled:hover:text-ink">
-          <span className={`shrink-0 font-medium ${failed ? "text-cut" : "text-ink"}`}>{(item.setup ? SETUP : CHECKS)[item.state]}</span>
+          <span className={`shrink-0 font-medium ${failed ? "text-cut" : "text-ink"}`}>{(item.setup ? SETUP : CHECKS)[item.state]}{where && `, ${where}`}</span>
           <span className="min-w-0 truncate font-mono text-[13px]">{item.command.replaceAll("\n", " && ")}</span>
           {item.output.trim() && <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
         </button>

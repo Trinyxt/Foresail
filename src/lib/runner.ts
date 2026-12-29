@@ -22,8 +22,9 @@ import { addTokens, refreshUsage, totalOf } from "./usage";
 import { briefing } from "./profiles";
 import { countTools } from "./tools";
 import { checkFor, shellFor } from "./hosts";
-import { isRemote, placeOf } from "./places";
-import { changedBetween, look, savesFrom, undoNote, watchFiles } from "./undo";
+import { insideOf, isRemote, placeOf } from "./places";
+import { partsOf, settle as placeFor, within } from "./spaces";
+import { changedBetween, linesIn, look, savesFrom, undoNote, watchFiles } from "./undo";
 import type { Save, Attachment, Item, Message, TeamRole, Thread, Tokens } from "./types";
 
 /** Messages typed but not sent, so switching threads doesn't lose them. */
@@ -526,8 +527,7 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     return true;
   };
   /** Runs one of the project's own commands to the end. Nothing when the turn was stopped meanwhile. */
-  const runOwn = async (command: string, kind: Pick<Check, "check" | "setup">): Promise<Check | undefined> => {
-    const { cwd } = threadById(threadId)!;
+  const runOwn = async (command: string, kind: Pick<Check, "check" | "setup" | "where">, cwd: string): Promise<Check | undefined> => {
     const began = Date.now();
     const { id, add, show, said } = showShell(threadId, { command, ...kind });
     await new Promise<void>((resolve) => {
@@ -555,17 +555,20 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
 
   // Before the files are looked at, so none of this counts as the agent's work.
   if (threadById(threadId)!.unready) {
-    const project = useStore.getState().projects.find((p) => p.id === threadById(threadId)!.projectId);
-    const { cwd } = threadById(threadId)!;
-    if (project?.copies?.length) {
-      const missed = await native.copyFiles(project.path, cwd, project.copies).catch(() => project.copies!);
-      if (missed.length) prompt += `\n\n(This is a separate copy of the project. These files couldn't be brought into it: ${missed.join(", ")})`;
-    }
-    if (!runs.has(run)) return;
-    if (project?.setup?.trim()) {
-      const setup = await runOwn(project.setup.trim(), { setup: true });
+    for (const [i, { path: cwd, project }] of partsOf(threadById(threadId)!).entries()) {
+      // In a workspace, a folder without git is shared instead of copied.
+      if (i && cwd === project?.path) continue;
+      const what = i ? `${insideOf(cwd)} is a separate copy of its project` : "This is a separate copy of the project";
+      if (project?.copies?.length) {
+        const missed = await native.copyFiles(project.path, cwd, project.copies).catch(() => project.copies!);
+        if (missed.length) prompt += `\n\n(${what}. These files couldn't be brought into it: ${missed.join(", ")})`;
+      }
       if (!runs.has(run)) return;
-      if (setup?.state === "failed") prompt += `\n\n(This is a separate copy of the project, and the command that gets it ready failed:\n\n$ ${setup.command}\n${brief(setup.output, 2000)})`;
+      if (project?.setup?.trim()) {
+        const setup = await runOwn(project.setup.trim(), { setup: true, ...(i && { where: cwd }) }, cwd);
+        if (!runs.has(run)) return;
+        if (setup?.state === "failed") prompt += `\n\n(${what}, and the command that gets it ready failed:\n\n$ ${setup.command}\n${brief(setup.output, 2000)})`;
+      }
     }
     // One that's stopped halfway starts over with the next message.
     patchThread(threadId, () => ({ unready: undefined }));
@@ -576,7 +579,9 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     if (taken) spend(agent.id, taken);
     if (!runs.has(run)) return;
   }
-  watch = watchFiles(threadId, asked, threadById(threadId)!.cwd);
+  const parts = partsOf(threadById(threadId)!);
+  const folders = parts.map((p) => p.path);
+  watch = watchFiles(threadId, asked, folders);
   const start = async (prompt: string, done: Run["finish"], role?: TeamRole, attach = true) => {
     const now = run;
     if (attach) files = await bringAlong(threadId, asked, files);
@@ -599,25 +604,35 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
   /** The coder was there for the planning, so it only needs telling to begin. */
   const together = planner?.id === coder?.id && coder?.driver !== "text";
 
-  const checks = shrinking ? "" : checksOf(threadById(threadId));
-  const note = checks && !text.startsWith("/") ? checksNote(checks) : "";
+  const checks = shrinking ? [] : checksOf(threadById(threadId));
+  const note = checks.length && !text.startsWith("/") ? checksNote(checks) : "";
   /** What this turn has changed in the files so far. */
-  const changedSoFar = async (now: Awaited<ReturnType<typeof look>>) => changedBetween(threadById(threadId)?.items.flatMap((i) => (i.id === asked && i.kind === "user" && i.saves) || []).at(-1), now);
+  const changedSoFar = async (now: Awaited<ReturnType<typeof look>>) => {
+    const saves = threadById(threadId)?.items.flatMap((i) => (i.id === asked && i.kind === "user" && i.saves) || []) ?? [];
+    return changedBetween(folders[0], saves.filter((s, n) => !saves.slice(n + 1).some((later) => later.root === s.root)), now);
+  };
 
-  /** Runs the project's checks, if this turn changed any files. */
+  /** Runs the project's checks, if this turn changed any files. In a workspace, those of the folders it changed, up to the first that fail. */
   const check = async (): Promise<Check | undefined> => {
-    if (!checks) return;
-    const { cwd, items } = threadById(threadId)!;
-    const sofar = await changedSoFar(await look(cwd));
+    if (!checks.length) return;
+    const { items } = threadById(threadId)!;
+    const now = await look(folders);
+    const sofar = await changedSoFar(now);
     if (!runs.has(run)) return;
-    // In a folder that can't be compared, there's only the agent's word for it.
-    const touched = (sofar?.files ?? changedFiles(ofTurn())).length > 0;
-    // A round of a goal may have fixed it without changing a file, such as by installing something.
-    const before = items.slice(0, items.findIndex((i) => i.id === asked)).findLast((i) => i.kind === "shell" && i.check);
-    if (!touched && !(entry.goal && entry.goal.round > 1 && before?.kind === "shell" && before.state === "failed")) return;
-    const result = await runOwn(checks, { check: true });
-    if (!runs.has(run)) return;
-    failing = touched && result?.state === "failed";
+    const top = now?.find((s) => within(folders[0], s.root))?.root;
+    let result: Check | undefined;
+    for (const { command, path, where } of checks) {
+      // In a folder that can't be compared, there's only the agent's word for it.
+      const told = parts.length < 2 || now?.some((s) => within(path, s.root)) ? sofar?.files : undefined;
+      const touched = parts.length < 2 || !told ? (told ?? changedFiles(ofTurn())).length > 0 : told.some((f) => within(/^([a-z]:)?\//i.test(f) ? f : `${top}/${f}`, path));
+      // A round of a goal may have fixed it without changing a file, such as by installing something.
+      const before = items.slice(0, items.findIndex((i) => i.id === asked)).findLast((i) => i.kind === "shell" && i.check && i.where === where);
+      if (!touched && !(entry.goal && entry.goal.round > 1 && before?.kind === "shell" && before.state === "failed")) continue;
+      result = await runOwn(command, { check: true, ...(where && { where }) }, path);
+      if (!runs.has(run)) return;
+      failing = touched && result?.state === "failed";
+      if (result?.state === "failed") break;
+    }
     return result;
   };
 
@@ -625,15 +640,14 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
   const settle = async (who: string, fix: (words: string) => Promise<unknown>) => {
     let result = await check();
     for (let n = 0; runs.has(run) && result?.state === "failed" && n < useStore.getState().settings.checkFixes; n++) {
-      const { cwd } = threadById(threadId)!;
-      const was = await look(cwd);
+      const was = await look(folders);
       if (!runs.has(run)) return;
       const { id } = result;
       patchItem(threadId, (i) => i.id === id, (i) => ({ ...i, sentTo: who }) as Item);
       // It had its go, so a stronger one gets the next.
       if (n) stepUp(threadId, "the checks still fail");
       await fix(fixChecks(result));
-      const did = await changedBetween(was && { root: was.root, before: was.id }, await look(cwd));
+      const did = await changedBetween(folders[0], was, await look(folders));
       if (!runs.has(run)) return;
       result = (await check()) ?? result;
       // It had nothing to fix, so asking again would only cost more.
@@ -643,7 +657,7 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
   };
 
   if (!inTeam) {
-    if (!checks) return start(prompt, finish).catch((e) => finish(String(e)));
+    if (!checks.length) return start(prompt, finish).catch((e) => finish(String(e)));
     /** One go of the agent. Resolves when it's done, unless that ended the turn. */
     const round = (words: string, first = false) =>
       new Promise<void>((resolve) => {
@@ -731,16 +745,16 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     const checked = await settle(coder.name, fix);
     if (!runs.has(run)) return;
     // Files changed with commands don't show in what the coder reports.
-    const start = await look(cwd);
+    const start = await look(folders);
     const sofar = await changedSoFar(start);
-    const lines = sofar?.files.length ? await native.linesChanged(sofar.save, 30_000).catch(() => null) : null;
+    const lines = sofar?.files.length ? await linesIn(sofar.saves, 30_000).catch(() => null) : null;
     if (!runs.has(run)) return;
     const check = await play("check", checkPrompt(request, plan.text, [...new Set([...changed, ...(sofar?.files ?? [])])], report, lines ?? "", checked && checked.state !== "stopped" ? checksResult(checked) : "", isRemote(cwd)));
     const verdict = check.mark === "pass" || check.mark === "problems" ? check.mark : "unclear";
     patchItem(threadId, (i) => i.id === check.stepId, (i) => ({ ...i, verdict }) as Item);
     // It needs commands to run the tests, and those can change files too. So what it did is looked up.
-    const own = await changedBetween(start && { root: start.root, before: start.id }, await look(cwd));
-    if (own?.files.length) patchItem(threadId, (i) => i.id === check.stepId, (i) => ({ ...i, changed: own.files, saves: [own.save] }) as Item);
+    const own = await changedBetween(folders[0], start, await look(folders));
+    if (own?.files.length) patchItem(threadId, (i) => i.id === check.stepId, (i) => ({ ...i, changed: own.files, saves: own.saves }) as Item);
     if (!runs.has(run)) return;
     const { fixes: most } = useStore.getState().settings.team;
     if (verdict !== "problems") return finish();
@@ -987,8 +1001,7 @@ export async function startThreads(prompt: string, files: Attachment[] = [], ins
   const lead = draft.team ? roleAgent(settings.team, "plan", agents) : undefined;
   const agentIds = lead ? [lead.id] : command ? draft.agentIds.slice(0, 1) : draft.agentIds;
   const title = (command || prompt || files.map((f) => f.name).join(", ")).split("\n")[0].slice(0, 80);
-  const repo = project && (await native.repo(project.path));
-  const separate = !command && !!repo?.has_commits && (draft.worktree || agentIds.length > 1);
+  const separate = !command && (draft.worktree || agentIds.length > 1);
 
   // Several agents on one task open side by side.
   const group = agentIds.length > 1 ? uid() : undefined;
@@ -997,10 +1010,9 @@ export async function startThreads(prompt: string, files: Attachment[] = [], ins
   for (const agentId of agentIds) {
     const id = uid();
     const name = `${slug(title)}-${id.slice(0, 4)}`;
-    const place = !project ? { path: await native.chatFolder(name) } : separate ? await native.worktree(project.path, name) : { path: project.path, branch: repo?.branch };
+    const place = project ? await placeFor(project, name, separate) : { cwd: await native.chatFolder(name) };
     created.push({
-      ...(separate && (project!.setup?.trim() || project!.copies?.length) && { unready: true }),
-      id, group, title, titled: false, folder, projectId: project?.id ?? "", cwd: place.path, branch: "branch" in place ? place.branch : undefined,
+      id, group, title, titled: false, folder, projectId: project?.id ?? "", ...place,
       agentId, ...chosen(draft.models[agentId] ?? ""), effort: draft.efforts[agentId] ?? "", mode: draft.mode, plan: draft.plan, team: !!lead, ...(!instead && !lead && !command && draft.boss && agentIds.length === 1 && canBoss(agents.find((a) => a.id === agentId)) && { boss: true }),
       ...(!instead && !lead && settings.profiles.some((p) => p.id === draft.profileId && p.agentId === agentId) && { profileId: draft.profileId }),
       sessions: {}, items: [], status: "idle", unread: false, settled: false, queue: [], updatedAt: Date.now(),

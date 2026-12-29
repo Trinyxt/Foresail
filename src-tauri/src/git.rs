@@ -26,16 +26,22 @@ fn git(cwd: &str, args: &[&str]) -> Result<String, String> {
 pub struct Repo {
     branch: String,
     has_commits: bool,
+    /// The top of the repository, and the way from there to the folder.
+    root: String,
+    inside: String,
 }
 
 #[tauri::command(async)]
 pub fn git_repo(cwd: String) -> Option<Repo> {
     if let Some(at) = place(&cwd) {
-        return ssh::repo(&at).map(|(branch, has_commits)| Repo { branch: if branch.is_empty() { "detached".into() } else { branch }, has_commits });
+        return ssh::repo(&at).map(|(branch, has_commits, root, inside)| Repo { branch: if branch.is_empty() { "detached".into() } else { branch }, has_commits, root, inside });
     }
     git(&cwd, &["rev-parse", "--git-dir"]).ok()?;
     let branch = git(&cwd, &["branch", "--show-current"]).unwrap_or_default().trim().to_string();
+    let said = |what| git(&cwd, &["rev-parse", what]).unwrap_or_default().trim_end_matches(['\r', '\n']).to_string();
     Some(Repo {
+        root: said("--show-toplevel"),
+        inside: said("--show-prefix"),
         branch: if branch.is_empty() { "detached".into() } else { branch },
         has_commits: git(&cwd, &["rev-parse", "--verify", "HEAD"]).is_ok(),
     })
@@ -210,7 +216,12 @@ mod tests {
         fs::write(Path::new(&part.path).join("a.txt"), "two\n").unwrap();
         fs::write(copies.join("part").join("top.txt"), "changed\n").unwrap();
         assert_eq!(version_changes(part.path.clone(), at(&app)).unwrap().iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["packages/my app/a.txt", "top.txt"]);
-        keep_version(part.path, at(&app)).unwrap();
+        let place = git_repo(at(&app)).unwrap();
+        assert_eq!((Path::new(&place.root).canonicalize().unwrap(), place.inside.as_str()), (repo.canonicalize().unwrap(), "packages/my app/"));
+        // Trying it first changes nothing.
+        keep_version(part.path.clone(), at(&app), Some(true)).unwrap();
+        assert_eq!(fs::read_to_string(app.join("a.txt")).unwrap(), "one\n");
+        keep_version(part.path, at(&app), None).unwrap();
         assert_eq!((fs::read_to_string(app.join("a.txt")).unwrap().as_str(), fs::read_to_string(repo.join("top.txt")).unwrap().as_str()), ("two\n", "changed\n"));
 
         // One with nothing committed in it yet.

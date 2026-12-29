@@ -61,6 +61,7 @@ test("every agent gets the shared tools, and never sees a key on its command lin
   assert.deepEqual(codex, ['mcp_servers.notes.command="cmd"', 'mcp_servers.notes.args=["/c","npx","-y","a b"]', 'mcp_servers.notes.env_vars=["NOTES_KEY"]', 'mcp_servers.web-docs.url="https://example.com/mcp"', 'mcp_servers.web-docs.env_http_headers={"Authorization"="FORESAIL_TOOL_WEB_DOCS_AUTHORIZATION"}']);
   assert.deepEqual(JSON.parse(tools.toolsFor(agent("opencode")).env.OPENCODE_CONFIG_CONTENT).mcp.notes.command, ["cmd", "/c", "npx", "-y", "a b"]);
   assert.deepEqual(tools.toolsFor(agent("gemini")), { args: [], env: {}, secrets: [] });
+  assert.deepEqual(JSON.parse(tools.toolsFor(agent("opencode"), undefined, ["D:\\web"]).env.OPENCODE_CONFIG_CONTENT).permission.external_directory, { "D:\\web\\**": "allow", "D:/web/**": "allow" });
   // The app's own ones come along, and what lets an agent in is never on a command line.
   const way = { command: "C:/Foresail.exe", flag: "--agent-tools", token: "secret-word", away: true };
   const own = tools.toolsFor(agent("claude"), way);

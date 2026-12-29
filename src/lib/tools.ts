@@ -38,7 +38,7 @@ export function sharedFor(agent: Agent) {
 const BRIDGE = "FORESAIL_BRIDGE";
 
 /** Added to an agent's start so it has them. Keys are only named here: the Rust side fills them in. */
-export function toolsFor(agent: Agent, bridge?: BridgeWay): Required<Pick<StartOptions, "args" | "env" | "secrets">> & Pick<StartOptions, "bridge"> {
+export function toolsFor(agent: Agent, bridge?: BridgeWay, /** Other folders it can work in, for OpenCode. The rest are told in their own way. */ folders: string[] = []): Required<Pick<StartOptions, "args" | "env" | "secrets">> & Pick<StartOptions, "bridge"> {
   const none = { args: [], env: {}, secrets: [], ...(bridge && { bridge: bridge.token }) };
   const shared = sharedFor(agent).filter((t) => t.name !== OURS);
   const own: SharedTool[] = bridge && takesTools(agent) ? [{ id: "", name: OURS, command: bridge.command, args: [bridge.flag], secrets: [BRIDGE] }] : [];
@@ -67,11 +67,13 @@ export function toolsFor(agent: Agent, bridge?: BridgeWay): Required<Pick<StartO
     });
     return { ...none, args: [...set, ...codexOff().map((n) => `mcp_servers.${n}.enabled=false`)].flatMap((c) => ["-c", c]), secrets };
   }
-  if (!tools.length) return none;
+  // Without someone to ask, it turns down everything outside the folder it starts in.
+  const open = agent.driver === "text" && takesTools(agent) && folders.length > 0 && { permission: { external_directory: Object.fromEntries(folders.flatMap((f) => [...new Set([f, f.replaceAll("\\", "/")])].map((p) => [`${p.replace(/[\\/]$/, "")}${p.includes("\\") ? "\\" : "/"}**`, "allow"]))) } };
+  if (!tools.length && !open) return none;
   const mcp = Object.fromEntries(tools.map((t) => [t.name, t.url ? { type: "remote", url: t.url, enabled: true, headers: from(t, (v) => `{env:${v}}`) } : { type: "local", command: windows(t, found), enabled: true, ...(t.name === OURS && { environment: from(t, (v) => `{env:${v}}`), timeout: 86_400_000 }) }]));
   // With the project somewhere else, what it comes with would only find an empty folder here.
   const off = bridge?.away && { tools: Object.fromEntries(["bash", "edit", "write", "patch", "read", "grep", "glob", "list"].map((t) => [t, false])) };
-  return { ...none, env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp, ...off }) }, secrets };
+  return { ...none, env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp, ...off, ...open }) }, secrets };
 }
 
 /** After this many messages without being used, a tool is only costing something. */

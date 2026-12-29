@@ -42,6 +42,7 @@ function Panel() {
       })),
       { id: "new", name: "New chat", side: "Ctrl N", run: () => go({ page: "home" }) },
       { id: "folder", name: "Add a project folder", side: "", run: () => (go({ page: "home" }), void addProject()) },
+      { id: "space", name: "New workspace", side: "", run: () => useStore.setState({ spacing: {} }) },
       { id: "agents", name: "Manage agents", side: "", run: () => go({ page: "agents" }) },
       { id: "settings", name: "Settings", side: "Ctrl ,", run: () => useStore.setState({ settingsOpen: true }) },
       { id: "changelog", name: "What's new", side: "", run: () => openSettings("What's new") },

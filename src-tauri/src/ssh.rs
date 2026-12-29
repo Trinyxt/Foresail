@@ -848,11 +848,12 @@ pub fn read(at: &Place, most: u64) -> Result<Vec<u8>, String> {
     run_with(&at.host, &format!("[ -f {file} ] && [ \"$(wc -c < {file})\" -le {most} ] || {{ echo \"That file isn't there, or is too large to load.\" >&2; exit 1; }}\ncat -- {file}"), &[], 60)
 }
 
-/// The branch, and whether anything has been committed.
-pub fn repo(at: &Place) -> Option<(String, bool)> {
-    let said = inside(at, "git rev-parse --git-dir >/dev/null 2>&1 || exit 1\ngit branch --show-current; git rev-parse --verify HEAD 2>/dev/null").ok()?;
+/// The branch, whether anything has been committed, the top of the repository, and the way from there to this folder.
+pub fn repo(at: &Place) -> Option<(String, bool, String, String)> {
+    let said = inside(at, "git rev-parse --git-dir >/dev/null 2>&1 || exit 1\ngit branch --show-current; git rev-parse --verify HEAD 2>/dev/null || echo; git rev-parse --show-toplevel; git rev-parse --show-prefix").ok()?;
     let mut lines = said.split('\n');
-    Some((lines.next().unwrap_or("").trim().into(), lines.next().is_some_and(|l| !l.trim().is_empty())))
+    let mut next = || lines.next().unwrap_or("").trim().to_string();
+    Some((next(), !next().is_empty(), next(), next()))
 }
 
 pub fn changes(at: &Place) -> Result<Vec<Change>, String> {
@@ -1031,7 +1032,7 @@ mod tests {
         assert_eq!(ssh_folders(host.into(), base.clone()).unwrap(), ["plain", "repo"]);
         assert!(ssh_folders(host.into(), "/nope".into()).unwrap_err().contains("no folder there"));
         let at = place(&format!("ssh://{host}{base}/repo/app")).unwrap();
-        assert_eq!(repo(&at), Some(("main".into(), true)));
+        assert_eq!(repo(&at), Some(("main".into(), true, format!("{base}/repo"), "app/".into())));
         assert_eq!(repo(&Place { folder: format!("{base}/plain"), ..at.clone() }), None);
         run(host, &format!("cd {}; echo two >> a.txt; printf 'new\\n' > 'b ü.txt'", quote(&at.folder))).unwrap();
         let all = changes(&at).unwrap();
