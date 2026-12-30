@@ -2,7 +2,7 @@
 
 [All guides](README.md)
 
-Everything in Settings opens with **Ctrl+,**.
+Everything in Settings opens with **Ctrl+,**. Not sure where something is? Type it in the search at the top left, then press Enter to go straight to it.
 
 ## Add an agent
 

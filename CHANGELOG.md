@@ -1,5 +1,9 @@
 # What's new
 
+## 0.30.0 (2026-12-30)
+
+- Search in Settings. It finds every setting, shortcut and skill, also by other words for it, and takes you straight there
+
 ## 0.29.0 (2026-12-30)
 
 - Pick from the themes you have in VS Code, Cursor, Windsurf or VSCodium. Foresail finds them by itself, under From VS Code in Themes

@@ -53,7 +53,7 @@ export function ThemesPage() {
       {pasting ? (
         <Paste onDone={() => setPasting(false)} />
       ) : (
-        <div className="mt-6 flex flex-wrap gap-2">
+        <div data-setting="make" className="mt-6 flex w-fit flex-wrap gap-2">
           {mine && <Button solid onClick={() => setEditing(now.id)}>Edit {now.name}</Button>}
           <Button solid={!mine} onClick={customise}>{mine ? "Make a copy" : `Customise ${now.name}`}</Button>
           <Button onClick={() => setBrowsing(true)}>From VS Code</Button>

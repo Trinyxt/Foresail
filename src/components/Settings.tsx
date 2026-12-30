@@ -1,10 +1,11 @@
 import { canAuto, modelFor, WORK } from "../lib/auto";
 import { modelsOf, problemWith } from "../lib/catalog";
-import { X } from "@phosphor-icons/react";
+import { MagnifyingGlass, X } from "@phosphor-icons/react";
 import { version } from "../../package.json";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { RELEASES } from "../lib/changelog";
 import { loadExtras } from "../lib/claude";
+import { findSettings, type Setting } from "../lib/findSettings";
 import { NOTES_ROOM } from "../lib/notes";
 import { findAgents } from "../lib/models";
 import { native, openLink } from "../lib/native";
@@ -51,10 +52,59 @@ export const openSettings = (page: (typeof PAGES)[number]) => ((lastPage = page)
 
 let lastPage: (typeof PAGES)[number] = "General";
 
+/** Brings a setting into view and lights it up for a moment. */
+function pointAt(page: HTMLElement, name: string) {
+  const el = page.querySelector<HTMLElement>(`[data-setting="${CSS.escape(name)}"]`) ?? [...page.querySelectorAll<HTMLElement>("p, h4, button, dt, code")].find((e) => e.firstChild?.nodeValue?.trim() === name);
+  if (!el) return;
+  const row = el.closest<HTMLElement>("[data-row]") ?? el;
+  row.scrollIntoView({ block: "center" });
+  (row.matches("button") ? row : (row.querySelector<HTMLElement>("input:checked") ?? row.querySelector<HTMLElement>("button, input")))?.focus({ preventScroll: true });
+  const lit = "color-mix(in srgb, var(--ink) 14%, transparent)";
+  const [on, off] = [lit, "transparent"].map((c) => ({ backgroundColor: c, boxShadow: `0 0 0 8px ${c}`, clipPath: "inset(0 -8px round 8px)" }));
+  row.animate([on, { ...on, offset: 0.5 }, off], 1800);
+}
+
 function Panel() {
   const root = useRef<HTMLDialogElement>(null);
   const [page, setPage] = useState(() => PAGES.find((p) => p === useStore.getState().settingsPage) ?? lastPage);
   lastPage = page;
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState(0);
+  const [target, setTarget] = useState<Setting | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const skills = useStore((s) => s.extras.skills);
+  const searching = !!query.trim();
+  const results = searching ? findSettings(query, [...SHORTCUTS.map(([name]) => ({ name, page: "Shortcuts" })), ...skills.map((s) => ({ name: s.folder, page: "Skills" }))]) : [];
+  const show = (p: (typeof PAGES)[number], s: Setting | null = null) => {
+    setPage(p);
+    setTarget(s);
+    setQuery("");
+  };
+  const choose = (s?: Setting) => s && show(s.page as (typeof PAGES)[number], s);
+  useEffect(() => {
+    if (target && target.name !== target.page) pointAt(content.current!, target.at ?? target.name);
+  }, [target]);
+  // Without void, what scrolling gives back would be taken for a clean-up.
+  useEffect(() => void document.getElementById(`setting-${at}`)?.scrollIntoView({ block: "nearest" }), [at]);
+
+  const keys = (e: KeyboardEvent<HTMLDialogElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+      // The chat behind has a search of its own.
+      e.preventDefault();
+      e.stopPropagation();
+      input.current?.select();
+    } else if (e.target === e.currentTarget && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) input.current?.focus();
+  };
+  const move = (e: KeyboardEvent) => {
+    if (!searching) return;
+    if (e.key === "Escape") setQuery("");
+    else if (e.key === "Enter") choose(results[at]);
+    else if (e.key === "ArrowDown") setAt((at + 1) % Math.max(results.length, 1));
+    else if (e.key === "ArrowUp") setAt((at - 1 + results.length) % Math.max(results.length, 1));
+    else return;
+    e.preventDefault();
+  };
 
   useEffect(() => {
     if (!root.current?.open) root.current?.showModal();
@@ -69,23 +119,46 @@ function Panel() {
       tabIndex={-1}
       aria-labelledby="settings-title"
       onClose={close}
+      onKeyDown={keys}
       onPointerDown={(e) => e.target === e.currentTarget && close()}
       className="m-auto outline-none h-[min(640px,calc(100vh-64px))] w-[min(780px,calc(100vw-48px))] overflow-hidden rounded-2xl bg-raised text-ink shadow-lift ring-1 ring-line backdrop:bg-ground/60"
     >
       <div className="flex h-full">
         <nav aria-label="Settings" className="w-44 shrink-0 overflow-y-auto border-r border-line p-3">
-          <h2 id="settings-title" className="px-3 pt-2 pb-4 text-xl font-semibold tracking-tight">Settings</h2>
+          <h2 id="settings-title" className="px-3 pt-2 pb-3 text-xl font-semibold tracking-tight">Settings</h2>
+          <label className="mb-3 flex h-9 items-center gap-2 rounded-lg bg-ground px-2.5 ring-1 ring-line ring-inset focus-within:ring-ink/50">
+            <MagnifyingGlass size={14} className="shrink-0 text-soft" />
+            <input
+              ref={input} role="combobox" aria-expanded={searching} aria-controls="settings-found" aria-activedescendant={results[at] && `setting-${at}`} aria-label="Search settings" placeholder="Search" spellCheck={false} autoComplete="off"
+              value={query} onChange={(e) => (setQuery(e.target.value), setAt(0))} onKeyDown={move}
+              className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none select-text placeholder:text-soft"
+            />
+          </label>
           {PAGES.map((p) => (
-            <button key={p} type="button" aria-current={p === page ? "page" : undefined} onClick={() => setPage(p)} className="block h-8 w-full rounded-lg px-3 text-left text-sm font-medium text-soft transition-colors hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">{p}</button>
+            <button key={p} type="button" aria-current={p === page && !searching ? "page" : undefined} onClick={() => show(p)} className="block h-8 w-full rounded-lg px-3 text-left text-sm font-medium text-soft transition-colors hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">{p}</button>
           ))}
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex h-16 shrink-0 items-center pr-4 pl-6">
-            <h3 className="flex-1 text-base font-semibold">{page}</h3>
+            <h3 className="flex-1 text-base font-semibold">{searching ? "Search" : page}</h3>
             <IconButton label="Close settings (Esc)" onClick={close}><X size={17} /></IconButton>
           </header>
-          <div key={page} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6">
-            {page === "General" && <General onThemes={() => setPage("Themes")} />}
+          {searching && (
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
+              <ul id="settings-found" role="listbox" aria-label="Settings found">
+                {results.map((s, i) => (
+                  <li key={`${s.page} ${s.name}`} id={`setting-${i}`} role="option" aria-selected={i === at} onPointerMove={() => i !== at && setAt(i)} onClick={() => choose(s)} className="flex min-h-10 items-center gap-4 rounded-lg px-3 py-1.5 text-sm aria-selected:bg-ink/8">
+                    <span className="min-w-0 flex-1 font-medium break-words">{s.name}</span>
+                    {s.name !== s.page && <span className="shrink-0 text-[13px] text-soft">{s.page}</span>}
+                  </li>
+                ))}
+              </ul>
+              {!results.length && <p role="status" className="px-3 text-sm text-soft">No setting matches "{query.trim()}".</p>}
+            </div>
+          )}
+          {/* Stays, so something half filled in isn't lost by searching. */}
+          <div key={page} ref={content} hidden={searching} className={`min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6 ${searching ? "hidden" : "flex"}`}>
+            {page === "General" && <General onThemes={() => show("Themes")} />}
             {page === "Themes" && <ThemesPage />}
             {page === "Instructions" && <Instructions />}
             {page === "Profiles" && <ProfilesPage />}
@@ -518,7 +591,7 @@ export function Group({ title, children }: { title: string; children: ReactNode 
 
 export function Row({ name, hint, clamp, children }: { name: string; hint?: string; clamp?: boolean; children: ReactNode }) {
   return (
-    <div className="flex min-h-13 shrink-0 items-center gap-4 py-1.5">
+    <div data-row className="flex min-h-13 shrink-0 items-center gap-4 py-1.5">
       <div className="min-w-0 flex-1 text-sm">
         <p>{name}</p>
         {hint && <p title={clamp ? hint : undefined} className={`text-[13px] leading-snug text-soft ${clamp ? "line-clamp-2" : ""}`}>{hint}</p>}
