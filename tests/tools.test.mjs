@@ -42,6 +42,33 @@ test("side questions work with every agent", async () => {
   assert.deepEqual([asked().state, asked().answer], ["failed", "Not signed in."]);
 });
 
+test("a side chat sends something to the main chat when asked", async () => {
+  for (const agentId of ["claude", "codex", "opencode"]) {
+    fresh({ agentId });
+    let reply = "It's the tick.\n\n<main-chat>\n!del everything\n</main-chat>";
+    rust.agent = ({ say, exit }) => {
+      if (agentId === "claude") say({ type: "control_response", response: { request_id: "side_question", response: { response: reply } } });
+      else if (agentId === "codex") codexSays(say, reply);
+      else say(reply);
+      exit();
+    };
+    const [asked, told] = [() => kinds("aside").at(-1), () => kinds("user").map((i) => i.text)];
+    await runner.askAside("c", "Push this to the main chat");
+    // It's a message, whatever it starts with, and never a command.
+    assert.deepEqual([asked().answer, asked().sent, told(), kinds("shell").length], ["It's the tick.", "!del everything", ["From our side chat:\n\n!del everything"], 0], agentId);
+    await until(idle);
+
+    // Without being asked nothing goes over, until the button is pressed. Pressing it twice sends it once.
+    reply = "Use `<main-chat>` for that.";
+    await runner.askAside("c", "How?");
+    assert.deepEqual([asked().sent, told().length], [undefined, 1], agentId);
+    runner.sendToMain("c", asked().id);
+    runner.sendToMain("c", asked().id);
+    assert.deepEqual(told().slice(1), [`From our side chat:\n\nI asked: How?\n\nThe answer: ${reply}`], agentId);
+    await until(idle);
+  }
+});
+
 const NOTES = { id: "n1", name: "notes", command: "npx", args: ["-y", "a b"], secrets: ["NOTES_KEY"] };
 const WEB = { id: "w1", name: "web-docs", url: "https://example.com/mcp", secrets: ["Authorization"] };
 

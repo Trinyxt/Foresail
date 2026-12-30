@@ -1,5 +1,9 @@
 # What's new
 
+## 0.32.1 (2026-12-30)
+
+- Side chats can send things to the main chat. Ask it to, like "push this to the main chat", or press Send to main chat under an answer
+
 ## 0.32.0 (2026-12-30)
 
 - Start from GitHub. Press + and choose From GitHub to pick an open issue or pull request, or paste a link to one. The agent gets what it says, with the comments and reviews

@@ -915,7 +915,20 @@ export function editMessage(threadId: string, itemId: string, text: string) {
   send(threadId, again?.text ?? text, item.files, past, again ?? {});
 }
 
-/** Asks the agent something on the side: it knows the conversation, but this never becomes part of it. */
+const TO_MAIN = /^[ \t]*<main-chat>([\s\S]*?)<\/main-chat>[ \t]*$/m;
+/** How the agent passes something on. Side questions have no tools, so the app looks for this in the answer. */
+const PASSING_ON = "(From the app: you can send a message to the main chat from here. Only when I ask you to pass, push, post or send something there, finish with the message itself, on lines of its own, between <main-chat> and </main-chat>. The app sends it from me and takes it out of your answer, so make it complete on its own, and don't tell me to copy anything. Otherwise leave this out and don't mention it.)";
+
+/** Puts something from the side chat in the main one, as a message like any other. It never starts with what was written, so it can't turn into a command. */
+export function sendToMain(threadId: string, itemId: string, note?: string) {
+  const item = threadById(threadId)?.items.find((i) => i.id === itemId);
+  if (item?.kind !== "aside" || item.state !== "done" || item.sent) return;
+  const sent = note ?? `I asked: ${item.question}\n\nThe answer: ${item.answer}`;
+  patchItem(threadId, (i) => i.id === itemId && i.kind === "aside", (i) => ({ ...i, sent }) as typeof i);
+  send(threadId, `From our side chat:\n\n${sent}`);
+}
+
+/** Asks the agent something on the side: it knows the conversation, but this only becomes part of it when the person wants it to. */
 export async function askAside(threadId: string, question: string) {
   const thread = threadById(threadId);
   const agent = useStore.getState().agents.find((a) => a.id === thread?.agentId);
@@ -924,11 +937,15 @@ export async function askAside(threadId: string, question: string) {
   if (!question) return;
   const id = uid();
   // Each side question is answered from the thread alone, so what was said here before goes along.
-  const before = thread.items.flatMap((i) => (i.kind === "aside" && i.state === "done" ? [`Me: ${i.question}\n\nYou: ${i.answer}`] : [])).join("\n\n").slice(-12_000);
-  const words = before ? `Earlier in this side conversation:\n\n${before}\n\nMy next question: ${question}` : question;
+  const before = thread.items.flatMap((i) => (i.kind === "aside" && i.state === "done" ? [`Me: ${i.question}\n\nYou: ${[i.answer, i.sent && `(Sent to the main chat: ${i.sent})`].filter(Boolean).join("\n\n")}`] : [])).join("\n\n").slice(-12_000);
+  const words = `${before ? `Earlier in this side conversation:\n\n${before}\n\nMy next question: ${question}` : question}\n\n${PASSING_ON}`;
   addItem(threadId, { id, kind: "aside", question, state: "running" });
-  const show = (answer?: { text: string; ok: boolean }) =>
-    patchItem(threadId, (i) => i.id === id && i.kind === "aside", (i) => ({ ...i, answer: answer?.text || agent.name + " didn't answer this. Try asking again.", state: answer?.ok ? "done" : "failed" }) as typeof i);
+  const show = (answer?: { text: string; ok: boolean }) => {
+    const note = answer?.ok ? answer.text.match(TO_MAIN)?.[1].trim() : undefined;
+    const text = note ? answer!.text.replace(TO_MAIN, "").trim() : answer?.text || agent.name + " didn't answer this. Try asking again.";
+    patchItem(threadId, (i) => i.id === id && i.kind === "aside", (i) => ({ ...i, answer: text, state: answer?.ok ? "done" : "failed" }) as typeof i);
+    if (note) sendToMain(threadId, id, note);
+  };
   if (agent.driver !== "claude") {
     const { read, ...start } = sideRun(thread, agent, words);
     const { said, error } = await runThrough({ onPc: true, command: agent.command, cwd: thread.cwd, ...start }, 180_000);

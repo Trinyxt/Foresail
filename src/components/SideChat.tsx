@@ -1,14 +1,14 @@
 import { docOf } from "../lib/windows";
-import { ArrowUp, Trash, X } from "@phosphor-icons/react";
+import { ArrowBendUpLeft, ArrowUp, Check, Trash, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { askAside } from "../lib/runner";
+import { askAside, sendToMain } from "../lib/runner";
 import { patchThread, useStore } from "../lib/store";
 import type { Head } from "../lib/types";
 import { Prose } from "./Prose";
 import { IconButton, sends, WorkingText } from "./ui";
 
-/** Questions on the side. The agent knows the thread, but the thread never hears about these. */
+/** Questions on the side. The agent knows the thread, but the thread only hears about these when something is sent over. */
 export function SideChat({ thread }: { thread: Head }) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -37,7 +37,7 @@ export function SideChat({ thread }: { thread: Head }) {
   }, [text]);
   useLayoutEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [items.length, items.at(-1)?.state]);
+  }, [items.length, items.at(-1)?.state, items.at(-1)?.sent]);
 
   return (
     <motion.aside
@@ -55,11 +55,13 @@ export function SideChat({ thread }: { thread: Head }) {
             <IconButton label="Close side chat (Esc)" onClick={close}><X size={17} /></IconButton>
           </div>
           <div ref={list} className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-5">
-            {!items.length && <p className="text-sm leading-relaxed text-soft">Ask anything about this chat. {agent?.name ?? "The agent"} knows what's been said, keeps working in the meantime, and won't see these questions there.</p>}
+            {!items.length && <p className="text-sm leading-relaxed text-soft">Ask anything about this chat. {agent?.name ?? "The agent"} knows what's been said, keeps working in the meantime, and won't see these questions there unless you send one over.</p>}
             {items.map((i) => (
               <div key={i.id}>
                 <p className="leading-relaxed font-medium break-words whitespace-pre-wrap select-text">{i.question}</p>
-                {i.state === "running" ? <p role="status" className="mt-2 text-sm"><WorkingText /></p> : i.state === "failed" ? <p className="mt-2 text-sm text-cut">{i.answer}</p> : <div className="prose-agent mt-2 text-[15px]"><Prose text={i.answer!} /></div>}
+                {i.state === "running" ? <p role="status" className="mt-2 text-sm"><WorkingText /></p> : i.state === "failed" ? <p className="mt-2 text-sm text-cut">{i.answer}</p> : i.answer && <div className="prose-agent mt-2 text-[15px]"><Prose text={i.answer} /></div>}
+                {i.sent ? <p role="status" className="mt-2 flex items-center gap-1.5 text-sm text-soft"><Check size={14} />Sent to the main chat</p>
+                  : i.state === "done" && <button type="button" onClick={() => sendToMain(thread.id, i.id)} className="mt-2 -ml-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-soft transition hover:bg-ink/6 hover:text-ink"><ArrowBendUpLeft size={14} />Send to main chat</button>}
               </div>
             ))}
           </div>
