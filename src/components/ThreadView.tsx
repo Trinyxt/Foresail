@@ -4,8 +4,6 @@ import { useOwn } from "./OwnWindows";
 import { ArrowClockwise, ArrowCounterClockwise, ArrowDown, CaretRight, ChatsCircle, PencilSimple, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { answerAsk, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
 import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopReview, stopShell, usedTogether } from "../lib/runner";
@@ -29,7 +27,7 @@ import { fixPr, hidePr, lookAtPr, names } from "../lib/github";
 import type { Agent, Attachment, Head, Item, Sender } from "../lib/types";
 import GradualBlur from "./bits/GradualBlur";
 import { FileChip } from "./FileChip";
-import { Prose } from "./Prose";
+import { Prose, Typed } from "./Prose";
 import { chatRuns, RunsOn, runsOnPage } from "./RunsOn";
 import { canBoss, stopAll } from "../lib/talk";
 import { canReview, secondOpinion, sendReview, whoToAsk } from "../lib/second";
@@ -306,7 +304,7 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
         {thread.status === "working" && <Working thread={thread} items={all} />}
         {thread.queue.map((q, i) => (
           <div key={i} className={`flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line ${q.from ? "" : "ml-auto w-fit max-w-[min(85%,44rem)]"}`}>
-            <p className="line-clamp-6 min-w-0 flex-1 whitespace-pre-wrap">{q.from && <span className="block text-[13px]">From {q.from.title}</span>}{q.display || q.text || q.files?.map((f) => f.name).join(", ")}</p>
+            <div className="prose-agent max-h-36 min-w-0 flex-1 overflow-hidden break-words">{q.from && <p className="text-[13px]">From {q.from.title}</p>}<Typed text={q.display || q.text || q.files?.map((f) => f.name).join(", ") || ""} /></div>
             {thread.status === "working" || thread.status === "waiting" ? <span className="flex items-center gap-2 text-[13px] leading-6">{canSendNow(id, q) && <button type="button" title={agent?.driver === "claude" ? `${agent.name} reads it before its next step` : `Stops ${agent?.name ?? "the agent"} and has it carry on with this in mind`} onClick={() => sendNow(id, q)} className="h-6 rounded-md px-2 font-medium text-ink hover:bg-ink/8">Send now</button>}Sends next</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Send now</button>}
             <button type="button" aria-label="Remove from queue" className="grid size-6 place-items-center rounded hover:bg-ink/8 hover:text-ink" onClick={() => patchThread(id, (t) => ({ queue: t.queue.filter((_, k) => k !== i) }))}><X size={14} /></button>
           </div>
@@ -437,7 +435,7 @@ export function Fold({ title, body }: { title: string; body: string }) {
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1.5 rounded hover:text-ink">
         {title} <CaretRight size={12} className={`transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
-      {open && <p className="mt-2 leading-relaxed whitespace-pre-wrap select-text">{body}</p>}
+      {open && <div className="prose-agent mt-2"><Typed text={body} /></div>}
     </div>
   );
 }
@@ -559,7 +557,7 @@ function FromChat({ from, text }: { from: Sender; text: string }) {
         <span className="shrink-0">{from.report ? "Reply from" : "From"}</span>
         {there ? <button type="button" onClick={() => go({ page: "thread", id: from.id })} className="min-w-0 truncate font-medium text-ink underline decoration-line decoration-2 underline-offset-2 hover:decoration-ink">{from.title}</button> : <span className="min-w-0 truncate font-medium">{from.title}</span>}
       </p>
-      <div className={`prose-agent leading-relaxed break-words select-text ${long && !open ? "max-h-36 overflow-hidden mask-b-from-60%" : ""}`}><Markdown remarkPlugins={[remarkGfm]} components={{ img: () => null }}>{text}</Markdown></div>
+      <div className={`prose-agent leading-relaxed break-words select-text ${long && !open ? "max-h-36 overflow-hidden mask-b-from-60%" : ""}`}><Prose text={text} pictures={false} /></div>
       {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 text-[13px] font-medium text-soft hover:text-ink">{open ? "Show less" : "Show all"}</button>}
     </>
   );
@@ -622,7 +620,7 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
     <div className={`group relative flex items-end gap-1 ${mine ? "flex-row-reverse" : ""}`}>
       <Clip top={17} solid turn />
       <div className={`max-w-[min(85%,44rem)] min-w-0 rounded-xl px-4 py-2.5 ${item.from ? "ring-1 ring-line ring-inset" : "bg-raised"}`}>
-        {item.from ? <FromChat from={item.from} text={item.text} /> : item.text && <p className="leading-relaxed break-words whitespace-pre-wrap select-text">{item.text}</p>}
+        {item.from ? <FromChat from={item.from} text={item.text} /> : item.text && <div className="prose-agent leading-relaxed break-words"><Typed text={item.text} /></div>}
         {files}
       </div>
       <div className="flex shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
@@ -694,7 +692,7 @@ function SecondOpinion({ item, threadId }: Shown<"review">) {
         <span className={`ml-auto font-medium ${item.verdict === "problems" || item.state === "failed" ? "text-cut" : ""}`}>{running ? <WorkingText>Looking at the changes</WorkingText> : done ? OPINION[item.verdict ?? "unclear"] : item.state === "failed" ? "Didn't work" : "Stopped"}</span>
         {running && <><span className="text-soft tabular-nums"><Since at={item.startedAt} /></span><button type="button" onClick={() => stopReview(threadId, item.id)} className="h-7 rounded-md px-2 text-[13px] font-medium hover:bg-ink/8">Stop</button></>}
       </div>
-      {item.text && (done ? <div className="prose-agent mt-2"><Prose text={item.text} /></div> : <p className="mt-1 leading-relaxed whitespace-pre-wrap text-soft select-text">{item.text}</p>)}
+      {item.text && <div className={`prose-agent ${done ? "mt-2" : "mt-1 text-soft"}`}><Prose text={item.text} live={running} /></div>}
       {done && (
         <div className="mt-3 flex items-center gap-2">
           {item.verdict !== "pass" && !item.sent && <Button onClick={() => sendReview(threadId, item)}>Have it fixed</Button>}
@@ -819,7 +817,7 @@ function Ask({ item, threadId }: Shown<"ask">) {
       <p className="font-semibold">{team ? "Go ahead with this plan?" : plan ? "Ready to go ahead with this plan?" : item.label === "Run" ? "Run this command?" : item.label === "Edit" || item.label === "Write" ? "Change this file?" : `Allow ${item.label}?`}</p>
       {item.helper && <p className="mt-1 text-sm text-soft">Asked by the subagent working on "{item.helper}"</p>}
       {team ? <p className="mt-1 text-sm text-soft">If you'd like it changed, stop here and say what's different.</p> : plan ? (
-        <div className="prose-agent mt-3 max-h-96 overflow-y-auto"><Markdown remarkPlugins={[remarkGfm]}>{item.detail}</Markdown></div>
+        <div className="prose-agent mt-3 max-h-96 overflow-y-auto"><Prose text={item.detail} /></div>
       ) : (
         <pre className="mt-3 max-h-60 overflow-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] whitespace-pre-wrap select-text">{item.detail}</pre>
       )}

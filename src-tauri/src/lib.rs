@@ -14,6 +14,7 @@ mod import_droid;
 mod notify;
 mod own;
 mod page;
+mod paths;
 mod preview;
 mod project;
 mod providers;
@@ -103,6 +104,8 @@ pub fn run() {
             fonts::font_remove,
             themes::editor_themes,
             themes::editor_themes_read,
+            paths::paths_here,
+            paths::show_path,
             git::git_repo,
             git::git_changes,
             git::git_worktree,

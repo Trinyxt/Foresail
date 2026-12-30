@@ -1,5 +1,11 @@
 # What's new
 
+## 0.35.0 (2026-12-30)
+
+- Everything written in a chat is formatted: your own messages, side chats, queued messages, thinking and what subagents were asked
+- Click a folder in a chat to open it in File Explorer. Click a file to see it in its folder
+- Web addresses open in your browser, also when they're written as code, like `localhost:3000`
+
 ## 0.34.0 (2026-12-30)
 
 - Make chats wider. Drag either edge of a chat, or pick Normal, Wide or Full under Chat width in General. Double-click an edge to put it back

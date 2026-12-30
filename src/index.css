@@ -113,7 +113,7 @@
 .prose-agent ul { @apply list-disc pl-5; }
 .prose-agent ol { @apply list-decimal pl-5; }
 .prose-agent li + li { margin-top: 0.3em; }
-.prose-agent a { @apply underline decoration-line underline-offset-3 hover:decoration-ink; }
+.prose-agent a { @apply cursor-pointer underline decoration-line underline-offset-3 hover:decoration-ink; }
 .prose-agent :not(pre) > code { @apply rounded bg-sunk px-1.5 py-0.5 font-mono text-[0.86em]; }
 .prose-agent pre { @apply overflow-x-auto rounded-lg bg-sunk px-4 py-3 font-mono text-[13px] leading-relaxed; }
 .prose-agent table { @apply w-full text-left text-sm; }

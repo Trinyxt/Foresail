@@ -3,8 +3,18 @@ import { onHost, placeOf } from "./places";
 
 const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml", ico: "image/x-icon" };
 
+const X = "[^\\n\\\\`<>\"|?*";
+/** A path in ordinary words, or code, which is left as it is. */
+const PATHS = new RegExp(`^ {0,3}(\`{3,}|~{3,})[^]*?(?:^ {0,3}\\1|$(?![^]))|\`[^\`\\n]+\`|(?<![\\w/\\\\])(?:[a-z]:|~|%\\w+%)\\\\(?:${X}]*\\\\)*${X}\\s]*`, "gim");
+
 /** In Markdown a backslash hides the character after it, and a space ends an address. Windows paths have plenty of both. */
-export const readablePaths = (text: string) =>
+export function readablePaths(text: string) {
+  if (!text.includes("\\")) return text;
+  const linked = text.replace(/(?<=\]\()<?((?:[a-z]:|\.{0,2})\\[^\n<>()]*)>?(?=\))/gi, (_, path: string) => `<${path.replaceAll("\\", "/")}>`);
+  return pictures(linked).replace(PATHS, (all, fence?: string) => (fence || all.startsWith("`") ? all : all.replace(/\\(?=[!-/:-@[-`{-~]|$)|_/g, "\\$&")));
+}
+
+const pictures = (text: string) =>
   text.includes("![") ? text.replace(/(!\[[^\]\n]*\]\()<?((?:[a-z]:|\.{0,2})\\[^\n<>]*?\.[a-z]{3,4})>?(?=\)| ")/gi, (_, start: string, path: string) => `${start}<${path.replaceAll("\\", "/")}>`) : text;
 
 /** Where a picture in a reply is on this PC, or null when it isn't a picture here. */

@@ -154,6 +154,8 @@ export const demo: Native = {
 +}`) },
   ],
   folderExists: async () => true,
+  pathsHere: async (paths) => paths.map((p) => (/missing|[ ,.]$/.test(p) || / /.test(p.replace("my game", "")) ? null : /\.\w+$/.test(p) ? "file" : "folder")),
+  showPath: async (path) => console.info("show", path),
   importSessions: async () => [],
   importSession: async () => ({ entries: [], lastReply: null, spent: null }),
   notify: async (_, title, text) => console.info(`${title}: ${text}`),

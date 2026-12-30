@@ -97,6 +97,10 @@ const real = {
   repo: (cwd: string) => invoke<{ branch: string; has_commits: boolean; /** The top of the repository, and the way from there to this folder. */ root?: string; inside?: string } | null>("git_repo", { cwd }),
   changes: (cwd: string) => invoke<Change[]>("git_changes", { cwd }),
   worktree: (cwd: string, name: string) => invoke<{ path: string; branch: string }>("git_worktree", { cwd, name }),
+  /** Whether each is a folder, a file or nothing on this PC. */
+  pathsHere: (paths: string[]) => invoke<("folder" | "file" | null)[]>("paths_here", { paths }),
+  /** Shows it in File Explorer. */
+  showPath: (path: string) => invoke<void>("show_path", { path }),
   folderExists: (path: string) => invoke<boolean>("folder_exists", { path }),
   importSessions: (from: ImportFrom) => invoke<DesktopChat[]>("import_sessions", { from }),
   importSession: (from: ImportFrom, id: string) => invoke<{ entries: ImportEntry[]; lastReply: string | null; spent: Tokens | null }>("import_session", { from, id }),

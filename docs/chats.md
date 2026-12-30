@@ -68,6 +68,23 @@ Claude, Codex and OpenCode ask like this by themselves. Agents that only print t
   <img src="images/mention-light.png" width="620" alt="Typing @s in the message box shows a list of files that fit.">
 </picture>
 
+## Open folders, files and links from a chat
+
+- **A folder** opens in File Explorer when you click it.
+- **A file** is shown in the folder it's in. It's never opened or run.
+- **A web address** opens in your browser.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/links-dark.png">
+  <img src="images/links-light.png" width="700" alt="A chat with folders, a file and web addresses underlined as links, each folder with a small folder in front.">
+</picture>
+
+Only folders and files that are on this PC turn into links. In a chat that runs over SSH, only web addresses do.
+
+## Format a message
+
+Your messages can use Markdown, the same as the agent's replies: `**bold**`, `- lists`, `# headings`, `` `code` `` and tables.
+
 ## Start from GitHub
 
 Have an agent work on an issue or pull request without copying anything over.
