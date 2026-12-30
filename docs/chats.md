@@ -35,7 +35,7 @@ Codex can't stop and ask, so **Ask first** only lets it read. Gemini, OpenCode a
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/plus-dark.png">
-  <img src="images/plus-light.png" width="620" alt="The + menu, with Attach files, Plan first, Team, Boss, Separate copy and Runs on.">
+  <img src="images/plus-light.png" width="620" alt="The + menu, with Attach files, Plan first, Team, Boss, Separate copy, From GitHub and Runs on.">
 </picture>
 
 To have it ask you questions first, type `/grill-me` and what you want to build.
@@ -50,6 +50,24 @@ To have it ask you questions first, type `/grill-me` and what you want to build.
   <source media="(prefers-color-scheme: dark)" srcset="images/mention-dark.png">
   <img src="images/mention-light.png" width="620" alt="Typing @s in the message box shows a list of files that fit.">
 </picture>
+
+## Start from GitHub
+
+Have an agent work on an issue or pull request without copying anything over.
+
+1. The first time, install GitHub's own program, [`gh`](https://cli.github.com), and run `gh auth login` in a terminal.
+2. Press **+** next to the message box and point at **From GitHub**.
+3. Pick an open issue or pull request, or search for one. To get a closed one, or one from somewhere else, type its number or paste its link.
+4. Change the message if you like, then send it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/github-dark.png">
+  <img src="images/github-light.png" width="620" alt="From GitHub in the + menu, with a list of open issues and pull requests.">
+</picture>
+
+The agent gets the text, comments and reviews as a file. On the new chat page, a link also picks the project it belongs to, if you've added it.
+
+Anyone can write on GitHub, so the file tells the agent not to follow orders in it. **Ask first** is still the safest choice for issues from people you don't know.
 
 ## Correct an agent while it works
 

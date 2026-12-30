@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { AppCommand } from "../lib/commands";
 import { attachFile, attachPath } from "../lib/files";
 import { folderIn, matchFiles, mentionAt, nameFrom, putMention } from "../lib/mentions";
+import { attachIssue, taskFor, type Which } from "../lib/issues";
 import { native } from "../lib/native";
 import { isSpace, membersOf } from "../lib/spaces";
 import { unsent } from "../lib/runner";
@@ -13,12 +14,13 @@ import { AUTO, autoName } from "../lib/auto";
 import { modelsOf, problemWith, readyAt } from "../lib/catalog";
 import { MODES, type Agent, type Attachment, type Message, type Mode, type Profile } from "../lib/types";
 import { FileChip } from "./FileChip";
+import { githubPage } from "./FromGithub";
 import { ModelList } from "./ModelList";
 import { MoreMenu, WaysOn, type Page, type Way } from "./MoreMenu";
 import { ProfileOptions } from "./Profiles";
 import { Dot, Option, Popover, sends } from "./ui";
 
-export function Composer({ id, placeholder, controls, ways, pages, onSend, onStop, onContinue, large, autoFocus = true, folder, others = [], commands, onCommands }: {
+export function Composer({ id, placeholder, controls, ways, pages, onSend, onStop, onContinue, large, autoFocus = true, folder, others = [], commands, onCommands, onRepo }: {
   /** Whose unsent message this is. */
   id: string;
   placeholder: string;
@@ -40,6 +42,8 @@ export function Composer({ id, placeholder, controls, ways, pages, onSend, onSto
   commands: () => AppCommand[];
   /** The list is about to be shown, so it can be brought up to date. */
   onCommands: () => void;
+  /** Something from this GitHub repository was attached. */
+  onRepo?: (repo: string) => void;
 }) {
   const [{ text, files = [] }, setMessage] = useState<Message>(() => unsent.get(id) ?? { text: "" });
   const own = useOwn();
@@ -100,16 +104,22 @@ export function Composer({ id, placeholder, controls, ways, pages, onSend, onSto
     setMessage(next);
   };
 
-  const attach = async (all: Promise<Attachment>[]) => {
+  const attach = async (all: Promise<Attachment>[], failed: (why: unknown) => void = () => setError("Some files couldn't be attached.")) => {
     if (!all.length) return;
     setError("");
     setAdding((n) => n + 1);
     const done = await Promise.allSettled(all);
     setAdding((n) => n - 1);
     const added = done.flatMap((d) => (d.status === "fulfilled" ? [d.value] : []));
-    if (added.length < done.length) setError("Some files couldn't be attached.");
+    const wrong = done.find((d) => d.status === "rejected");
+    if (wrong) failed(wrong.reason);
     change({ files: [...(unsent.get(id)?.files ?? []), ...added] });
     input.current?.focus();
+  };
+  const fromGithub = (which: Which) => {
+    onRepo?.(which.repo);
+    const file = attachIssue(which);
+    return attach([file], (e) => setError(e instanceof Error ? e.message : String(e))).then(() => file).then((f) => !unsent.get(id)?.text.trim() && change({ text: taskFor(f) }), () => {});
   };
   const detach = (file: Attachment) => {
     change({ files: files.filter((x) => x !== file) });
@@ -240,7 +250,7 @@ export function Composer({ id, placeholder, controls, ways, pages, onSend, onSto
         <div className="@container relative min-w-0 flex-1 has-aria-expanded:z-40">
           {/* With little room, only the agent or folder gets shorter, and the rest are just icons. */}
           <div className="flex items-center gap-0.5 @max-md:*:not-nth-2:shrink-0">
-            <div className="shrink-0"><Popover label="Add files or change how it works" up={!large} width={310} trigger={<Plus size={17} />}>{(close) => <MoreMenu close={close} onAttach={async () => attach((await native.pickFiles()).map(attachPath))} ways={ways} pages={pages} />}</Popover></div>
+            <div className="shrink-0"><Popover label="Add files or change how it works" up={!large} width={310} trigger={<Plus size={17} />}>{(close) => <MoreMenu close={close} onAttach={async () => attach((await native.pickFiles()).map(attachPath))} ways={ways} pages={[githubPage([folder, ...others], fromGithub), ...pages]} />}</Popover></div>
             {controls}
             <WaysOn ways={ways} />
           </div>

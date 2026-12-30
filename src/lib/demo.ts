@@ -105,8 +105,14 @@ export const demo: Native = {
   } }),
   save: async () => {},
   find: async (c) => Object.fromEntries(c.map((x) => [x, `C:/tools/${x}.exe`])),
-  start: async ({ run, args }) => {
+  start: async ({ run, args, command }) => {
     const later = (hours: number) => new Date(now + hours * 60 * min).toISOString();
+    if (command === "git" && args[0] === "remote") return h.line(run, "out", "origin\thttps://github.com/ada/harbor.git (fetch)"), h.exit(run, 0);
+    if (command === "gh") {
+      const one = (number: number, title: string, login: string, hours: number) => ({ number, title, author: { login }, updatedAt: later(-hours), labels: [], state: "OPEN", url: `https://github.com/ada/harbor/${args[0] === "pr" ? "pull" : "issues"}/${number}`, body: title, comments: [] });
+      const all = args[0] === "api" ? [] : args[0] === "pr" ? [one(48, "Show tide times on the map", "joan", 5)] : [one(51, "Search is slow with a lot of boats", "grace", 1), one(50, "Dates are a day off in New Zealand", "alan", 20), one(43, "Let people export their bookings", "katherine", 70)];
+      return h.line(run, "out", JSON.stringify(args[1] === "view" ? (all.find((i) => String(i.number) === args[2]) ?? all[0]) : all)), h.exit(run, 0);
+    }
     if (args[0] === "models") {
       for (const [slug, name, levels] of [["gemini-4-neon", "Gemini 4 Neon", "Low Medium High XHigh"], ["gemini-4-hydrogen", "Gemini 4 Hydrogen", "Low Medium High XHigh"], ["claude-opus-5-5", "Claude Opus 5.5", "Low Medium High"]]) for (const l of levels.split(" ")) h.line(run, "out", `${slug}-${l.toLowerCase()}\t${name} (${l})`);
       return h.exit(run, 0);

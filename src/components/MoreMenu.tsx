@@ -13,7 +13,7 @@ const WAYS = {
 
 export interface Way { id: keyof typeof WAYS; on: boolean; set: (on: boolean) => void }
 /** Something with choices of its own, which open in a menu beside this one. */
-export interface Page { icon: Icon; name: string; now: string; body: (close: () => void) => ReactNode }
+export interface Page { icon: Icon; name: string; now: string; width?: number; body: (close: () => void) => ReactNode }
 
 /** What the "+" by the message box opens. */
 export function MoreMenu({ close, onAttach, ways, pages }: { close: () => void; onAttach: () => void; ways: Way[]; pages: Page[] }) {
@@ -27,7 +27,7 @@ export function MoreMenu({ close, onAttach, ways, pages }: { close: () => void; 
         })}
       </div>}
       {pages.length > 0 && <div className="mt-1.5 border-t border-line pt-1.5">
-        {pages.map(({ icon: Icon, name, now, body }) => <Submenu key={name} label={name} icon={<Icon size={16} className="-mr-0.5" />} note={now} width={290}>{body(close)}</Submenu>)}
+        {pages.map(({ icon: Icon, name, now, width = 290, body }) => <Submenu key={name} label={name} icon={<Icon size={16} className="-mr-0.5" />} note={now} width={width}>{body(close)}</Submenu>)}
       </div>}
     </div>
   );

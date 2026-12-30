@@ -19,6 +19,7 @@ mod project;
 mod providers;
 mod remote;
 mod saved;
+mod short;
 mod ssh;
 mod terminal;
 mod themes;
@@ -34,6 +35,7 @@ use tauri::{Manager, RunEvent, WindowEvent};
 pub use ssh::answer as answer_ssh;
 /// Whether an agent started this for its tools, and how to end if so.
 pub use bridge::serve as serve_tools;
+pub use short::serve as shorten_tools;
 
 /// Turns away anything that isn't the app's own window. Pages that agents look at must never get to start one.
 fn only_ours(handle: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {

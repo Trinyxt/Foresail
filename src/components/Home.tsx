@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commandsFor, refreshCommands, type Launch } from "../lib/commands";
 import { greeting } from "../lib/greeting";
+import { projectFor } from "../lib/issues";
 import { startThreads } from "../lib/runner";
 import { AUTO } from "../lib/auto";
 import { modelsOf, problemWith, readyAt } from "../lib/catalog";
@@ -134,6 +135,7 @@ export function Home() {
           others={membersOf(project, projects).slice(1).map((p) => p.path)}
           commands={() => commandsFor(speaker, project?.path ?? "", launch)}
           onCommands={() => refreshCommands(speaker, project?.path ?? "")}
+          onRepo={(repo) => void projectFor(repo, draft.projectId).then((projectId) => projectId && setDraft({ projectId }))}
           onSend={(text: string, files: Attachment[]) => launch(() => startThreads(text, files))}
           controls={
             <>

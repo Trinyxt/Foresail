@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { chat, claudeSays, commands, fresh, runner, rust, server, sleep, store, until } from "./app.mjs";
 
-const [tools, workflows] = await Promise.all(["tools", "workflows"].map((f) => server.ssrLoadModule(`/src/lib/${f}.ts`)));
+const [tools, workflows, bridge] = await Promise.all(["tools", "workflows", "bridge"].map((f) => server.ssrLoadModule(`/src/lib/${f}.ts`)));
 after(() => server.close());
 const { useStore } = store;
 const idle = () => !["working", "waiting"].includes(chat("c").status) && !runner.runOf("c");
@@ -48,7 +48,7 @@ const WEB = { id: "w1", name: "web-docs", url: "https://example.com/mcp", secret
 test("every agent gets the shared tools, and never sees a key on its command line", () => {
   fresh();
   extras({});
-  settings({ shared: [NOTES, WEB], tools: {} });
+  settings({ shared: [NOTES, WEB], tools: {}, shortTools: false });
   useStore.setState({ found: { npx: "C:/node/npx.cmd" } });
   const agent = (id) => useStore.getState().agents.find((a) => a.id === id);
   const claude = tools.toolsFor(agent("claude"));
@@ -81,6 +81,30 @@ test("every agent gets the shared tools, and never sees a key on its command lin
   assert.match(tools.problemWithTool({ ...NOTES, secrets: ["PATH"] }, []), /PATH/);
   assert.match(tools.problemWithTool({ ...WEB, url: "http://example.com" }, []), /https/);
   assert.equal(tools.problemWithTool({ ...WEB, url: "http://localhost:3000/mcp" }, []), undefined);
+});
+
+test("agents that read everything get the short version of a tool", async () => {
+  fresh();
+  extras({});
+  settings({ shared: [NOTES, WEB, { id: "o", name: "open", url: "https://example.com/open", secrets: [] }], tools: {}, shortTools: true });
+  useStore.setState({ found: { npx: "C:/node/npx.cmd" } });
+  await bridge.connectBridge();
+  const agent = (id) => useStore.getState().agents.find((a) => a.id === id);
+  const { mcp } = JSON.parse(tools.toolsFor(agent("opencode")).env.OPENCODE_CONFIG_CONTENT);
+  assert.deepEqual(mcp.notes.command, ["C:/Foresail.exe", "--short-tools", "cmd", "/c", "npx", "-y", "a b"]);
+  // The name of the variable goes along, and not the key.
+  assert.deepEqual(mcp["web-docs"].command, ["C:/Foresail.exe", "--short-tools", "--web", "https://example.com/mcp", "Authorization=FORESAIL_TOOL_WEB_DOCS_AUTHORIZATION"]);
+  assert.equal(mcp.open.url, "https://example.com/open");
+  const own = { ...agent("codex"), id: "mine", server: { url: "http://localhost:1/v1" } };
+  const { args, secrets } = tools.toolsFor(own);
+  assert.ok(args.includes('mcp_servers.web-docs.env_vars=["FORESAIL_TOOL_WEB_DOCS_AUTHORIZATION"]'));
+  assert.deepEqual(secrets[1], { id: "w1", name: "Authorization", as: "FORESAIL_TOOL_WEB_DOCS_AUTHORIZATION" });
+  assert.match(JSON.parse(tools.toolsFor({ ...agent("claude"), id: "m2", server: own.server }).args[1]).mcpServers.notes.args[0], /short-tools/);
+  // These two look tools up by themselves.
+  assert.ok(![agent("claude"), agent("codex")].some((a) => JSON.stringify(tools.toolsFor(a)).includes("short-tools")));
+  settings({ shortTools: false });
+  assert.ok(!JSON.stringify(tools.toolsFor(own)).includes("short-tools"));
+  settings({ shortTools: true });
 });
 
 test("tools nobody uses are pointed out", async () => {

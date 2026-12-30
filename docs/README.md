@@ -13,6 +13,7 @@ New here? Start with [your first chat](start.md). Otherwise, find what you want 
 - [Choose what an agent may do](chats.md#choose-what-an-agent-may-do)
 - [Agree on a plan first](chats.md#agree-on-a-plan-first)
 - [Show an agent a file or picture](chats.md#show-an-agent-a-file-or-picture)
+- [Start from GitHub](chats.md#start-from-github)
 - [Correct an agent while it works](chats.md#correct-an-agent-while-it-works)
 - [Stop an agent, and carry on later](chats.md#stop-an-agent-and-carry-on-later)
 - [Change the model or how hard it thinks](chats.md#change-the-model-or-how-hard-it-thinks)

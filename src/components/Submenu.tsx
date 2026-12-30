@@ -22,7 +22,7 @@ export function Submenu({ label, icon, note, width = 240, children }: { label: s
     setOpen(true);
   };
   const options = () => [...(menu.current?.querySelectorAll<HTMLElement>("[data-option]") ?? [])];
-  const focusFirst = () => (menu.current?.querySelector<HTMLElement>("[data-option][aria-checked=true]") ?? options()[0])?.focus();
+  const focusFirst = () => (menu.current?.querySelector<HTMLElement>("[data-focus]") ?? menu.current?.querySelector<HTMLElement>("[data-option][aria-checked=true]") ?? options()[0])?.focus();
   const back = () => (setOpen(false), row.current?.focus());
 
   useLayoutEffect(() => {
@@ -39,11 +39,16 @@ export function Submenu({ label, icon, note, width = 240, children }: { label: s
       Object.assign(el.style, { left: `${left}px`, top: `${Math.max(8, Math.min(at.top - 6, w.innerHeight - el.offsetHeight - 8))}px` });
     };
     place();
-    if (enter.current) focusFirst();
+    // Something to type in is ready for it, however it was opened.
+    if (enter.current || el.querySelector("[data-focus]")) focusFirst();
     const outer = row.current!.closest("[role=menu]");
     outer?.addEventListener("scroll", place);
     w.addEventListener("resize", place);
+    // What's in it can still be loading.
+    const grown = new ResizeObserver(place);
+    grown.observe(el);
     return () => {
+      grown.disconnect();
       outer?.removeEventListener("scroll", place);
       w.removeEventListener("resize", place);
     };

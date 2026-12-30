@@ -47,6 +47,9 @@ export async function connectBridge() {
   await native.onBridge((call, run, line) => void hear(call, run, line));
 }
 
+/** How to start one of the person's tools so that an agent only gets the short version of it. Nothing outside the app. */
+export const shortened = (args: string[]) => (program ? { command: program.command, args: ["--short-tools", ...args] } : undefined);
+
 /** Planning needs no page. Chats without a folder only get to see one once there is one. */
 const seesPages = (thread: Thread, role?: TeamRole) => hasPageTools() && role !== "plan" && (!!thread.projectId || !!useStore.getState().served[thread.id]?.length || pagesOf(thread.items).length > 0);
 

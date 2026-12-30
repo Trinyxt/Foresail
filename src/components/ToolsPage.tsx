@@ -84,6 +84,11 @@ export function ToolsPage() {
         )}
         {error && <p role="alert" className="mt-2 text-sm text-cut">{error}</p>}
       </Group>
+      <Group title="Tokens">
+        <Row name="Keep tools short" hint="Models from your own keys and OpenCode get a short version of the tools above, and look up the rest when they need it. Claude's and Codex's own models already work this way.">
+          <Switch label="Keep tools short" on={settings.shortTools} onChange={(shortTools) => setSettings({ shortTools })} />
+        </Row>
+      </Group>
       {mine.length > 0 && <Group title="Only Claude, on this computer">{mine.map(claude)}</Group>}
       {account.length > 0 && <Group title="Only Claude, from your account">{account.map(claude)}</Group>}
       {plugins.length > 0 && <Group title="Only Claude, from plugins">{plugins.map(claude)}</Group>}

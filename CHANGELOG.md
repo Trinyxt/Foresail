@@ -1,5 +1,10 @@
 # What's new
 
+## 0.32.0 (2026-12-30)
+
+- Start from GitHub. Press + and choose From GitHub to pick an open issue or pull request, or paste a link to one. The agent gets what it says, with the comments and reviews
+- Tools cost far fewer tokens with models from your own keys and with OpenCode. They get a short version of each tool, and look up the rest when they need it. You can switch it off in Tools
+
 ## 0.31.0 (2026-12-30)
 
 - Updates put themselves in while you're away. Foresail waits until nothing is running and you've left it alone for a few minutes, then comes back in the same place, with the same chat and what you'd typed. You can switch it off in General

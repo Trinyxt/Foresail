@@ -16,7 +16,7 @@ Your chats and settings stay on your PC. What you send goes to the agent you pic
 
 ## When Foresail goes online
 
-- **GitHub:** to look for updates and download them. Also for checks on a pull request a chat opened, through GitHub's own `gh`.
+- **GitHub:** to look for updates and download them. Also for checks on a pull request a chat opened, and for issues and pull requests when you open **From GitHub**, both through GitHub's own `gh`.
 - **The phone relay:** only if you turn on **Remote**. Messages are encrypted between your PC and phone, so the relay can't read them, and it doesn't keep them.
 - **Services you added an API key for:** to list their models.
 - **Pictures from the web:** when an agent puts one in a reply.

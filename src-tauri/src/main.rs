@@ -8,5 +8,8 @@ fn main() {
     if let Some(code) = foresail_lib::serve_tools() {
         std::process::exit(code);
     }
+    if let Some(code) = foresail_lib::shorten_tools() {
+        std::process::exit(code);
+    }
     foresail_lib::run()
 }

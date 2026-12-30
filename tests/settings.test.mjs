@@ -10,7 +10,7 @@ const names = (query, more) => findSettings(query, more).map((s) => s.name);
 test("every setting can be found, and is still there", () => {
   const main = source("Settings");
   const pages = [...main.match(/const PAGES = \[(.*?)\] as const/)[1].matchAll(/"(.*?)"/g)].map((m) => m[1]);
-  const all = main + ["ThemesPage", "RemotePage"].map(source).join("");
+  const all = main + ["ThemesPage", "RemotePage", "ToolsPage"].map(source).join("");
   for (const [, name] of main.matchAll(/<Row name="(.*?)"/g)) assert.ok(SETTINGS.some((s) => s.name === name), `Settings' search can't find "${name}"`);
   for (const page of pages) assert.ok(SETTINGS.some((s) => s.page === page), page);
   for (const s of SETTINGS) {

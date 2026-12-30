@@ -1,6 +1,6 @@
 /** Tools that are set up once, here, and handed to every agent that can take them. */
 import { native, type StartOptions } from "./native";
-import { OURS, type BridgeWay } from "./bridge";
+import { OURS, shortened, type BridgeWay } from "./bridge";
 import { patchTools, useStore } from "./store";
 import type { Agent, SharedTool } from "./types";
 
@@ -34,6 +34,18 @@ export function sharedFor(agent: Agent) {
   return settings.shared.filter((t) => toolOn(t.name, settings.tools) && !own.includes(t.name));
 }
 
+/** Claude and Codex look tools up when they need them, but only with models they know. Anything else reads all about every tool at each step, unless it's kept short here. */
+const readsAll = (agent: Agent) => !!agent.server || agent.driver === "text";
+
+/** The same tool, started so that the agent gets the short version. */
+function keepShort(tool: SharedTool, found: Record<string, string | null>): SharedTool {
+  // Without a key it may be one the agent signs in to by itself.
+  if (tool.url && !tool.secrets.length) return tool;
+  const { url, ...rest } = tool;
+  const way = shortened(url ? ["--web", url, ...tool.secrets.map((n) => `${n}=${holder(tool, n)}`)] : windows(tool, found));
+  return way ? { ...rest, ...way, secrets: tool.secrets.map((n) => holder(tool, n)) } : tool;
+}
+
 /** The variable that holds the way back to the app. The Rust side fills it in. */
 const BRIDGE = "FORESAIL_BRIDGE";
 
@@ -42,8 +54,8 @@ export function toolsFor(agent: Agent, bridge?: BridgeWay, /** Other folders it 
   const none = { args: [], env: {}, secrets: [], ...(bridge && { bridge: bridge.token }) };
   const shared = sharedFor(agent).filter((t) => t.name !== OURS);
   const own: SharedTool[] = bridge && takesTools(agent) ? [{ id: "", name: OURS, command: bridge.command, args: [bridge.flag], secrets: [BRIDGE] }] : [];
-  const tools = [...shared, ...own];
-  const { found } = useStore.getState();
+  const { found, settings } = useStore.getState();
+  const tools = [...(settings.shortTools && readsAll(agent) ? shared.map((t) => keepShort(t, found)) : shared), ...own];
   const secrets = shared.flatMap((t) => t.secrets.map((name) => ({ id: t.id, name, as: holder(t, name) })));
   const from = (t: SharedTool, wrap: (v: string) => string) => Object.fromEntries(t.secrets.map((n) => [n, wrap(holder(t, n))]));
   if (agent.driver === "claude") {

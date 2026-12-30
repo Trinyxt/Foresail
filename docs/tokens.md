@@ -54,6 +54,7 @@ Don't want to wait? Press **Carry on now**, or **Use another agent** to hand it 
 
 ## More ways to use fewer tokens
 
+- Leave **Keep tools short** on, under **Tools** in Settings. Models from your own keys and OpenCode then read a short version of the tools you added, and look up the rest when they need it. Claude's and Codex's own models already work this way.
 - Turn off tools and skills nobody uses, under **Tools** and **Skills** in Settings.
 - [Run your tests by themselves](goals-and-checks.md#run-your-tests-by-themselves), so the agent doesn't have to.
 - Point at files with `@`, so the agent doesn't have to look for them.
