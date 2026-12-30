@@ -3,6 +3,9 @@ import { modelsOf, problemWith } from "../lib/catalog";
 import { MagnifyingGlass, X } from "@phosphor-icons/react";
 import { version } from "../../package.json";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { tokensIn } from "../lib/workflows";
+import { LEAST_COMPACT } from "../lib/providers";
+import { shortly } from "../lib/usage";
 import { RELEASES } from "../lib/changelog";
 import { loadExtras } from "../lib/claude";
 import { findSettings, type Setting } from "../lib/findSettings";
@@ -224,6 +227,9 @@ function General({ onThemes }: { onThemes: () => void }) {
         <Row name="Longest goal" hint="How many rounds /goal carries on for by itself. Each round uses more of your limit.">
           <Choice label="Longest goal" value={settings.goalMaxRounds} options={[[5, "5"], [20, "20"], [50, "50"], [0, "No limit"]]} onPick={(goalMaxRounds) => setSettings({ goalMaxRounds })} />
         </Row>
+        <Row name="Shrink long chats at" hint="How many tokens a chat gets to before its agent sums it up by itself, also called auto compact. Type any number, like 300k. Empty leaves it to the agent. Works with Claude and Codex.">
+          <CompactAt />
+        </Row>
         <Row name="Goal token limit" hint="A goal stops and asks you once it has used this many, counted like the number at the top of a chat. One chat can have a limit too, with /limit.">
           <Choice label="Goal token limit" value={settings.goalMaxTokens} options={[[1_000_000, "1M"], [5_000_000, "5M"], [20_000_000, "20M"], [0, "No limit"]]} onPick={(goalMaxTokens) => setSettings({ goalMaxTokens })} />
         </Row>
@@ -259,7 +265,7 @@ const DOWNLOAD = "https://github.com/raicug/Foresail/releases/latest/download/Fo
 
 function Updates() {
   const { step, version: newest, note } = useStore((s) => s.update);
-  const { updateBoat: boat, tray } = useStore((s) => s.settings);
+  const { updateBoat: boat, updateAway, tray } = useStore((s) => s.settings);
   const hint = {
     checking: "Checking",
     downloading: `Downloading ${newest}`,
@@ -270,9 +276,12 @@ function Updates() {
     <Group title="Updates">
       <div role="status">
         <Row name={`Foresail ${version}`} hint={step ? hint[step] : (note ?? "New versions download by themselves")}>
-          {step === "ready" ? <Button solid onClick={relaunch}>Relaunch</Button> : step === "manual" ? <Button solid onClick={() => openLink(DOWNLOAD)}>Download {newest}</Button> : <Button disabled={!!step} onClick={() => checkForUpdates(true)}>Check for updates</Button>}
+          {step === "ready" ? <Button solid onClick={() => relaunch()}>Relaunch</Button> : step === "manual" ? <Button solid onClick={() => openLink(DOWNLOAD)}>Download {newest}</Button> : <Button disabled={!!step} onClick={() => checkForUpdates(true)}>Check for updates</Button>}
         </Row>
       </div>
+      <Row name="Update while you're away" hint="When nothing is running and you haven't used Foresail for a few minutes, it switches to the new version and comes back as you left it">
+        <Switch label="Update while you're away" on={updateAway} onChange={(updateAway) => setSettings({ updateAway })} />
+      </Row>
       <Row name="Animation after an update" hint="The boat sails in the first time a new version opens">
         <Switch label="Animation after an update" on={boat} onChange={(updateBoat) => setSettings({ updateBoat })} />
       </Row>
@@ -610,6 +619,30 @@ export function Choice<T extends string | number>({ label, value, options, onPic
           <span className="pointer-events-none relative">{name}</span>
         </label>
       ))}
+    </div>
+  );
+}
+
+/** Any number of tokens, typed the way people say it. */
+function CompactAt() {
+  const at = useStore((s) => s.settings.compactAt);
+  const shown = at ? shortly(at) : "";
+  const [text, setText] = useState(shown);
+  const [problem, setProblem] = useState("");
+  useEffect(() => setText(shown), [shown]);
+  const save = () => {
+    const typed = text.trim();
+    const compactAt = !typed || /^(0|off|automatic)$/i.test(typed) ? 0 : tokensIn(typed);
+    if (compactAt === undefined) return setProblem("Type a number, like 300k or 1M");
+    if (compactAt && compactAt < LEAST_COMPACT) return setProblem(`The least is ${shortly(LEAST_COMPACT)}`);
+    setProblem("");
+    setSettings({ compactAt });
+    setText(compactAt ? shortly(compactAt) : "");
+  };
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <input aria-label="Shrink long chats at" aria-invalid={!!problem} placeholder="Automatic" spellCheck={false} autoComplete="off" value={text} onChange={(e) => (setText(e.target.value), setProblem(""))} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} className="h-9 w-28 rounded-lg bg-ground px-3 text-right text-sm tabular-nums ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink" />
+      {problem && <span role="alert" className="text-[13px] text-cut">{problem}</span>}
     </div>
   );
 }

@@ -151,6 +151,9 @@ function Capped({ thread, capped }: { thread: Head; capped: NonNullable<Head["ca
 /** Offers to shrink a chat that has become expensive to carry on. */
 function LongChat({ thread, agent }: { thread: Head; agent: Agent }) {
   const filled = thread.filled?.[agent.id];
+  const own = useStore((s) => s.settings.compactAt);
+  // It does this by itself at a size someone chose.
+  if (own && (agent.driver === "claude" || agent.driver === "codex")) return null;
   if (!filled || !isLong(filled) || filled.size < (thread.longIsFine ?? 0) * 1.5) return null;
   return (
     <div role="status" className="relative z-10 mb-2 flex items-center gap-2 pr-1.5 pl-13 text-sm">

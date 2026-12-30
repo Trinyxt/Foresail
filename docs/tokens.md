@@ -33,6 +33,13 @@ An agent reads the whole chat again for every step, so long chats cost more. Typ
 
 Foresail offers this by itself when a chat gets long. Press **Shrink it** to accept.
 
+**To have it done at a size you choose:**
+
+1. Press **Ctrl+,** to open Settings.
+2. In **General**, type a number next to **Shrink long chats at**, like `300k`, and press **Enter**. It can be anything from `70k`.
+
+Claude and Codex then shrink the chat by themselves around that size, even halfway through a task. If the model can't hold that much, it happens sooner. Clear the number to leave it to the agent. It counts from your next message.
+
 ## Use cheap models for small work
 
 Click the model and choose **Automatic**. The agent's cheapest model reads your message, and picks a cheap model for small work and a strong one for hard work. A chat that gets stuck moves up.

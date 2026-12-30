@@ -68,11 +68,11 @@ fn main() {
     if has("/S") {
         let install = || setup::install(&setup::folder(), setup::installed().is_none() || setup::on_desktop());
         let mut done = if removing { setup::uninstall(false) } else { install() };
-        for _ in 0..if has("/wait") { 60 } else { 0 } {
+        for _ in 0..if has("/wait") { 200 } else { 0 } {
             if done.is_ok() {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(500));
+            std::thread::sleep(std::time::Duration::from_millis(150));
             done = install();
         }
         // If it didn't work, this is the version from before, which will try again.

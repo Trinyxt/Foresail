@@ -4,7 +4,7 @@ import { insideOf, isRemote, placeName } from "./places";
 import { agyArgs, agyCoderArgs, isAgy } from "./agy";
 import { chatArgs } from "./claude";
 import { native, type StartOptions } from "./native";
-import { serverArgs, serverFor, usualModel } from "./providers";
+import { compactArgs, compactEnv, serverArgs, serverFor, usualModel } from "./providers";
 import { allowedEffort } from "./catalog";
 import { addItem, closeOpenItems, patchItem, patchThread, threadById, uid, useStore } from "./store";
 import { addStep, findHelper, lastAsk, patchDeep, patchHelper, took, wrote, type Helper } from "./helpers";
@@ -338,7 +338,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
 
   return {
     // Without this they only send which tools they use, not what they write. Older versions ignore it.
-    start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, secrets: [...keysFor(thread), ...tools.secrets], bridge: tools.bridge, ...server, env: { ...server.env, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" } },
+    start: { args, input: JSON.stringify(message) + "\n", keepOpen: true, secrets: [...keysFor(thread), ...tools.secrets], bridge: tools.bridge, ...server, env: { ...server.env, ...compactEnv(server.env), CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" } },
     say(id, words, files, images) {
       unread.add(id);
       return native.write(run, JSON.stringify({ type: "user", uuid: id, priority: "next", message: withPictures(withFiles(words, pathsToMention(files)), files, images) }));
@@ -544,7 +544,7 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
   if (from) patchThread(id, (t) => ({ sessions: without(t.sessions, agent.id), rewind: without(t.rewind, agent.id) }));
   // Reading is allowed anywhere. This lets it change files in the other folders too.
   const also = sandbox === "workspace-write" ? at.slice(1).flatMap((p) => ["--add-dir", p.path]) : [];
-  const args = [...agent.args, "exec", ...also, ...(session ? [from ? "fork" : "resume", session] : []), "--json", "--skip-git-repo-check", "-c", `sandbox_mode=${sandbox}`, ...serverArgs(agent)];
+  const args = [...agent.args, "exec", ...also, ...(session ? [from ? "fork" : "resume", session] : []), "--json", "--skip-git-repo-check", "-c", `sandbox_mode=${sandbox}`, ...serverArgs(agent), ...compactArgs()];
   const model = thread.model || (agent.server && usualModel(agent));
   if (model) args.push("-m", model);
   const effort = effortFor(thread, agent);

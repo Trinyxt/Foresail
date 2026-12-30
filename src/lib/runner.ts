@@ -992,7 +992,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 
 /** Starts the task as one thread per chosen agent. Two or more agents each get their own copy of the project. `instead` is for tasks from somewhere else, which leave the window as it is. `message` is what each one is really sent. */
 export async function startThreads(prompt: string, files: Attachment[] = [], instead?: Partial<Draft>, message?: (i: number) => Message) {
-  const { projects, agents, settings, draft: usual } = useStore.getState();
+  const { projects, agents, settings, view, folders, draft: usual } = useStore.getState();
   const draft = { ...usual, ...instead };
   const project = projects.find((p) => p.id === draft.projectId);
   if (!project && draft.projectId !== "") throw new Error("Choose a folder first.");
@@ -1005,7 +1005,8 @@ export async function startThreads(prompt: string, files: Attachment[] = [], ins
 
   // Several agents on one task open side by side.
   const group = agentIds.length > 1 ? uid() : undefined;
-  const folder = project && folderFor(project.id);
+  const asked = !instead && view.page === "home" && folders.find((f) => f.id === view.folder)?.id;
+  const folder = asked || (project && folderFor(project.id));
   const created: Thread[] = [];
   for (const agentId of agentIds) {
     const id = uid();

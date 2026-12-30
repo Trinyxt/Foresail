@@ -1,3 +1,4 @@
+import type { Comeback } from "./updates";
 import type { DesktopChat, ExportChat, ExportFrom, ImportEntry, ImportFrom } from "./importer";
 import type { State } from "./store";
 import type { Filled, Item, SharedTool, Save, Server, Tokens } from "./types";
@@ -160,7 +161,11 @@ const real = {
   saveRemote: (secret: string | null) => invoke<void>("remote_save", { secret }),
   updateCheck: () => invoke<{ version: string; automatic: boolean; ready: boolean } | null>("update_check"),
   updateDownload: () => invoke<void>("update_download"),
-  updateRelaunch: () => invoke<void>("update_relaunch"),
+  updateRelaunch: (quiet: boolean, page: Comeback) => invoke<void>("update_relaunch", { quiet, page }),
+  /** What the app wanted back when it closed for an update. */
+  cameBack: () => invoke<{ version: string; quiet: boolean; page: Comeback } | null>("came_back"),
+  /** The window can be shown now, if it was waiting for that. */
+  arrived: () => invoke<void>("arrived"),
   notify: (chat: string, title: string, text: string) => invoke<void>("notify", { chat, title, text }),
   /** A click on an alert. */
   async onOpenChat(open: (id: string) => void) {

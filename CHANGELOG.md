@@ -1,5 +1,13 @@
 # What's new
 
+## 0.31.0 (2026-12-30)
+
+- Updates put themselves in while you're away. Foresail waits until nothing is running and you've left it alone for a few minutes, then comes back in the same place, with the same chat and what you'd typed. You can switch it off in General
+- Foresail looks for a new version every minute
+- Relaunching for an update also brings back your chat, your window and what you'd typed
+- Choose how big a chat gets before Claude or Codex shrinks it by itself, like 300k. It's in General
+- Start a new chat in a folder with the plus button on it
+
 ## 0.30.0 (2026-12-30)
 
 - Search in Settings. It finds every setting, shortcut and skill, also by other words for it, and takes you straight there

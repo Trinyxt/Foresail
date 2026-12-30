@@ -101,4 +101,7 @@ export const totalOf = (t: Tokens) => t.fresh + t.reused + t.written;
 
 export const addTokens = (a: Tokens | undefined, b: Tokens): Tokens => ({ fresh: (a?.fresh ?? 0) + b.fresh, reused: (a?.reused ?? 0) + b.reused, written: (a?.written ?? 0) + b.written });
 
+/** A number of tokens the way someone would type it, exactly. */
+export const shortly = (n: number) => (n >= 1_000_000 && n % 10_000 === 0 ? `${n / 1_000_000}M` : n % 100 === 0 ? `${n / 1000}k` : String(n));
+
 export const count = (n: number) => (n < 1000 ? String(n) : n < 999_500 ? `${(n / 1000).toFixed(n < 9950 ? 1 : 0)}k` : `${(n / 1_000_000).toFixed(1)}M`);

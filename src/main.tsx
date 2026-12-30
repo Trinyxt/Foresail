@@ -18,7 +18,7 @@ import { connectGithub } from "./lib/github";
 import { connectRemote } from "./lib/remote";
 import { restore } from "./lib/store";
 import { connectTerminals } from "./lib/terminals";
-import { keepUpdated } from "./lib/updates";
+import { comeBack, keepUpdated, settleIn } from "./lib/updates";
 
 watchAway();
 connect()
@@ -26,11 +26,13 @@ connect()
   .then(connectBridge)
   .then(connectTerminals)
   .then(loadFonts)
+  .then(comeBack)
   .then(restore)
   .then(giveKeys)
   .then(connectAlerts)
   .then(connectWindows)
   .then(connectTray)
+  .then(settleIn)
   .then(() => (keepUpdated(), findAgents(), watchChats(), connectGithub(), connectRemote()));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

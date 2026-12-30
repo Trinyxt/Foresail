@@ -10,7 +10,7 @@ import type { Look } from "./looks";
 import type { OwnFont } from "./fonts";
 import type { Attachment, Agent, Catalog, Command, Folder, Head, Item, Limit, SavedReset, Mode, Profile, Project, SharedTool, Skill, Team, Thread, Tool } from "./types";
 
-export type View = { page: "home" } | { page: "thread"; id: string } | { page: "agents" };
+export type View = { page: "home"; /** Where in the sidebar the new chat goes, if not with its project. */ folder?: string } | { page: "thread"; id: string } | { page: "agents" };
 export type Theme = "system" | "light" | "dark";
 
 export const DEFAULT_AGENTS: Agent[] = [
@@ -32,6 +32,8 @@ export interface Settings {
   autoName: boolean;
   /** Whether the boat sails in the first time a new version opens. */
   updateBoat: boolean;
+  /** Updates by itself while the app isn't being used. */
+  updateAway: boolean;
   /** Closing the window leaves the app running in the tray. */
   tray: boolean;
   /** Minutes without a sign of life before an agent is stopped. 0 means never. */
@@ -42,6 +44,8 @@ export interface Settings {
   goalMaxRounds: number;
   /** How many tokens a goal may use before it stops to ask. 0 means no limit. */
   goalMaxTokens: number;
+  /** How big a chat gets before its agent sums it up by itself. Zero leaves that to the agent. */
+  compactAt: number;
   /** The most tokens a boss chat and the chats it starts may use together. Zero is as many as it takes. */
   bossTokens: number;
   /** How often an agent is asked to fix a project's checks before it's left to you. */
@@ -143,6 +147,8 @@ export interface State {
   keys: Record<string, "none" | "refused" | "ready">;
   settings: Settings;
   update: UpdateState;
+  /** The version it updated to by itself, until that's been seen. */
+  updated: string | null;
   settingsOpen: boolean;
   /** The page they open on, when it's a certain one. */
   settingsPage?: string;
@@ -214,12 +220,13 @@ export const useStore = create<State>(() => ({
   limits: {},
   resets: {},
   keys: {},
-  settings: { bossTokens: 20_000_000, zoom: 1, looks: {}, ownLooks: [], terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
+  settings: { compactAt: 0, bossTokens: 20_000_000, zoom: 1, looks: {}, ownLooks: [], terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, updateAway: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], codex: [], skills: [] },
   toolLog: {},
   update: {},
+  updated: null,
   settingsOpen: false,
   panel: false,
   aside: null,
@@ -468,6 +475,9 @@ function ended(items: Item[]) {
 /** Saves anything still waiting to be saved. */
 export let flush = async () => {};
 
+/** Pictures and files in messages that aren't sent yet. */
+export const unsentFiles: string[] = [];
+
 export async function restore() {
   /** Each conversation as it is on disk, so only the ones that changed are written. */
   const written = new Map<string, Item[] | null>();
@@ -513,7 +523,7 @@ export async function restore() {
       if (!("filed" in s)) fileOlder();
       // Workspaces from before they were always in the sidebar.
       for (const p of get().projects) if (p.folders && !get().folders.some((f) => f.projectId === p.id)) folderFor(p.id);
-      native.pruneUploads(threads.flatMap(filesOf).map((f) => f.path)).catch((e) => console.error("Couldn't tidy up pictures", e));
+      native.pruneUploads([...threads.flatMap(filesOf).map((f) => f.path), ...unsentFiles]).catch((e) => console.error("Couldn't tidy up pictures", e));
       // Not when a conversation couldn't be read, since its snapshots would look unused.
       if (threads.every((t) => chats[t.id] || t.items.length)) native.tidySnapshots(threads.flatMap((t) => t.items).flatMap((i) => ("saves" in i && i.saves) || [])).catch((e) => console.error("Couldn't tidy up snapshots", e));
     }

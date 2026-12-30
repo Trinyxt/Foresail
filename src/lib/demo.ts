@@ -155,6 +155,8 @@ export const demo: Native = {
   updateCheck: async () => ({ version: "9.9.9", automatic: true, ready: false }),
   updateDownload: () => new Promise((r) => setTimeout(r, 1500)),
   updateRelaunch: async () => location.reload(),
+  cameBack: async () => null,
+  arrived: async () => {},
   importExportList: async () => [],
   codexHelper: async () => null,
   codexFilled: async () => null,

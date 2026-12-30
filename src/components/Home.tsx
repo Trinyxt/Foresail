@@ -56,6 +56,7 @@ function Fan({ width, columns, picked }: { width: number; columns: number; picke
 export function Home() {
   const { agents, found, draft, projects, catalogs, settings, keys } = usePick("agents", "found", "draft", "projects", "catalogs", "settings", "keys");
   const [title] = useState(greeting);
+  const into = useStore((s) => { const { view } = s; return view.page === "home" && view.folder ? s.folders.find((f) => f.id === view.folder)?.name : undefined; });
   const [error, setError] = useState("");
   const [width, setWidth] = useState(0);
   const column = useRef<HTMLDivElement>(null);
@@ -128,7 +129,7 @@ export function Home() {
         </h1>
         <Composer id="new"
           large
-          placeholder={project ? `Describe a task for ${project.name}` : "Describe a task"}
+          placeholder={into ? `New chat in ${into}` : project ? `Describe a task for ${project.name}` : "Describe a task"}
           folder={project?.path ?? ""}
           others={membersOf(project, projects).slice(1).map((p) => p.path)}
           commands={() => commandsFor(speaker, project?.path ?? "", launch)}

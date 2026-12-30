@@ -19,6 +19,11 @@ const NEWEST: &str = match option_env!("UPDATES_FROM") {
     Some(url) => url,
     None => "https://api.github.com/repos/raicug/Foresail/releases/latest",
 };
+/// The page GitHub sends people to for the newest version. Looking there every minute is fine, while the address above only answers 60 times an hour.
+const PAGE: &str = match option_env!("UPDATES_PAGE") {
+    Some(url) => url,
+    None => "https://github.com/raicug/Foresail/releases/latest",
+};
 const FILES: &str = match option_env!("UPDATES_FROM") {
     Some(_) => "http://127.0.0.1:",
     None => "https://github.com/raicug/Foresail/releases/download/",
@@ -83,10 +88,30 @@ fn newest() -> Result<Option<Release>, String> {
     Ok(Some(Release { version, url: text("browser_download_url").into(), sum: text("digest").strip_prefix("sha256:").unwrap_or_default().to_lowercase() }))
 }
 
+/// The newest version's number. It's in the address the page sends you on to.
+fn newest_number() -> Result<Option<String>, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).http_status_as_error(false).max_redirects(0).max_redirects_will_error(false).build().into();
+    let answer = agent.head(PAGE).header("User-Agent", "Foresail").call().map_err(|_| UNREACHABLE)?;
+    match answer.status().as_u16() {
+        300..400 => Ok(answer.headers().get("location").and_then(|l| l.to_str().ok()).and_then(number_in)),
+        404 => Ok(None),
+        403 | 429 => Err("GitHub is getting too many requests from your connection. Try again in an hour.".into()),
+        other => Err(format!("GitHub couldn't answer (error {other}). Try again later.")),
+    }
+}
+
+fn number_in(address: &str) -> Option<String> {
+    Some(address.split_once("/releases/tag/")?.1.trim_start_matches('v').to_string())
+}
+
 /// Whether there's a newer version than this one.
 #[tauri::command(async)]
 pub fn update_check(app: AppHandle, updates: State<'_, Updates>) -> Result<Option<Update>, String> {
-    let Some(release) = newest()?.filter(|r| newer(&r.version, &app.package_info().version.to_string())) else { return Ok(None) };
+    let own = app.package_info().version.to_string();
+    let Some(number) = newest_number()?.filter(|n| newer(n, &own)) else { return Ok(None) };
+    // What there is to know about a version is only asked once.
+    let known = updates.0.lock().unwrap().newest.clone().filter(|r| r.version == number && !r.sum.is_empty());
+    let Some(release) = known.map_or_else(newest, |r| Ok(Some(r)))?.filter(|r| newer(&r.version, &own)) else { return Ok(None) };
     let mut known = updates.0.lock().unwrap();
     let ready = known.ready.as_ref().is_some_and(|(r, _)| r.sum == release.sum);
     known.newest = Some(release.clone());
@@ -127,12 +152,17 @@ pub fn update_download(app: AppHandle, updates: State<'_, Updates>) -> Result<()
     Ok(())
 }
 
-/// Closes the app, which installs the update, and opens it again.
+/// Closes the app, which installs the update, and opens it again. `page` is what it wants back then.
 #[tauri::command]
-pub fn update_relaunch(app: AppHandle, updates: State<'_, Updates>) -> Result<(), String> {
+pub fn update_relaunch(app: AppHandle, updates: State<'_, Updates>, quiet: bool, page: Value) -> Result<(), String> {
     let mut known = updates.0.lock().unwrap();
-    if known.ready.is_none() {
-        return Err("The update isn't ready yet.".into());
+    let Some((release, _)) = &known.ready else { return Err("The update isn't ready yet.".into()) };
+    // It still updates if this can't be kept, but not without being asked.
+    if let Err(e) = crate::comeback::keep(&app, release.version.clone(), quiet, page) {
+        eprintln!("Couldn't keep how the app was: {e}");
+        if quiet {
+            return Err(e);
+        }
     }
     known.reopen = true;
     drop(known);
@@ -175,7 +205,14 @@ pub fn leave_soon() {
 
 #[cfg(test)]
 mod tests {
-    use super::newer;
+    use super::{newer, number_in};
+
+    #[test]
+    fn reads_the_version_from_githubs_address() {
+        assert_eq!(number_in("https://github.com/raicug/Foresail/releases/tag/v0.30.0").as_deref(), Some("0.30.0"));
+        // Where it goes when nothing has been released.
+        assert_eq!(number_in("https://github.com/raicug/Foresail/releases"), None);
+    }
 
     #[test]
     fn compares_versions() {

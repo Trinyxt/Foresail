@@ -1,5 +1,5 @@
 import { moved } from "./spaces";
-import { kidsOf, sortThreads, threadById, uid, useStore } from "./store";
+import { go, kidsOf, setDraft, sortThreads, threadById, uid, useStore } from "./store";
 import type { Folder, Head } from "./types";
 
 export const ROW = 36;
@@ -29,6 +29,18 @@ export function visibleFolders(threads: Head[], folders: Folder[]) {
   const used = new Set(threads.filter((t) => !t.settled && !t.pinned && !under.has(t.id)).map((t) => t.folder));
   const { projects } = useStore.getState();
   return folders.filter((f) => !f.projectId || used.has(f.id) || isSpaceFolder(f, projects));
+}
+
+/** A new chat that goes in this folder. It's about the folder's project, or else the one its newest chat is about. */
+export function newChatIn(folder: Folder) {
+  const { projects, threads } = useStore.getState();
+  const own = projects.find((p) => p.id === folder.projectId)?.id;
+  const last = own ?? threads.filter((t) => t.folder === folder.id && !t.parentId).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.projectId;
+  if (last !== undefined && (!last || projects.some((p) => p.id === last))) setDraft({ projectId: last });
+  patchFolder(folder.id, { closed: false });
+  go({ page: "home", ...(!own && { folder: folder.id }) });
+  // Already there, it wouldn't take the keyboard by itself.
+  document.querySelector<HTMLElement>("[data-composer] textarea")?.focus();
 }
 
 /** Where everything in the sidebar goes: pinned chats, then folders, then the rest. `opened` are the chats on screen, `full` the folders showing everything. */

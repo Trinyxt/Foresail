@@ -145,6 +145,23 @@ export async function removeProvider(id: string) {
   useStore.setState((s) => ({ keys: { ...s.keys, [id]: "none" } }));
 }
 
+/** Claude Code takes a size to stay under, and starts this far before it. It doesn't take sizes under 100k. */
+const HEADROOM = 33_000;
+export const LEAST_COMPACT = 70_000;
+
+/** Has Claude Code sum a chat up at the size that was asked for, or sooner if the model can't hold that much. */
+export function compactEnv(env: Record<string, string> = {}): Record<string, string> {
+  const { compactAt } = useStore.getState().settings;
+  const room = Number(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) || Infinity;
+  return compactAt ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(Math.min(compactAt + HEADROOM, room)) } : {};
+}
+
+/** The same for Codex. */
+export function compactArgs() {
+  const { compactAt } = useStore.getState().settings;
+  return compactAt ? ["-c", `model_auto_compact_token_limit=${compactAt}`] : [];
+}
+
 /** Added to every start of an agent with its own server. The key itself is filled in on the Rust side. */
 export function serverFor(agent: Agent, model = ""): Pick<StartOptions, "server" | "env"> {
   if (!agent.server) return {};

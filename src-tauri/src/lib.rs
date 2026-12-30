@@ -2,6 +2,7 @@ mod agents;
 mod bridge;
 mod checks;
 mod extras;
+mod comeback;
 mod files;
 mod fonts;
 mod git;
@@ -62,6 +63,7 @@ pub fn run() {
         .manage(terminal::Terminals::default())
         .manage(bridge::Bridge::default())
         .manage(updates::Updates::default())
+        .manage(comeback::Comeback::default())
         .manage(notify::Alerts::default())
         .manage(undo::Snapshots::default())
         .manage(preview::Ways::default())
@@ -86,6 +88,8 @@ pub fn run() {
             bridge::bridge_program,
             extras::claude_extras,
             extras::skill_read,
+            comeback::arrived,
+            comeback::came_back,
             files::save_upload,
             files::read_upload,
             files::remove_uploads,

@@ -1,12 +1,12 @@
 import { OwnMark } from "./OwnWindows";
-import { Archive, ArrowClockwise, CaretRight, Check, CheckSquare, DotsThree, Folder, FolderOpen, FolderPlus, GearSix, MagnifyingGlass, Minus, Moon, NotePencil, Plugs, SidebarSimple, Stack, Sun, X } from "@phosphor-icons/react";
+import { Archive, ArrowClockwise, CaretRight, Check, CheckSquare, DotsThree, Folder, FolderOpen, FolderPlus, GearSix, MagnifyingGlass, Minus, Moon, NotePencil, Plugs, Plus, SidebarSimple, Stack, Sun, X } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { createPortal } from "react-dom";
 import logo from "../assets/logo.svg";
-import { isSpaceFolder, layoutSidebar, newFolder, patchFolder, ROW, spaceAround, startDrag, type Entry } from "../lib/folders";
+import { isSpaceFolder, layoutSidebar, newChatIn, newFolder, patchFolder, ROW, spaceAround, startDrag, type Entry } from "../lib/folders";
 import { clickChat, startSelecting, stopSelecting, toggleAll } from "../lib/select";
-import { familyOf, go, panesOf, patchThread, setDraft, useStore, usePick, useHeads } from "../lib/store";
+import { familyOf, go, panesOf, patchThread, useStore, usePick, useHeads } from "../lib/store";
 import type { Head } from "../lib/types";
 import { relaunch } from "../lib/updates";
 import { SLIDE } from "./LeadWire";
@@ -174,14 +174,19 @@ function FolderRow({ entry, below }: { entry: Extract<Entry, { kind: "folder" }>
               aria-expanded={!closed}
               onClick={() => patchFolder(folder.id, { closed: !closed })}
               onKeyDown={(e) => e.key === "F2" && useStore.setState({ renamingFolder: folder.id })}
-              className="flex h-full w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm font-semibold transition-colors group-hover:bg-ink/6 group-data-menu:bg-ink/6"
+              className={`flex h-full w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm font-semibold transition-colors group-hover:bg-ink/6 group-data-menu:bg-ink/6 ${choosing ? "" : "group-focus-within:pr-[66px] group-hover:pr-[66px] group-data-menu:pr-[66px]"}`}
             >
               {space ? <Stack size={16} className="shrink-0 text-soft" /> : closed ? <Folder size={16} className="shrink-0 text-soft" /> : <FolderOpen size={16} className="shrink-0 text-soft" />}
               <span className="min-w-0 truncate">{folder.name}</span>
               <CaretRight size={11} weight="bold" className={`shrink-0 text-soft transition-transform ${closed ? "" : "rotate-90"}`} />
               <span className={`ml-auto shrink-0 text-[13px] font-normal text-soft tabular-nums ${choosing ? "mr-[26px]" : "group-hover:opacity-0 group-focus-within:opacity-0 group-data-menu:opacity-0"}`}>{news ? <Status thread={news} /> : closed && threads.length}</span>
             </button>
-            {choosing ? <TickAll label={`All chats in ${folder.name}`} ids={threads.map((t) => t.id)} className="top-0 right-0.5" /> : <Dots label={folder.name} open={menu} onOpen={openMenu} />}
+            {choosing ? <TickAll label={`All chats in ${folder.name}`} ids={threads.map((t) => t.id)} className="top-0 right-0.5" /> : (
+              <>
+                <button type="button" aria-label={`New chat in ${folder.name}`} title="New chat here" onClick={() => newChatIn(folder)} className="absolute top-[3px] right-[34px] grid size-7 place-items-center rounded-md text-soft opacity-0 group-hover:opacity-100 group-data-menu:opacity-100 hover:bg-ink/10 hover:text-ink focus-visible:opacity-100"><Plus size={16} weight="bold" /></button>
+                <Dots label={folder.name} open={menu} onOpen={openMenu} />
+              </>
+            )}
           </>
         )}
       </div>
@@ -302,7 +307,7 @@ export function Sidebar() {
                 {e.kind === "thread" && <Wire lane={e.lane} gap={gap} color={colorOf(e.thread)} lit={lit(e)} busy={chats(e).some((t) => t.status === "working")} depth={e.depth} />}
                 {e.kind === "thread" && row(e.thread, e.depth, e.kids)}
                 {e.kind === "folder" && <FolderRow entry={e} below={entries[i - 1]?.kind === "folder"} />}
-                {e.kind === "empty" && spaceOf(e.folder) && <div style={{ paddingLeft: edge(e.depth) }} className="pr-2"><button type="button" onClick={() => (setDraft({ projectId: spaceOf(e.folder)!.id }), go({ page: "home" }))} className="flex h-[34px] w-full items-center rounded-lg px-2.5 text-left text-sm text-soft hover:bg-ink/6 hover:text-ink">Start a chat, or drag one here</button></div>}
+                {e.kind === "empty" && spaceOf(e.folder) && <div style={{ paddingLeft: edge(e.depth) }} className="pr-2"><button type="button" onClick={() => newChatIn(folders.find((f) => f.id === e.folder)!)} className="flex h-[34px] w-full items-center rounded-lg px-2.5 text-left text-sm text-soft hover:bg-ink/6 hover:text-ink">Start a chat, or drag one here</button></div>}
                 {e.kind === "empty" && !spaceOf(e.folder) && <p className="flex h-[34px] items-center text-sm text-soft" style={{ paddingLeft: edge(e.depth) + 10 }}>Drag chats here</p>}
                 {/* With nothing under it, it only matters while there's something to drop. */}
                 {e.kind === "label" && (e.key === "pinned" || e.y + 40 < height || dragged) && <h2 style={{ paddingLeft: edge() + 10 }} className="flex h-10 items-end pb-1.5 text-[13px] text-soft">{e.key === "pinned" ? "Pinned" : "Chats"}</h2>}
@@ -377,9 +382,18 @@ function Chosen({ threads }: { threads: Head[] }) {
 function UpdateReady() {
   const update = useStore((s) => s.update);
   const busy = useHeads().filter((t) => t.status === "working").length;
-  if (update.step !== "ready") return null;
+  const updated = useStore((s) => s.updated);
+  if (update.step !== "ready") return updated && (
+    <div className="mx-3 mb-2 flex shrink-0 items-center rounded-lg bg-raised pr-1 ring-1 ring-line ring-inset">
+      <button type="button" onClick={() => (openSettings("What's new"), useStore.setState({ updated: null }))} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-ink/6">
+        <Check size={18} className="shrink-0" />
+        <span className="min-w-0"><span className="block text-sm font-medium">Updated to {updated}</span><span className="block text-[13px] text-soft">See what's new</span></span>
+      </button>
+      <IconButton label="Dismiss" onClick={() => useStore.setState({ updated: null })}><X size={14} /></IconButton>
+    </div>
+  );
   return (
-    <button type="button" onClick={relaunch} className="mx-3 mb-2 flex shrink-0 items-center gap-3 rounded-lg bg-raised px-3 py-2 text-left ring-1 ring-line transition-colors ring-inset hover:bg-ink/6">
+    <button type="button" onClick={() => relaunch()} className="mx-3 mb-2 flex shrink-0 items-center gap-3 rounded-lg bg-raised px-3 py-2 text-left ring-1 ring-line transition-colors ring-inset hover:bg-ink/6">
       <ArrowClockwise size={18} className="shrink-0" />
       <span className="min-w-0">
         <span className="block text-sm font-medium">Relaunch to update</span>

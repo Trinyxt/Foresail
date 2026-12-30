@@ -40,7 +40,10 @@ pub fn close_all(app: &AppHandle) {
 /// The main window. Made here and not from the settings alone, so it can be asked about new ones.
 pub fn make_main(app: &AppHandle) -> tauri::Result<()> {
     let at = app.clone();
-    WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.on_new_window(move |url, features| answer(&at, &url, features)).build()?;
+    let mut config = app.config().app.windows[0].clone();
+    crate::comeback::look(app, &mut config);
+    WebviewWindowBuilder::from_config(app, &config)?.on_new_window(move |url, features| answer(&at, &url, features)).build()?;
+    crate::comeback::settle(app);
     Ok(())
 }
 

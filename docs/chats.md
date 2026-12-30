@@ -84,6 +84,8 @@ Press **Ctrl+K** and type. It looks through names and everything that was said, 
 
 ## Keep the sidebar tidy
 
+To start a chat in a folder, point at the folder in the sidebar and press the plus.
+
 Right-click a chat to rename, pin, archive or delete it, or to move it to a folder. You can also drag chats onto folders.
 
 **For lots of chats at once:**

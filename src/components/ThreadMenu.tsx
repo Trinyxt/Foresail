@@ -4,10 +4,10 @@ import { placeName } from "../lib/places";
 import { AppWindow, Archive, ArrowDown, ArrowUp, Check, CheckSquare, Columns, ArrowBendDownRight, ArrowBendUpLeft, DownloadSimple, Folder, FolderMinus, FolderPlus, NotePencil, PencilSimple, PushPin, PushPinSlash, Stack, Trash } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { deleteFolder, isSpaceFolder, moveFolderTo, moveToFolder, moveUnder, newFolder, placeFolder, renameFolder, spaceAround, visibleFolders } from "../lib/folders";
+import { deleteFolder, isSpaceFolder, moveFolderTo, moveToFolder, moveUnder, newChatIn, newFolder, placeFolder, renameFolder, spaceAround, visibleFolders } from "../lib/folders";
 import { deleteThreads } from "../lib/runner";
 import { startSelecting } from "../lib/select";
-import { archive, familyOf, go, leaveSplit, openBeside, panesOf, patchThread, setDraft, useHead, useHeads, useStore } from "../lib/store";
+import { archive, familyOf, leaveSplit, openBeside, panesOf, patchThread, useHead, useHeads, useStore } from "../lib/store";
 import { newSubchat } from "../lib/talk";
 import { copiesOf, isSpace } from "../lib/spaces";
 import { hasCopy } from "../lib/versions";
@@ -134,7 +134,7 @@ function FolderItems({ folder }: { folder: FolderType }) {
   const swap = (with_: number) => placeFolder(folder.id, folders.indexOf(shown[with_]));
   return (
     <>
-      {space && <Item icon={<NotePencil size={16} />} run={() => (setDraft({ projectId: space.id }), go({ page: "home" }))}>New chat</Item>}
+      <Item icon={<NotePencil size={16} />} run={() => newChatIn(folder)}>New chat</Item>
       <Item icon={<PencilSimple size={16} />} run={() => useStore.setState({ renamingFolder: folder.id })}>Rename</Item>
       {space && <Item icon={<Stack size={16} />} run={() => useStore.setState({ spacing: { id: space.id } })}>Edit workspace</Item>}
       {at > 0 && <Item icon={<ArrowUp size={16} />} run={() => swap(at - 1)}>Move up</Item>}

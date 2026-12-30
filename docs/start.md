@@ -51,6 +51,10 @@ Chats from claude.ai and chatgpt.com aren't on your PC, so you have to ask for a
 
 ## Update Foresail
 
-New versions download by themselves and install when you close the app. To get one now, press **Relaunch to update** in the sidebar.
+Foresail looks for a new version every minute and downloads it by itself. It then switches over while you're away: once nothing is running and you haven't used it for a few minutes, it closes for a moment and comes back in the same place, with the same chat open and what you'd typed still there.
+
+It waits while an agent is working, a terminal is running, a phone is connected, you've used SSH since opening it, or a chat has its own window. If it's been waiting, it installs when you close the app.
+
+To update right away, press **Relaunch to update** in the sidebar. If you don't want it to switch by itself, turn off **Update while you're away** in **General** in Settings. Updates then go in when you close the app.
 
 To look for one yourself, press **Ctrl+,** and choose **Check for updates** at the bottom of **General**. **What's new** in Settings lists what changed.
