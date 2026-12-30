@@ -83,7 +83,7 @@ function Main() {
         const typing = e.key.length === 1 && e.key !== " " && !e.altKey && !e.ctrlKey && !e.metaKey;
         if (typing && !target.closest?.("input, textarea, select, .xterm, [role=menu], [role=dialog]")) {
           const { view } = useStore.getState();
-          document.querySelector<HTMLElement>(`${view.page === "thread" ? `[data-pane="${view.id}"] ` : ""}[data-composer] textarea`)?.focus();
+          document.querySelector<HTMLElement>(`${view.page === "thread" ? `[data-pane="${view.id}"] ` : ""}:is([data-asking] input, [data-composer] textarea)`)?.focus();
         };
         return;
       }

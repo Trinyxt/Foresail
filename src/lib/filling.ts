@@ -102,7 +102,7 @@ export async function whatFills(threadId: string): Promise<Filling> {
   const session = thread.sessions[thread.agentId];
   const size = thread.filled?.[thread.agentId]?.size ?? 0;
   if (agent?.driver === "claude" && session) {
-    const note = noteFor({ threadId });
+    const note = noteFor({ threadId, agent });
     const { args, secrets } = toolsFor(agent);
     const input = ["initialize", "get_context_usage"].map((subtype) => JSON.stringify({ type: "control_request", request_id: subtype, request: { subtype, ...(subtype !== "initialize" && { detail: "full" }) } }) + "\n").join("");
     const from = thread.rewind?.[agent.id];

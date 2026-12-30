@@ -56,7 +56,7 @@ function Wire({ id, lane, entry: ENTRY, layout }: { id: string; lane: number; en
       return;
     }
     const measure = (moved = false) => {
-      const composer = document.querySelector(`[data-pane="${id}"] [data-composer]`)?.getBoundingClientRect();
+      const composer = document.querySelector(`[data-pane="${id}"] :is([data-asking], [data-composer])`)?.getBoundingClientRect();
       if (!composer) return;
       const list = document.querySelector("[data-threads]");
       const at = document.querySelector<HTMLElement>(`[data-row="${thread.id}"]`) ?? document.querySelector<HTMLElement>(`[data-folder="${thread.folder}"]`);

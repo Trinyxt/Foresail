@@ -40,7 +40,7 @@ The task: ${about}`,
     case "review":
       return { display, text: `Do a concise, rigorous code review. ${about ? `Focus on: ${about}` : "Review the current git diff and any uncommitted changes."}\n\nReport real bugs, edge cases, security issues and regressions only, not style. For each one, give file:line, the problem and a concrete fix. Do not change any files.` };
     case "grill-me":
-      return { display, text: `Before writing any code, interview me about ${about || "the task we are about to work on"}. Ask the sharpest questions needed to settle unclear requirements, edge cases and design decisions. Wait for my answers before changing anything.` };
+      return { display, text: `Before writing any code, interview me about ${about || "the task we are about to work on"}. Ask the sharpest questions needed to settle unclear requirements, edge cases and design decisions, with your tool for asking the user questions if you have one, a few at a time. Wait for my answers before changing anything.` };
     case "commit":
       return { display, text: about ? `Look at git status and git diff, then stage and commit the changes with this commit message: ${about}` : "Look at git status and git diff, write a concise commit message, then stage and commit the changes." };
     case "pr":

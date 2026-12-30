@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { answerAsk, answerQuestion, readQuestions, stopHelper } from "../lib/adapters";
+import { answerAsk, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
 import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopReview, stopShell, usedTogether } from "../lib/runner";
 import { doing, lastAsk, type Helper } from "../lib/helpers";
@@ -33,6 +33,7 @@ import { Prose } from "./Prose";
 import { chatRuns, RunsOn, runsOnPage } from "./RunsOn";
 import { canBoss, stopAll } from "../lib/talk";
 import { canReview, secondOpinion, sendReview, whoToAsk } from "../lib/second";
+import { Asking } from "./Asking";
 import { TeamPicker } from "./TeamPicker";
 import { TerminalDrawer } from "./TerminalDrawer";
 import { EffortPicker } from "./EffortPicker";
@@ -51,6 +52,16 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
   const busy = thread?.status === "working" || thread?.status === "waiting";
 
   const stopped = useStore((s) => { const t = s.threads.find((t) => t.id === id); return !!t && canContinue(t); });
+
+  const question = useStore((s) => s.threads.find((t) => t.id === id)?.items.find((i) => i.kind === "question" && i.state === "open"));
+  const foot = useRef<HTMLDivElement>(null);
+  const asked = useRef(false);
+  // Back to the message box once the last one is answered.
+  useEffect(() => {
+    const { activeElement, body } = winOf(foot.current).document;
+    if (asked.current && !question && active && (!activeElement || activeElement === body)) foot.current?.querySelector<HTMLElement>("[data-composer] textarea")?.focus();
+    asked.current = !!question;
+  }, [question, active]);
 
   const host = placeOf(thread?.cwd ?? "")?.host;
   // Opens the connection before it's needed, and finds out where home is.
@@ -77,10 +88,13 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             )}
           </AnimatePresence>
         </div>
-        <div className="mx-auto w-full max-w-[760px] pb-5">
+        <div ref={foot} className="relative mx-auto w-full max-w-[760px] pb-5">
           {thread.capped && !busy ? <Capped thread={thread} capped={thread.capped} /> : thread.limited ? <Limited thread={thread} limited={thread.limited} team={team} /> : agent && !busy && <LongChat thread={thread} agent={agent} />}
           {thread.boss && <Crew boss={thread} />}
           {thread.pr && <PullLine thread={thread} pr={thread.pr} agent={agent} busy={busy} />}
+          {question?.kind === "question" && <Asking key={question.id} item={question} threadId={id} active={active} onStop={() => stop(id)} />}
+          {/* It keeps what was typed and attached, out of sight. */}
+          <div inert={!!question} className={question ? "absolute inset-x-0 bottom-0 -z-10 opacity-0" : undefined}>
           <Composer
             id={id}
             autoFocus={active}
@@ -108,6 +122,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             ]}
             pages={[runsOnPage(chatRuns(thread, busy))]}
           />
+          </div>
         </div>
       </section>
       <AnimatePresence initial={false}>{terminal && <TerminalDrawer key="terminal" thread={thread} />}</AnimatePresence>
@@ -371,7 +386,7 @@ export const Entry = memo(function Entry({ item, threadId, last, failed }: { ite
     case "ask":
       return <Ask item={item} threadId={threadId} />;
     case "question":
-      return <Questions item={item} threadId={threadId} />;
+      return <Questions item={item} />;
     case "stuck":
       return <Stuck item={item} threadId={threadId} />;
     case "error":
@@ -811,43 +826,17 @@ function Ask({ item, threadId }: Shown<"ask">) {
   );
 }
 
-function Questions({ item, threadId }: Shown<"question">) {
-  const [picked, setPicked] = useState<Record<string, string[]>>({});
-  const questions = readQuestions(item.input);
-  if (item.state !== "open")
-    return (
-      <div className="space-y-1 text-sm text-soft">
-        {questions.map((q) => <p key={q.question}>{q.question} <span className="font-medium text-ink">{item.answers?.[q.question] ?? "No answer given"}</span></p>)}
-      </div>
-    );
-  const complete = questions.every((q) => picked[q.question]?.length);
-  const submit = () => {
-    const run = runOf(threadId);
-    if (run) answerQuestion(run, threadId, item, Object.fromEntries(questions.map((q) => [q.question, picked[q.question].join(", ")])));
-  };
+/** What was asked, and what you said. While it's open, it's asked where the message box is. */
+function Questions({ item }: { item: Extract<Item, { kind: "question" }> }) {
+  if (item.state === "open") return <p role="status" className="text-sm text-soft">Waiting for your answer</p>;
   return (
-    <div className="relative space-y-5 rounded-xl bg-raised p-4 shadow-lift ring-1 ring-line">
-      <Clip top={20} solid />
-      {questions.map((q) => (
-        <fieldset key={q.question}>
-          <legend className="mb-2 font-semibold">{q.question}</legend>
-          {q.options.map((o) => {
-            const on = !!picked[q.question]?.includes(o.label);
-            const toggle = () =>
-              setPicked((p) => {
-                const now = p[q.question] ?? [];
-                return { ...p, [q.question]: !q.multiSelect ? [o.label] : on ? now.filter((x) => x !== o.label) : [...now, o.label] };
-              });
-            return (
-              <button key={o.label} type="button" aria-pressed={on} onClick={toggle} className="mt-1 block w-full rounded-lg px-3 py-2 text-left text-sm ring-1 ring-line transition-colors ring-inset hover:bg-ink/5 aria-pressed:bg-accent aria-pressed:text-on-accent">
-                <span className="font-medium">{o.label}</span>
-                {o.description && <span className="block opacity-75">{o.description}</span>}
-              </button>
-            );
-          })}
-        </fieldset>
+    <dl className="space-y-2 text-sm">
+      {readQuestions(item.input).map((q) => (
+        <div key={q.question}>
+          <dt className="text-soft">{q.question}</dt>
+          <dd className="font-medium break-words select-text">{item.answers?.[q.question] ?? (item.state === "answered" ? "Skipped" : "No answer given")}</dd>
+        </div>
       ))}
-      <Button solid disabled={!complete} onClick={submit}>Answer</Button>
-    </div>
+    </dl>
   );
 }

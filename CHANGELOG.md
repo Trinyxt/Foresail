@@ -1,5 +1,10 @@
 # What's new
 
+## 0.33.0 (2026-12-30)
+
+- Agents ask you questions with a menu where the message box is. Pick an answer, type your own or skip it, with the mouse or the keyboard. Several questions come one at a time
+- Codex and OpenCode can ask too, and wait for your answer
+
 ## 0.32.1 (2026-12-30)
 
 - Side chats can send things to the main chat. Ask it to, like "push this to the main chat", or press Send to main chat under an answer

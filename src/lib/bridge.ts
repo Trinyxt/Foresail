@@ -2,6 +2,7 @@
 import { native } from "./native";
 import { afarNote, AFAR, isAfar, stopAfar } from "./afar";
 import { bossOf, patchItem, patchThread, addItem, threadById, uid, useStore } from "./store";
+import { ASK, askNote, canAsk, dropAsked } from "./asking";
 import { closePage, hasPageTools, LOOK, lookNote } from "./look";
 import { bossNote, canKeep, hasChatTools, KEEP, TALK, talkNote } from "./talk";
 import { pagesOf } from "./preview";
@@ -57,14 +58,14 @@ const seesPages = (thread: Thread, role?: TeamRole) => hasPageTools() && role !=
 export function toolsOf({ threadId, agent, role }: Pick<Caller, "threadId" | "agent" | "role">): OwnTool[] {
   const thread = threadById(threadId);
   if (!thread) return [];
-  return [...(isAfar(thread.cwd) ? AFAR.filter((t) => t.reads || !(role ? role === "plan" : thread.plan) || agent.driver === "claude") : []), ...(isAfar(thread.cwd) && lentTo(agent).length ? [READ_SKILL] : []), ...(seesPages(thread, role) ? LOOK.filter((t) => t.reads || !(role ? role !== "code" : thread.plan)) : []), ...(!role && (hasChatTools() || bossOf(thread)) ? TALK.filter((t) => t.name !== KEEP || canKeep(thread)) : [])];
+  return [...(isAfar(thread.cwd) ? AFAR.filter((t) => t.reads || !(role ? role === "plan" : thread.plan) || agent.driver === "claude") : []), ...(isAfar(thread.cwd) && lentTo(agent).length ? [READ_SKILL] : []), ...(seesPages(thread, role) ? LOOK.filter((t) => t.reads || !(role ? role !== "code" : thread.plan)) : []), ...(!role && (hasChatTools() || bossOf(thread)) ? TALK.filter((t) => t.name !== KEEP || canKeep(thread)) : []), ...(canAsk(agent, role) ? [ASK] : [])];
 }
 
 /** What an agent has to know about where it is and what it can reach. */
-export function noteFor({ threadId, role }: Pick<Caller, "threadId" | "role">) {
+export function noteFor({ threadId, agent, role }: Pick<Caller, "threadId" | "agent" | "role">) {
   const thread = threadById(threadId);
   if (!thread) return "";
-  return [isAfar(thread.cwd) && afarNote(thread.cwd), seesPages(thread, role) && lookNote, !role && (thread.boss ? bossNote(canKeep(thread)) : (hasChatTools() || bossOf(thread)) && talkNote(!!threadById(thread.parentId ?? "")))].filter(Boolean).join("\n\n");
+  return [isAfar(thread.cwd) && afarNote(thread.cwd), seesPages(thread, role) && lookNote, !role && (thread.boss ? bossNote(canKeep(thread)) : (hasChatTools() || bossOf(thread)) && talkNote(!!threadById(thread.parentId ?? ""))), canAsk(agent, role) && askNote].filter(Boolean).join("\n\n");
 }
 
 /** Gives one run of an agent its tools. Nothing when there are none for it. */
@@ -77,7 +78,10 @@ export type BridgeWay = NonNullable<ReturnType<typeof openBridge>>;
 
 /** Its run is over, so nothing it asked for matters any more. */
 export function closeBridge(run: string) {
-  if (!callers.delete(run)) return;
+  const by = callers.get(run);
+  if (!by) return;
+  callers.delete(run);
+  dropAsked(run, by.threadId);
   closePage(run);
   stopAfar(run);
   for (const [id, ask] of asks) if (ask.run === run) (asks.delete(id), ask.say(false));
@@ -94,7 +98,10 @@ async function hear(call: number, run: string, line: string) {
   }
   const by = callers.get(run);
   if (!by) return;
-  if (m?.method === "notifications/cancelled") return stopAfar(run, `${call} ${m.params?.requestId}`);
+  if (m?.method === "notifications/cancelled") {
+    dropAsked(run, by.threadId, `${call} ${m.params?.requestId}`);
+    return stopAfar(run, `${call} ${m.params?.requestId}`);
+  }
   if (m?.id === undefined || !m.method) return;
   const say = (more: Json) => native.bridgeAnswer(call, JSON.stringify({ jsonrpc: "2.0", id: m.id, ...more })).catch(() => {});
   switch (m.method) {
@@ -175,6 +182,7 @@ export function describeOwn(name: string, input: Json): { label: string; detail:
     case "send_message": return { label: "Message chat", detail: chat() };
     case "start_subchat": return { label: "Start a subchat", detail: text(input?.title) };
     case "keep_work": return { label: "Bring in finished work", detail: chat() };
+    case "ask_user": return { label: "Ask you something", detail: text(input?.questions?.[0]?.question) };
     case "stop_subchat": return { label: "Stop subchat", detail: chat() };
     default: return { label: name.replaceAll("_", " "), detail: "" };
   }

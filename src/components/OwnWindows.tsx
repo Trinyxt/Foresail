@@ -61,7 +61,7 @@ function OwnWindow({ id }: { id: string }) {
         return e.preventDefault();
       }
       // Start typing anywhere and it lands in the message box.
-      if (e.key.length === 1 && e.key !== " " && !e.altKey && !at.closest?.("input, textarea, select, .xterm, [role=menu], [role=dialog]")) w.document.querySelector<HTMLElement>("[data-composer] textarea")?.focus();
+      if (e.key.length === 1 && e.key !== " " && !e.altKey && !at.closest?.("input, textarea, select, .xterm, [role=menu], [role=dialog]")) w.document.querySelector<HTMLElement>("[data-asking] input, [data-composer] textarea")?.focus();
     };
     const context = (e: MouseEvent) => {
       if (!(e.target as Element).closest?.("input, textarea, .xterm") && !w.getSelection()?.toString()) e.preventDefault();

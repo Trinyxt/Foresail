@@ -40,6 +40,23 @@ Codex can't stop and ask, so **Ask first** only lets it read. Gemini, OpenCode a
 
 To have it ask you questions first, type `/grill-me` and what you want to build.
 
+## Answer an agent's questions
+
+When there's something only you can decide, the agent asks, and a menu takes the place of the message box until you've answered.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/question-dark.png">
+  <img src="images/question-light.png" width="700" alt="A question from an agent with three answers to pick from, a box for something else, and Skip.">
+</picture>
+
+- **Pick an answer** with a click, or press its number. The arrow keys and **Enter** work too.
+- **Type your own** next to **Something else**.
+- **Skip** a question to let the agent decide.
+
+If it asks several things, they come one at a time, and **Back** takes you to the one before. What you'd typed in the message box is still there afterwards.
+
+Claude, Codex and OpenCode ask like this by themselves. Agents that only print text, like Gemini, ask in their reply instead.
+
 ## Show an agent a file or picture
 
 - **A file in the project:** type `@` and part of its name, then pick it.

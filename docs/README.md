@@ -17,6 +17,7 @@ New here? Start with [your first chat](start.md). Otherwise, find what you want 
 - [Correct an agent while it works](chats.md#correct-an-agent-while-it-works)
 - [Stop an agent, and carry on later](chats.md#stop-an-agent-and-carry-on-later)
 - [Change the model or how hard it thinks](chats.md#change-the-model-or-how-hard-it-thinks)
+- [Answer an agent's questions](chats.md#answer-an-agents-questions)
 - [Ask something on the side](chats.md#ask-something-on-the-side)
 - [Run a terminal command](chats.md#run-a-terminal-command)
 - [Find a chat](chats.md#find-a-chat)

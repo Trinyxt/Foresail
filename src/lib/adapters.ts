@@ -1,4 +1,5 @@
 import { startsWriting, stopsWriting } from "./doing";
+import { answerAsked, ASK_USER, withSkipped } from "./asking";
 import { answerHere, describeOwn, noteFor, openBridge, OURS, toolsOf, type Caller } from "./bridge";
 import { insideOf, isRemote, placeName } from "./places";
 import { agyArgs, agyCoderArgs, isAgy } from "./agy";
@@ -461,8 +462,11 @@ export async function answerAsk(run: string, threadId: string, item: Extract<Ite
   patchThread(threadId, (t) => ({ ...waitingOrWorking(t), plan: item.tool === "ExitPlanMode" && allow ? false : t.plan }));
 }
 
-export async function answerQuestion(run: string, threadId: string, item: Extract<Item, { kind: "question" }>, answers: Record<string, string>) {
-  await reply(run, item.id, { behavior: "allow", updatedInput: { ...item.input, answers } });
+/** Questions without an answer were skipped. */
+export async function answerQuestion(run: string | undefined, threadId: string, item: Extract<Item, { kind: "question" }>, answers: Record<string, string>) {
+  if (answerAsked(threadId, item.id, answers)) return;
+  if (!run) throw new Error("This agent has already finished.");
+  await reply(run, item.id, { behavior: "allow", updatedInput: { ...item.input, answers: withSkipped(readQuestions(item.input), answers) } });
   patchItem(threadId, (i) => i.id === item.id, (i) => ({ ...i, state: "answered", answers }) as Item);
   patchThread(threadId, waitingOrWorking);
 }
@@ -556,7 +560,7 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
   if (away) args.push("-c", "features.shell_tool=false");
   for (const f of files) if (f.image) args.push(`--image=${f.path}`);
   args.push("-");
-  const full = preface(thread, agent, way && noteFor({ threadId: id, role }), !!session) + withFiles(prompt, pathsToMention(files));
+  const full = preface(thread, agent, way && noteFor({ threadId: id, agent, role }), !!session) + withFiles(prompt, pathsToMention(files));
   const helpers = followHelpers(id, agent.id, at, heard);
   /** What it took since the last time that was counted, going by the running total of its session. */
   const since = (total: Tokens) => {
@@ -622,7 +626,8 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
       if (it.type === "command_execution") upsert({ id: key, kind: "tool", label: "Run", detail: unwrap(it.command ?? ""), output: it.aggregated_output, state });
       if (it.type === "file_change") upsert({ id: key, kind: "tool", label: "Edit", detail: (it.changes ?? []).map((c: Json) => short(c.path, at)).join(", "), state });
       if (it.type === "mcp_tool_call") used(String(it.server));
-      if (it.type === "mcp_tool_call") upsert({ id: key, kind: "tool", ...(it.server === OURS ? { ...describeTool(`mcp__${OURS}__${it.tool}`, it.arguments, at), output: (resultText(it.result?.content) || it.error?.message || "").slice(0, 20_000) || undefined } : { label: `${it.server} ${it.tool}`, detail: "" }), state: it.result?.isError || it.result?.is_error ? "failed" : state });
+      // The question is in the chat already.
+      if (it.type === "mcp_tool_call" && !(it.server === OURS && it.tool === ASK_USER && state !== "failed")) upsert({ id: key, kind: "tool", ...(it.server === OURS ? { ...describeTool(`mcp__${OURS}__${it.tool}`, it.arguments, at), output: (resultText(it.result?.content) || it.error?.message || "").slice(0, 20_000) || undefined } : { label: `${it.server} ${it.tool}`, detail: "" }), state: it.result?.isError || it.result?.is_error ? "failed" : state });
       if (it.type === "collab_tool_call" && it.tool === "spawn_agent") {
         for (const helper of it.receiver_thread_ids ?? []) helpers.add(helper, it.prompt ?? "");
         if (state === "failed" && !it.receiver_thread_ids?.length) upsert({ id: key, kind: "tool", label: "Start a subagent", detail: it.prompt ?? "", state });
@@ -640,7 +645,7 @@ function plain({ run, thread, agent, prompt, files, role }: TurnContext): Turn {
   const text = live(thread.id, "text", agent.id);
   const viaArgs = agent.args.some((a) => a.includes("{prompt}"));
   const way = takesTools(agent) ? openBridge({ run, threadId: thread.id, agent, role }) : undefined;
-  const words = preface(thread, agent, way && noteFor({ threadId: thread.id, role })) + withFiles(prompt, files.map((f) => f.there ?? f.source ?? f.path));
+  const words = preface(thread, agent, way && noteFor({ threadId: thread.id, agent, role })) + withFiles(prompt, files.map((f) => f.there ?? f.source ?? f.path));
   // Windows takes about 32,000 characters on a command line.
   const full = role === "check" ? words : catchUp(thread, words, viaArgs ? Math.min(24_000, 29_000 - words.length) : undefined);
   const { env, secrets, bridge } = toolsFor(agent, way, isRemote(thread.cwd) ? [] : othersOf(thread).map((p) => p.path));
