@@ -22,6 +22,7 @@ New here? Start with [your first chat](start.md). Otherwise, find what you want 
 - [Run a terminal command](chats.md#run-a-terminal-command)
 - [Find a chat](chats.md#find-a-chat)
 - [Keep the sidebar tidy](chats.md#keep-the-sidebar-tidy)
+- [Make chats wider](chats.md#make-chats-wider)
 - [Put a chat in its own window](chats.md#put-a-chat-in-its-own-window)
 - [Save or copy a chat](chats.md#save-or-copy-a-chat)
 

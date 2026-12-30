@@ -20,9 +20,14 @@ export const DEFAULT_AGENTS: Agent[] = [
   { id: "gemini", name: "Gemini", color: "#8a4dff", driver: "text", command: "agy", args: ["-p", "{prompt}"], models: [] },
 ];
 
+/** How wide a chat is to start with, at least, and when it takes all the room there is. */
+export const CHAT_WIDTH = 760, CHAT_MIN = 560, CHAT_FULL = 10_000;
+
 export interface Settings {
   /** The size of the whole interface, 1 being normal. */
   zoom: number;
+  /** How wide a chat gets, in pixels. */
+  chatWidth: number;
   /** The look used while the app is light, and while it's dark. */
   looks: { light?: string; dark?: string };
   /** Themes you made or were sent. */
@@ -222,7 +227,7 @@ export const useStore = create<State>(() => ({
   limits: {},
   resets: {},
   keys: {},
-  settings: { compactAt: 0, bossTokens: 20_000_000, zoom: 1, looks: {}, ownLooks: [], terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, updateAway: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, shortTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
+  settings: { compactAt: 0, bossTokens: 20_000_000, zoom: 1, chatWidth: CHAT_WIDTH, looks: {}, ownLooks: [], terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, updateAway: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, shortTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], codex: [], skills: [] },

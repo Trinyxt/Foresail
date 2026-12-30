@@ -12,6 +12,7 @@ export interface Setting {
 export const SETTINGS: Setting[] = [
   { page: "General", name: "Theme", words: "appearance look colours colors dark light" },
   { page: "General", name: "Size", words: "zoom scale bigger smaller text font interface" },
+  { page: "General", name: "Chat width", words: "wide wider narrow column full size messages" },
   { page: "General", name: "Terminal text", words: "size font bigger smaller" },
   { page: "General", name: "Keep running when closed", words: "tray background minimise minimize close quit exit window" },
   { page: "General", name: "Send with", words: "enter ctrl key new line message keyboard" },

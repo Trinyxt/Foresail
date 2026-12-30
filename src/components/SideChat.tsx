@@ -58,7 +58,7 @@ export function SideChat({ thread }: { thread: Head }) {
             {!items.length && <p className="text-sm leading-relaxed text-soft">Ask anything about this chat. {agent?.name ?? "The agent"} knows what's been said, keeps working in the meantime, and won't see these questions there unless you send one over.</p>}
             {items.map((i) => (
               <div key={i.id}>
-                <p className="leading-relaxed font-medium break-words whitespace-pre-wrap select-text">{i.question}</p>
+                <p className="ml-auto w-fit max-w-[85%] rounded-xl bg-ink/6 px-4 py-2.5 leading-relaxed break-words whitespace-pre-wrap select-text">{i.question}</p>
                 {i.state === "running" ? <p role="status" className="mt-2 text-sm"><WorkingText /></p> : i.state === "failed" ? <p className="mt-2 text-sm text-cut">{i.answer}</p> : i.answer && <div className="prose-agent mt-2 text-[15px]"><Prose text={i.answer} /></div>}
                 {i.sent ? <p role="status" className="mt-2 flex items-center gap-1.5 text-sm text-soft"><Check size={14} />Sent to the main chat</p>
                   : i.state === "done" && <button type="button" onClick={() => sendToMain(thread.id, i.id)} className="mt-2 -ml-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-soft transition hover:bg-ink/6 hover:text-ink"><ArrowBendUpLeft size={14} />Send to main chat</button>}

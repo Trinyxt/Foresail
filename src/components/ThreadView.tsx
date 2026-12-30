@@ -34,6 +34,7 @@ import { chatRuns, RunsOn, runsOnPage } from "./RunsOn";
 import { canBoss, stopAll } from "../lib/talk";
 import { canReview, secondOpinion, sendReview, whoToAsk } from "../lib/second";
 import { Asking } from "./Asking";
+import { chatWidth, WidthHandles } from "./WidthHandles";
 import { TeamPicker } from "./TeamPicker";
 import { TerminalDrawer } from "./TerminalDrawer";
 import { EffortPicker } from "./EffortPicker";
@@ -73,11 +74,12 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
 
   if (!thread) return <p className="m-auto text-soft">This chat has been deleted.</p>;
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1" style={chatWidth(settings.chatWidth)}>
       <div className="flex min-w-0 flex-1 flex-col">
       <section className="relative flex min-h-0 flex-1 flex-col px-6">
+        {!split && <WidthHandles />}
         <div className="relative flex min-h-0 flex-1 flex-col">
-          {own && <div aria-hidden className="pointer-events-none absolute inset-0 z-10"><div className="mx-auto h-full max-w-[760px]"><span className="block h-full w-[3px] rounded-t-full" style={{ marginLeft: 18.5, background: agent?.color ?? "var(--line)" }} /></div></div>}
+          {own && <div aria-hidden className="pointer-events-none absolute inset-0 z-10"><div className="mx-auto h-full max-w-(--chat)"><span className="block h-full w-[3px] rounded-t-full" style={{ marginLeft: 18.5, background: agent?.color ?? "var(--line)" }} /></div></div>}
           <Conversation thread={thread} color={agent?.color ?? "var(--line)"} away={away} setAway={setAway} />
           <GradualBlur position="bottom" height="3.5rem" strength={1} layers={5} zIndex={5} />
           <AnimatePresence>
@@ -88,7 +90,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             )}
           </AnimatePresence>
         </div>
-        <div ref={foot} className="relative mx-auto w-full max-w-[760px] pb-5">
+        <div ref={foot} className="relative mx-auto w-full max-w-(--chat) pb-5">
           {thread.capped && !busy ? <Capped thread={thread} capped={thread.capped} /> : thread.limited ? <Limited thread={thread} limited={thread.limited} team={team} /> : agent && !busy && <LongChat thread={thread} agent={agent} />}
           {thread.boss && <Crew boss={thread} />}
           {thread.pr && <PullLine thread={thread} pr={thread.pr} agent={agent} busy={busy} />}
@@ -296,14 +298,14 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
       }}
       className="-mx-6 min-h-0 flex-1 overflow-y-auto px-[calc(24px-var(--bar))] [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
     >
-      <div data-wire={wires[start]} className="mx-auto max-w-[760px] space-y-3 pt-10 pr-2 pb-20 pl-[52px]">
+      <div data-wire={wires[start]} className="mx-auto max-w-(--chat) space-y-3 pt-10 pr-2 pb-20 pl-[52px]">
         {all.slice(start).map((item, i, shown) => {
           const last = i === shown.length - 1;
           return <WireColor key={item.id} value={wires[start + i] ?? color}><Entry item={item} threadId={id} last={last} failed={last && thread.status === "failed"} /></WireColor>;
         })}
         {thread.status === "working" && <Working thread={thread} items={all} />}
         {thread.queue.map((q, i) => (
-          <div key={i} className="flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line">
+          <div key={i} className={`flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line ${q.from ? "" : "ml-auto w-fit max-w-[min(85%,44rem)]"}`}>
             <p className="line-clamp-6 min-w-0 flex-1 whitespace-pre-wrap">{q.from && <span className="block text-[13px]">From {q.from.title}</span>}{q.display || q.text || q.files?.map((f) => f.name).join(", ")}</p>
             {thread.status === "working" || thread.status === "waiting" ? <span className="flex items-center gap-2 text-[13px] leading-6">{canSendNow(id, q) && <button type="button" title={agent?.driver === "claude" ? `${agent.name} reads it before its next step` : `Stops ${agent?.name ?? "the agent"} and has it carry on with this in mind`} onClick={() => sendNow(id, q)} className="h-6 rounded-md px-2 font-medium text-ink hover:bg-ink/8">Send now</button>}Sends next</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Send now</button>}
             <button type="button" aria-label="Remove from queue" className="grid size-6 place-items-center rounded hover:bg-ink/8 hover:text-ink" onClick={() => patchThread(id, (t) => ({ queue: t.queue.filter((_, k) => k !== i) }))}><X size={14} /></button>
@@ -567,6 +569,8 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const editing = draft !== null;
+  // Yours are on the right. What an agent or another chat wrote is on the left, with everything else.
+  const mine = !useContext(Inside) && !item.from;
   const undoable = useStore((s) => !!item.saves && canUndo(s.threads.find((t) => t.id === threadId), item.id));
   const undo = () => useStore.setState({ undoing: { threadId, itemId: item.id } });
   useLayoutEffect(() => {
@@ -614,9 +618,10 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
       </div>
     );
   return (
-    <div className="group flex items-end gap-1 pt-5 pb-1 first:pt-0">
-      <div className={`relative max-w-[85%] rounded-xl px-4 py-2.5 ${item.from ? "ring-1 ring-line ring-inset" : "bg-raised"}`}>
-        <Clip top={17} solid turn />
+    <div className="pt-5 pb-1 first:pt-0">
+    <div className={`group relative flex items-end gap-1 ${mine ? "flex-row-reverse" : ""}`}>
+      <Clip top={17} solid turn />
+      <div className={`max-w-[min(85%,44rem)] min-w-0 rounded-xl px-4 py-2.5 ${item.from ? "ring-1 ring-line ring-inset" : "bg-raised"}`}>
         {item.from ? <FromChat from={item.from} text={item.text} /> : item.text && <p className="leading-relaxed break-words whitespace-pre-wrap select-text">{item.text}</p>}
         {files}
       </div>
@@ -625,6 +630,7 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
         {undoable && <IconButton label="Undo changes from here" className="size-7!" onClick={undo}><ArrowCounterClockwise size={15} /></IconButton>}
         <CopyButton label="Copy message" text={() => item.text} />
       </div>
+    </div>
     </div>
   );
 }

@@ -132,6 +132,12 @@ Right-click a chat to rename, pin, archive or delete it, or to move it to a fold
 
 Archived chats are at the bottom of the list, and you can take them out again.
 
+## Make chats wider
+
+Point just outside the left or right edge of a chat until a bar shows, and drag it. Drag it all the way out and the chat always fills the window. Double-click the bar to go back to normal.
+
+You can also pick **Normal**, **Wide** or **Full** in **Settings > General > Chat width**. It counts for every chat.
+
 ## Put a chat in its own window
 
 Right-click it and choose **Open in its own window**, or type `/window`. Do the same to put it back.

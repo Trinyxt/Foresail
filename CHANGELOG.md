@@ -1,5 +1,10 @@
 # What's new
 
+## 0.34.0 (2026-12-30)
+
+- Make chats wider. Drag either edge of a chat, or pick Normal, Wide or Full under Chat width in General. Double-click an edge to put it back
+- Your own messages are on the right, in side chats too
+
 ## 0.33.0 (2026-12-30)
 
 - Agents ask you questions with a menu where the message box is. Pick an answer, type your own or skip it, with the mouse or the keyboard. Several questions come one at a time

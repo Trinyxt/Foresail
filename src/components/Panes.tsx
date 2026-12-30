@@ -13,6 +13,7 @@ import { SubagentsPanel } from "./SubagentsPanel";
 import { Status } from "./Sidebar";
 import { Folder } from "./Prose";
 import { ThreadView } from "./ThreadView";
+import { chatWidth } from "./WidthHandles";
 import { TokenCounter } from "./Usage";
 import { IconButton } from "./ui";
 
@@ -50,12 +51,13 @@ export function Panes({ id }: { id: string }) {
 
 function PaneBar({ thread, active }: { thread: Head; active: boolean }) {
   const { agents, catalogs, projects } = usePick("agents", "catalogs", "projects");
+  const width = useStore((s) => s.settings.chatWidth);
   const agent = agents.find((a) => a.id === thread.agentId);
   const id = thread.model || (agent?.server && usualModel(agent, catalogs));
   const model = thread.auto ? autoName(thread.model, agent, catalogs) : id && (modelsOf(agent, catalogs).find((m) => m.id === id)?.name ?? id);
   return (
-    <div className="shrink-0 px-6">
-      <div className="mx-auto flex h-10 max-w-[760px] items-center gap-2 pl-[52px] text-sm">
+    <div className="shrink-0 px-6" style={chatWidth(width)}>
+      <div className="mx-auto flex h-10 max-w-(--chat) items-center gap-2 pl-[52px] text-sm">
         <h2 className={`truncate ${active ? "font-semibold" : "font-medium text-soft"}`}>{agent?.name ?? "Removed agent"}</h2>
         <span className="min-w-0 flex-1 truncate text-soft">{model}</span>
         {thread.status !== "idle" && <span className="shrink-0 text-[13px] text-soft"><Status thread={thread} /></span>}

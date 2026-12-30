@@ -12,7 +12,7 @@ import { findSettings, type Setting } from "../lib/findSettings";
 import { NOTES_ROOM } from "../lib/notes";
 import { findAgents } from "../lib/models";
 import { native, openLink } from "../lib/native";
-import { go, patchProject, setInstructions, setSettings, useStore, usePick } from "../lib/store";
+import { CHAT_FULL, CHAT_WIDTH, go, patchProject, setInstructions, setSettings, useStore, usePick } from "../lib/store";
 import type { Project } from "../lib/types";
 import { checkForUpdates, relaunch } from "../lib/updates";
 import { ImportPage } from "./ImportPage";
@@ -193,6 +193,9 @@ function General({ onThemes }: { onThemes: () => void }) {
         <Row name="Theme" hint="Colours, fonts and corners"><Button onClick={onThemes}>Change theme</Button></Row>
         <Row name="Size" hint="Makes everything in the app smaller or larger">
           <Choice label="Size" value={settings.zoom} options={[[0.9, "90%"], [1, "100%"], [1.1, "110%"], [1.25, "125%"]]} onPick={(zoom) => setSettings({ zoom })} />
+        </Row>
+        <Row name="Chat width" hint="You can also drag either edge of a chat">
+          <Choice label="Chat width" value={settings.chatWidth} options={[[CHAT_WIDTH, "Normal"], [1100, "Wide"], [CHAT_FULL, "Full"]]} onPick={(chatWidth) => setSettings({ chatWidth })} />
         </Row>
         <Row name="Terminal text">
           <Choice label="Terminal text" value={settings.terminalText} options={[[12, "Small"], [13, "Normal"], [15, "Large"]]} onPick={(terminalText) => setSettings({ terminalText })} />
