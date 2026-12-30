@@ -325,6 +325,8 @@ export interface Thread {
   held?: Message[];
   /** Kept at the top of the open threads. */
   pinned?: boolean;
+  /** Its own window stays above everything else. Kept for the next time it's opened. */
+  onTop?: boolean;
   queue: Message[];
   /** Stopped at a usage limit, and carries on by itself at this time. `agentId` is whose limit it was. */
   limited?: { until: number; agentId: string; message: Message };

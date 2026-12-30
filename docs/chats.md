@@ -97,6 +97,8 @@ Archived chats are at the bottom of the list, and you can take them out again.
 
 Right-click it and choose **Open in its own window**, or type `/window`. Do the same to put it back.
 
+Press the pin at the top of that window to keep it above everything else, other apps too. Foresail remembers it for that chat.
+
 To see two chats in one window, right-click the second and choose **Open beside this one**.
 
 ## Save or copy a chat

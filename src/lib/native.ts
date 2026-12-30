@@ -168,7 +168,7 @@ const real = {
   },
   /** Whether closing the window leaves the app in the tray. */
   /** Does something with a chat's own window, or without an id, with the main one. */
-  chatWindow: (id: string, what: "show" | "focus" | "minimize" | "maximize" | "drag" | "title" | "zoom" | "close", zoom?: number, title?: string) => invoke<void>("chat_window", { id, what, zoom, title }),
+  chatWindow: (id: string, what: "show" | "focus" | "minimize" | "maximize" | "drag" | "title" | "zoom" | "above" | "level" | "close", zoom?: number, title?: string) => invoke<void>("chat_window", { id, what, zoom, title }),
   /** Has the next window that asks for this address be a chat's. */
   expectWindow: (id: string, address: string) => invoke<void>("chat_window", { id, what: "expect", address }),
   async onChatWindowClosed(closed: (id: string) => void) {
@@ -218,6 +218,19 @@ const real = {
   readUpload: (path: string) => invoke<string>("read_upload", { path }),
   removeUploads: (paths: string[]) => invoke<void>("remove_uploads", { paths }),
   pruneUploads: (keep: string[]) => invoke<void>("prune_uploads", { keep }),
+  /** Every font on this PC, and whether all its letters are as wide as each other. */
+  fontsInstalled: () => invoke<{ name: string; fixed: boolean }[]>("fonts_installed"),
+  /** The font files that were added. */
+  fontsAdded: () => invoke<string[]>("fonts_added"),
+  /** Keeps a copy of a font file, and gives back what the copy is called. */
+  fontAdd: (path: string) => invoke<string>("font_add", { path }),
+  fontRead: (file: string) => invoke<ArrayBuffer>("font_read", { file }),
+  fontRemove: (file: string) => invoke<void>("font_remove", { file }),
+  /** Themes installed in VS Code and editors like it. */
+  editorThemes: () => invoke<{ name: string; dark: boolean; path: string }[]>("editor_themes"),
+  /** What's in them, each followed by the files it builds on. */
+  editorThemesRead: (paths: string[]) => invoke<string[][]>("editor_themes_read", { paths }),
+  pickFonts: async () => (await open({ multiple: true, title: "Choose font files", filters: [{ name: "Fonts", extensions: ["ttf", "otf", "woff", "woff2"] }] })) ?? [],
   setZoom: (zoom: number) => getCurrentWebview().setZoom(zoom),
   /** Files dragged over the window, and where they are once dropped. */
   onDrop: (over: (dragging: boolean) => void, drop: (paths: string[]) => void, own = "") =>

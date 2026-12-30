@@ -1,4 +1,4 @@
-import { AppWindow, ArrowBendUpLeft, CaretDown, ChatCircleDots, GitDiff, Minus, Square, TerminalWindow, TreeStructure, X } from "@phosphor-icons/react";
+import { AppWindow, ArrowBendUpLeft, CaretDown, ChatCircleDots, GitDiff, Minus, PushPin, Square, TerminalWindow, TreeStructure, X } from "@phosphor-icons/react";
 import { AnimatePresence } from "motion/react";
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -6,7 +6,7 @@ import { own, winOf } from "../lib/frames";
 import { helpersIn } from "../lib/helpers";
 import { native } from "../lib/native";
 import { showSubagents, toggleTerminal, useHead, usePick, useStore } from "../lib/store";
-import { closeWindow, frontWindow, putBack, showChanges } from "../lib/windows";
+import { closeWindow, frontWindow, keepOnTop, putBack, showChanges } from "../lib/windows";
 import { ChangesPanel } from "./ChangesPanel";
 import { Folder } from "./Prose";
 import { SideChat } from "./SideChat";
@@ -108,6 +108,7 @@ function OwnWindow({ id }: { id: string }) {
         {agents.some((a) => a.id === thread.agentId) && <IconButton label="Side chat" aria-pressed={aside === id} onClick={() => useStore.setState({ aside: aside === id ? null : id, ...(showing && { subagents: null }) })}><ChatCircleDots size={18} /></IconButton>}
         {(helpers > 0 || showing) && <IconButton label="Subagents" aria-pressed={showing} onClick={() => showSubagents(showing ? null : id)}><TreeStructure size={18} /></IconButton>}
         <IconButton label="Changes (Ctrl+D)" aria-pressed={changesIn.includes(id) && aside !== id && !showing} onClick={() => showChanges(id, aside === id || showing || undefined)}><GitDiff size={18} /></IconButton>
+        <IconButton label={thread.onTop ? "Stop keeping on top" : "Keep on top of other windows"} aria-pressed={!!thread.onTop} onClick={() => keepOnTop(id, !thread.onTop)}><PushPin size={18} weight={thread.onTop ? "fill" : "regular"} /></IconButton>
         <IconButton label="Put back in the main window" onClick={() => putBack(id)}><ArrowBendUpLeft size={18} /></IconButton>
         <div className="ml-2 flex">
           <IconButton label="Minimize" onClick={() => native.chatWindow(id, "minimize")}><Minus size={16} /></IconButton>

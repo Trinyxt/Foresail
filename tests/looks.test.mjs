@@ -4,7 +4,7 @@ import { after, test } from "node:test";
 import { server } from "./app.mjs";
 
 after(() => server.close());
-const { LOOKS, PARTS, copyOf, lookOf, paint, readShared, shareText, varsOf, wear } = await server.ssrLoadModule("/src/lib/looks.ts");
+const { LOOKS, PARTS, copyOf, lookOf, paint, readInstalled, readShared, shareText, varsOf, wear } = await server.ssrLoadModule("/src/lib/looks.ts");
 const { contrast, mix } = await server.ssrLoadModule("/src/lib/colour.ts");
 const { WIRE_COLORS } = await server.ssrLoadModule("/src/lib/types.ts");
 const css = readFileSync("src/index.css", "utf8");
@@ -75,7 +75,7 @@ test("a shared theme arrives as it was, even with a message around it", () => {
 });
 
 test("only colours, a name and known choices are taken from a shared theme", () => {
-  const got = readShared(JSON.stringify({ ground: "#fff", ink: "#000000", accent: "url(https://example.com)", line: "red;}", soft: 5, font: "constructor", code: "x; evil", corners: ["round"], name: ` A\u202e\n${"b".repeat(90)}`, side: "dark", evil: 1 }), "b", []);
+  const got = readShared(JSON.stringify({ ground: "#fff", ink: "#000000", accent: "url(https://example.com)", line: "red;}", soft: 5, font: 'x"; evil', code: "x; evil", corners: ["round"], name: ` A\u202e\n${"b".repeat(90)}`, side: "dark", evil: 1 }), "b", []);
   assert.deepEqual(JSON.parse(JSON.stringify(got)), { ground: "#ffffff", ink: "#000000", id: "b", side: "light", name: `A ${"b".repeat(38)}` });
   assert.doesNotMatch(JSON.stringify(varsOf(got)), /url|evil/);
   for (const bad of ["", "hello", "{", "[]", "{}", '{"ground":"#fff"}', '{"colors":{"editor.background":"nope"}}', "null"]) assert.throws(() => readShared(bad, "b", []), /theme/i, bad);
@@ -101,4 +101,40 @@ test("changing back takes everything the last theme set with it", () => {
   assert.deepEqual([root.dataset.theme, set.get("--sans"), set.get("--radius-lg")], ["dark", "Georgia, serif", "12.8px"]);
   wear(LOOKS[0], root);
   assert.deepEqual([...set], before);
+});
+
+test("a VS Code theme that leaves colours out gets the ones VS Code would use", () => {
+  const got = (o) => (({ side, ground, ink }) => [side, ground, ink])(readShared(JSON.stringify(o), "b", []));
+  assert.deepEqual(got({ name: "Dark+", include: "./dark_vs.json" }), ["dark", "#1e1e1e", "#d4d4d4"]);
+  assert.deepEqual(got({ include: "./light_vs.json" }), ["light", "#ffffff", "#333333"]);
+  assert.deepEqual(got({ colors: { "editor.background": "#f5f5f5" } }), ["light", "#f5f5f5", "#333333"]);
+  assert.deepEqual(got({ tokenColors: [{ settings: { background: "#101010", foreground: "#eeeeee" } }] }), ["dark", "#101010", "#eeeeee"]);
+});
+
+test("an installed theme takes what it leaves out from the one it builds on", () => {
+  const look = readInstalled(['{ "colors": { "button.background": "#ff0000", } }', '{ "colors": { "editor.background": "#202020", "button.background": "#00ff00" } }'], "Mine", true, "a");
+  assert.deepEqual([look.name, look.side, look.ground, look.ink, look.accent], ["Mine", "dark", "#202020", "#d4d4d4", "#ff0000"]);
+});
+
+test("a theme can ask for any font by name, but only by name", () => {
+  const code = (font) => varsOf({ ...LOOKS[0], code: font })["--code"];
+  assert.equal(code("Fira Code"), '"Fira Code", "Commit Mono", ui-monospace, monospace');
+  assert.match(code("jetbrains"), /JetBrains Mono Variable/);
+  for (const bad of ['x"; color: red', "url(a)/", "a\\b", "", undefined, " "]) assert.equal(code(bad), "", bad);
+  assert.equal(readShared(JSON.stringify({ ground: "#fff", ink: "#000", font: "Trebuchet MS", code: 'a", b' }), "b", []).font, "Trebuchet MS");
+});
+
+test("font files are sorted into families", async () => {
+  const { faceOf, familiesOf } = await server.ssrLoadModule("/src/lib/fonts.ts");
+  const face = (f) => Object.values(faceOf(f)).join(", ");
+  assert.equal(face("FiraCode-BoldItalic.ttf"), "Fira Code, 700, italic");
+   // What the file says about itself comes first.
+  const inside = (file) => { const { name, weight, style } = faceOf(file, new Uint8Array(readFileSync(`C:/Windows/Fonts/${file}`)).buffer); return `${name}, ${weight}, ${style}`; };
+  if (process.platform === "win32") assert.deepEqual(["arialbi.ttf", "consola.ttf", "courbd.ttf"].map(inside), ["Arial, 700, italic", "Consolas, 400, normal", "Courier New, 700, normal"]);
+  // A file cut off halfway falls back to its name.
+  assert.equal(faceOf("Iosevka-Bold.ttf", new Uint8Array([0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 1]).buffer).name, "Iosevka");
+  assert.equal(face("Inter-VariableFont_opsz_wght.ttf"), "Inter, 400, normal");
+  assert.equal(face("Source Sans SemiBold.otf"), "Source Sans, 600, normal");
+  assert.equal(face("Black.woff2"), "Black, 400, normal");
+  assert.deepEqual(familiesOf(["Iosevka-Bold.ttf", "Iosevka-Regular.ttf", "Other.otf"]), [{ name: "Iosevka", files: ["Iosevka-Bold.ttf", "Iosevka-Regular.ttf"] }, { name: "Other", files: ["Other.otf"] }]);
 });

@@ -36,6 +36,7 @@ export const LOOKS: Look[] = [
 /** Fonts that are in the app or come with Windows, so a theme looks the same for whoever it's shared with. */
 export const FONTS: Record<string, [name: string, css: string]> = {
   "": ["Host Grotesk", ""],
+  jetbrains: ["JetBrains Mono", '"JetBrains Mono Variable", monospace'],
   segoe: ["Segoe UI", '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif'],
   verdana: ["Verdana", "Verdana, sans-serif"],
   georgia: ["Georgia", "Georgia, serif"],
@@ -43,10 +44,18 @@ export const FONTS: Record<string, [name: string, css: string]> = {
 };
 export const CODE_FONTS: Record<string, [name: string, css: string]> = {
   "": ["Commit Mono", ""],
+  jetbrains: ["JetBrains Mono", '"JetBrains Mono Variable", monospace'],
   cascadia: ["Cascadia Mono", '"Cascadia Mono", "Commit Mono", monospace'],
   consolas: ["Consolas", "Consolas, monospace"],
   courier: ["Courier New", '"Courier New", monospace'],
 };
+/** Any other font goes by its own name. It has to look like a name, since it can come from someone else's theme. */
+const isName = (font: string) => /^[\p{L}\p{N}][\p{L}\p{N} ._&+()-]{0,63}$/u.test(font);
+function fontCss(list: typeof FONTS, font: string | undefined, spare: string) {
+  if (!font) return "";
+  return Object.hasOwn(list, font) ? list[font][1] : isName(font) ? `"${font}", ${spare}` : "";
+}
+
 const RADII: Record<string, number> = { sm: 4, md: 6, lg: 8, xl: 12, "2xl": 16 };
 export const CORNERS: Record<string, [name: string, size: number]> = { square: ["Square", 0.25], "": ["Normal", 1], round: ["Round", 1.6] };
 
@@ -88,8 +97,8 @@ export function varsOf(look: Look) {
   const size = CORNERS[look.corners ?? ""]?.[1] ?? 1;
   return {
     ...Object.fromEntries(Object.entries(paint(look).colours).map(([part, color]) => [`--${part}`, color])),
-    "--sans": FONTS[look.font ?? ""]?.[1] ?? "",
-    "--code": CODE_FONTS[look.code ?? ""]?.[1] ?? "",
+    "--sans": fontCss(FONTS, look.font, '"Host Grotesk Variable", system-ui, sans-serif'),
+    "--code": fontCss(CODE_FONTS, look.code, '"Commit Mono", ui-monospace, monospace'),
     ...Object.fromEntries(Object.entries(RADII).map(([name, px]) => [`--radius-${name}`, size === 1 ? "" : `${px * size}px`])),
   } as Record<string, string>;
 }
@@ -124,18 +133,31 @@ const THEIRS: [Part, ...string[]][] = [
   ["add", "gitDecoration.addedResourceForeground"], ["cut", "errorForeground", "gitDecoration.deletedResourceForeground"],
 ];
 
-/** Reads a theme someone pasted: one from here, or a VS Code theme file. It only ever takes colours, a name and known choices from it. */
-export function readShared(text: string, id: string, taken: string[]): Look {
+/** Reads a theme someone pasted: one from here, or a VS Code theme file. */
+export const readShared = (text: string, id: string, taken: string[]) => lookFrom(parse(text), id, taken);
+
+/** A theme that's installed in VS Code, with the files it builds on after it. */
+export function readInstalled(texts: string[], name: string, dark: boolean, id: string): Look {
+  const all = texts.map(parse);
+  const list = (t: Record<string, unknown>) => (Array.isArray(t.tokenColors) ? t.tokenColors : []);
+  const colors = Object.assign({}, ...all.map((t) => t.colors).reverse());
+  return { ...lookFrom({ name, type: dark ? "dark" : "light", colors, tokenColors: all.flatMap(list) }, id, []), side: dark ? "dark" : "light" };
+}
+
+function parse(text: string): Record<string, unknown> {
   // There may be a message or a code block around it.
   const body = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-  let found: Record<string, unknown>;
   try {
     // VS Code's files may have comments and commas at the end of lists.
     const bare = body.replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[^]*?\*\//g, "$1").replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, "$1");
-    found = JSON.parse(bare);
+    return JSON.parse(bare);
   } catch {
     throw new Error("That isn't a theme. Copy the whole text, from { to }.");
   }
+}
+
+/** It only ever takes colours, a name, fonts by name and known choices from what it's given. */
+function lookFrom(found: Record<string, unknown>, id: string, taken: string[]): Look {
   const color = (value: unknown) => (typeof value === "string" && /^#[0-9a-f]{6}[0-9a-f]{2}$/i.test(value.trim()) ? value.trim().slice(0, 7).toLowerCase() : typeof value === "string" ? readHex(value) : null);
   const theirs = found.colors && typeof found.colors === "object" ? (found.colors as Record<string, unknown>) : null;
   const colours: Partial<Record<Part, string>> = {};
@@ -143,11 +165,24 @@ export function readShared(text: string, id: string, taken: string[]): Look {
     const hex = names.map((n) => color((theirs ?? found)[n])).find(Boolean);
     if (hex) colours[part] = hex;
   }
+  if (theirs || found.tokenColors || found.include) {
+    // What VS Code itself fills in when a theme leaves it out.
+    const rule = Array.isArray(found.tokenColors) ? found.tokenColors.find((t) => t && !t.scope && t.settings)?.settings : undefined;
+    colours.ground ??= color(rule?.background) ?? undefined;
+    colours.ink ??= color(rule?.foreground) ?? undefined;
+    const kind = `${found.type ?? ""} ${found.name ?? ""} ${found.include ?? ""}`;
+    const light = colours.ground ? contrast(colours.ground, "#000000") > contrast(colours.ground, "#ffffff") : colours.ink ? contrast(colours.ink, "#ffffff") > contrast(colours.ink, "#000000") : /light/i.test(kind) ? true : /dark|hc/i.test(kind) ? false : null;
+    if (light !== null) {
+      colours.ground ??= light ? "#ffffff" : "#1e1e1e";
+      colours.ink ??= light ? "#333333" : "#d4d4d4";
+    }
+  }
   const { ground, ink } = colours;
   if (!ground || !ink) throw new Error("That theme has no background or text colour, so it can't be used here.");
   const known = (value: unknown, list: object) => (typeof value === "string" && value && Object.hasOwn(list, value) ? value : undefined);
+  const font = (value: unknown) => (typeof value === "string" && isName(value) ? value : undefined);
   const name = typeof found.name === "string" ? found.name.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, NAME) : "";
-  const look: Look = { ...colours, ground, ink, id, side: "light", name: freeName(name || "Shared theme", taken), font: known(found.font, FONTS), code: known(found.code, CODE_FONTS), corners: known(found.corners, CORNERS) };
+  const look: Look = { ...colours, ground, ink, id, side: "light", name: freeName(name || "Shared theme", taken), font: font(found.font), code: font(found.code), corners: known(found.corners, CORNERS) };
   return { ...look, side: paint(look).dark ? "dark" : "light" };
 }
 

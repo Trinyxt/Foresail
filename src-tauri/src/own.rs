@@ -84,12 +84,16 @@ pub fn chat_window(app: AppHandle, expected: State<'_, Expected>, id: String, wh
     if let Some(zoom) = zoom {
         let _ = window.set_zoom(zoom);
     }
+    if let Some(title) = title {
+        let _ = window.set_title(&title);
+    }
     match what.as_str() {
         "show" | "focus" => window.show().and_then(|_| window.unminimize()).and_then(|_| window.set_focus()),
         "minimize" => window.minimize(),
         "maximize" => window.is_maximized().and_then(|big| if big { window.unmaximize() } else { window.maximize() }),
         "drag" => window.start_dragging(),
-        "title" => window.set_title(&title.unwrap_or_default()),
+        "above" => window.set_always_on_top(true),
+        "level" => window.set_always_on_top(false),
         "close" => window.destroy(),
         _ => Ok(()),
     }

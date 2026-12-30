@@ -1,7 +1,8 @@
 /** Chats in windows of their own, to put on another screen. The main window draws what's in them, so an agent doesn't notice when its chat moves. */
+import { dressFonts } from "./fonts";
 import { own, type Win } from "./frames";
 import { native } from "./native";
-import { elsewhere, go, leaveSplit, threadById, useStore } from "./store";
+import { elsewhere, go, leaveSplit, patchThread, threadById, useStore } from "./store";
 
 export const inOwnWindow = (id: string) => useStore.getState().windows.includes(id);
 /** The page a chat is on. */
@@ -40,6 +41,7 @@ export async function openWindow(id: string) {
   root.id = "root";
   page.body.append(root);
   dress(w);
+  dressFonts(page);
   const look = () => page.documentElement.toggleAttribute("data-away", !page.hasFocus());
   w.addEventListener("focus", () => (look(), useStore.getState().threads.find((t) => t.id === id)?.unread && go({ page: "thread", id })));
   w.addEventListener("blur", look);
@@ -55,7 +57,14 @@ export async function openWindow(id: string) {
     ...(view.page === "thread" && view.id === id && s.view.page === "thread" && s.view.id === id && { view: { page: "home" as const } }),
     ...(s.preview === id && { preview: null }),
   }));
-  await native.chatWindow(id, "show", useStore.getState().settings.zoom);
+  await native.chatWindow(id, "show", useStore.getState().settings.zoom, threadById(id)?.title);
+  if (threadById(id)?.onTop) await native.chatWindow(id, "above");
+}
+
+/** Whether its window stays above every other one, those of other apps too. */
+export async function keepOnTop(id: string, on: boolean) {
+  await native.chatWindow(id, on ? "above" : "level");
+  patchThread(id, () => ({ onTop: on || undefined }));
 }
 
 /** Closes it. The chat carries on, and is in the sidebar as ever. */
@@ -88,6 +97,7 @@ export async function connectWindows() {
   await native.onChatWindowClosed(forget);
   new MutationObserver(() => own.forEach(dress)).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
   useStore.subscribe((now, before) => {
+    if (now.fonts !== before.fonts) own.forEach((w) => dressFonts(w.document));
     if (now.settings.zoom !== before.settings.zoom) now.windows.forEach((id) => native.chatWindow(id, "zoom", now.settings.zoom));
     if (now.settingsOpen && !before.settingsOpen) main();
     if (now.threads !== before.threads) for (const id of now.windows) {

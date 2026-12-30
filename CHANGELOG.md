@@ -1,5 +1,13 @@
 # What's new
 
+## 0.29.0 (2026-12-30)
+
+- Pick from the themes you have in VS Code, Cursor, Windsurf or VSCodium. Foresail finds them by itself, under From VS Code in Themes
+- Use any font on your PC in a theme, or add one from a file. JetBrains Mono comes with Foresail now
+- Keep a chat's own window on top of everything else, with the pin at the top of it
+- A chat's own window has the chat's name in the taskbar
+- Pasting a VS Code theme works for ones that leave out their background or text colour, like Dark+
+
 ## 0.28.0 (2026-12-29)
 
 - Themes have a page of their own in Settings, with five new ones: Sea chart, Daylight, Kelp, Dusk and Beacon. Daylight and Beacon are extra easy to read

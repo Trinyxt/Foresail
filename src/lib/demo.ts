@@ -93,6 +93,9 @@ async function pretend(run: string) {
   emit(run, { type: "result", subtype: "success", result: text });
 }
 
+/** Made-up themes, as if they were in VS Code. */
+const THEMES = [["Harbour Night", "#12222e", "#dbe7ee", "#e8a33d"], ["Lantern", "#231a12", "#f0e2cf", "#f28c38"], ["Moss", "#1a211a", "#dde5d4", "#8fb573"], ["Pier", "#262a33", "#d5dae5", "#6ea2f7"], ["Sandbar", "#f4ead6", "#3b3325", "#a8571b"], ["Shoreline", "#f3f7f9", "#1d2f38", "#0a7a8f"]];
+
 export const demo: Native = {
   async listen(handlers) { h = handlers; },
   load: async () => ({ chats: {}, state: {
@@ -201,6 +204,14 @@ export const demo: Native = {
   removeUploads: async () => {},
   pruneUploads: async () => {},
   setZoom: async () => {},
+  fontsInstalled: async () => [["Arial"], ["Cascadia Code", 1], ["Consolas", 1], ["Georgia"], ["Segoe UI"], ["Trebuchet MS"]].map(([name, fixed]) => ({ name: name as string, fixed: !!fixed })),
+  fontsAdded: async () => [],
+  fontAdd: async () => "",
+  fontRead: async () => new ArrayBuffer(0),
+  fontRemove: async () => {},
+  pickFonts: async () => [],
+  editorThemes: async () => THEMES.map(([name, ground]) => ({ name, dark: ground < "#8", path: name })),
+  editorThemesRead: async (paths) => paths.map((p) => THEMES.filter(([name]) => name === p).map(([, ground, ink, accent]) => JSON.stringify({ colors: { "editor.background": ground, "editor.foreground": ink, "button.background": accent } }))),
   readSkill: async () => "",
   chatWindow: async (id, what) => void (what === "close" && own.get(id)?.close()),
   expectWindow: async () => {},

@@ -7,6 +7,7 @@ import { desktop, native } from "./native";
 import { DEFAULT_TEAM } from "./team";
 import type { Drag } from "./folders";
 import type { Look } from "./looks";
+import type { OwnFont } from "./fonts";
 import type { Attachment, Agent, Catalog, Command, Folder, Head, Item, Limit, SavedReset, Mode, Profile, Project, SharedTool, Skill, Team, Thread, Tool } from "./types";
 
 export type View = { page: "home" } | { page: "thread"; id: string } | { page: "agents" };
@@ -101,6 +102,8 @@ export interface State {
   theme: Theme;
   /** The colours actually showing. */
   look: Look | null;
+  /** Fonts that were added from files. */
+  fonts: OwnFont[];
   /** The theme actually showing, once "system" is worked out. */
   dark: boolean;
   agents: Agent[];
@@ -188,6 +191,7 @@ export const useStore = create<State>(() => ({
   view: { page: "home" },
   theme: "system",
   look: null,
+  fonts: [],
   dark: false,
   agents: DEFAULT_AGENTS,
   projects: [],

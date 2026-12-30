@@ -3,6 +3,7 @@ mod bridge;
 mod checks;
 mod extras;
 mod files;
+mod fonts;
 mod git;
 mod import;
 mod moved;
@@ -19,6 +20,7 @@ mod remote;
 mod saved;
 mod ssh;
 mod terminal;
+mod themes;
 mod tools;
 mod tray;
 mod undo;
@@ -88,6 +90,13 @@ pub fn run() {
             files::read_upload,
             files::remove_uploads,
             files::prune_uploads,
+            fonts::fonts_installed,
+            fonts::fonts_added,
+            fonts::font_add,
+            fonts::font_read,
+            fonts::font_remove,
+            themes::editor_themes,
+            themes::editor_themes_read,
             git::git_repo,
             git::git_changes,
             git::git_worktree,

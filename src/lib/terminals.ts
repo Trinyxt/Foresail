@@ -81,7 +81,7 @@ export async function showTerminal(id: string, cwd: string, host: HTMLElement) {
     const own = s;
     host.append(el);
     // Cells are measured from the font, so it has to be there first.
-    await host.ownerDocument.fonts.load('13px "Commit Mono"').catch(() => {});
+    await host.ownerDocument.fonts.load(`13px ${codeFont()}`).catch(() => {});
     if (sessions.get(id) !== own) return;
     term.loadAddon(fit);
     term.loadAddon(new WebLinksAddon((_, url) => openLink(url)));
@@ -145,13 +145,20 @@ export async function connectTerminals() {
         term.options.fontSize = s.settings.terminalText;
         fitTerminal(id);
       });
-    if (s.look !== prev.look)
+    if (s.look === prev.look && s.fonts === prev.fonts) return;
+    sessions.forEach(({ term }) => (term.options.theme = colours()));
+    const font = codeFont();
+    // Measured from the font, so it has to be there first.
+    document.fonts.load(`13px ${font}`).catch(() => {}).then(() => {
+      if (font !== codeFont()) return;
       sessions.forEach(({ term }, id) => {
-        term.options.theme = colours();
-        if (term.options.fontFamily === codeFont()) return;
-        term.options.fontFamily = codeFont();
+        if (term.options.fontFamily === font && s.fonts === prev.fonts) return;
+        // It only measures again when the name changes, and a font can arrive under the name it already had.
+        term.options.fontFamily = "monospace";
+        term.options.fontFamily = font;
         fitTerminal(id);
       });
+    });
   });
 }
 

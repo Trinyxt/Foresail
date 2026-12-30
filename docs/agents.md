@@ -125,11 +125,30 @@ If you pick colours that are too close together, Foresail shifts them a little s
   <img src="images/theme-light.png" width="700" alt="A theme being made. The background is being mixed, and the whole window shows it.">
 </picture>
 
+### Use a theme from VS Code
+
+1. In **Themes**, press **From VS Code**. Foresail finds the ones on this PC by itself, and those in Cursor, Windsurf and VSCodium.
+2. Click one. It's yours now, so you can change it with **Edit**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/vscode-dark.png">
+  <img src="images/vscode-light.png" width="700" alt="Themes found in VS Code, each shown as a tiny chat in its own colours.">
+</picture>
+
+Foresail takes a theme's main colours, not the ones for each kind of code. If you only have a theme's file, copy everything in it and use **Paste a theme**.
+
+### Use your own font
+
+1. Open one of your themes with **Edit** and go down to **Shape and text**.
+2. Under **Font** or **Code font**, pick any font on this PC.
+3. If yours isn't there, press **Add a font** and pick its file. Pick its bold and italic files at the same time if it has them.
+
+When you share a theme, only the font's name goes with it. Someone who doesn't have that font sees Foresail's own.
+
 ### Share a theme
 
 - **Send yours:** open it with **Edit** and press **Copy to share**. Paste the text wherever you like.
 - **Use someone else's:** press **Paste a theme**, paste the text and press **Add theme**.
-- **Use one from VS Code:** open the theme's file, copy everything in it and paste it the same way. Foresail takes its main colours.
 
 ### Change other things
 

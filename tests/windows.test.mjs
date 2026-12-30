@@ -39,8 +39,18 @@ test("a chat moves to its own window and back", async () => {
   assert.equal(useStore.getState().view.id, "d");
   assert.ok(!rust.saved);
 
+  await windows.keepOnTop("c", true);
+  assert.equal(asked.at(-1), "c above");
   await windows.putBack("c");
   assert.deepEqual(useStore.getState().windows, []);
   assert.equal(useStore.getState().view.id, "c");
   assert.equal(own.size, 0);
+
+  // It's still on top the next time, until that's switched off.
+  await windows.openWindow("c");
+  assert.deepEqual(asked.slice(-2), ["c show", "c above"]);
+  await windows.keepOnTop("c", false);
+  assert.equal(asked.at(-1), "c level");
+  assert.equal(chat("c").onTop, undefined);
+  await windows.putBack("c");
 });
