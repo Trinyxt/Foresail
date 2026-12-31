@@ -1,5 +1,9 @@
 # What's new
 
+## 0.41.2 (2026-12-31)
+
+- The Settings menu fits again, and its title and search stay put when the window is too small for all of it
+
 ## 0.41.1 (2026-12-31)
 
 - The token counter goes up while an agent works, instead of only when it's done

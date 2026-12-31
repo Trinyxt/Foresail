@@ -125,12 +125,12 @@ function Panel() {
       onClose={close}
       onKeyDown={keys}
       onPointerDown={(e) => e.target === e.currentTarget && close()}
-      className="m-auto outline-none h-[min(640px,calc(100vh-64px))] w-[min(780px,calc(100vw-48px))] overflow-hidden rounded-2xl bg-raised text-ink shadow-lift ring-1 ring-line backdrop:bg-ground/60"
+      className="m-auto outline-none h-[min(700px,calc(100vh-64px))] w-[min(780px,calc(100vw-48px))] overflow-hidden rounded-2xl bg-raised text-ink shadow-lift ring-1 ring-line backdrop:bg-ground/60"
     >
       <div className="flex h-full">
-        <nav aria-label="Settings" className="w-44 shrink-0 overflow-y-auto border-r border-line p-3">
-          <h2 id="settings-title" className="px-3 pt-2 pb-3 text-xl font-semibold tracking-tight">Settings</h2>
-          <label className="mb-3 flex h-9 items-center gap-2 rounded-lg bg-ground px-2.5 ring-1 ring-line ring-inset focus-within:ring-ink/50">
+        <nav aria-label="Settings" className="flex w-44 shrink-0 flex-col border-r border-line pt-3">
+          <h2 id="settings-title" className="px-6 pt-2 pb-3 text-xl font-semibold tracking-tight">Settings</h2>
+          <label className="mx-3 mb-3 flex h-9 shrink-0 items-center gap-2 rounded-lg bg-ground px-2.5 ring-1 ring-line ring-inset focus-within:ring-ink/50">
             <MagnifyingGlass size={14} className="shrink-0 text-soft" />
             <input
               ref={input} role="combobox" aria-expanded={searching} aria-controls="settings-found" aria-activedescendant={results[at] && `setting-${at}`} aria-label="Search settings" placeholder="Search" spellCheck={false} autoComplete="off"
@@ -138,9 +138,11 @@ function Panel() {
               className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none select-text placeholder:text-soft"
             />
           </label>
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
           {PAGES.map((p) => (
             <button key={p} type="button" aria-current={p === page && !searching ? "page" : undefined} onClick={() => show(p)} className="block h-8 w-full rounded-lg px-3 text-left text-sm font-medium text-soft transition-colors hover:text-ink aria-[current=page]:bg-sunk aria-[current=page]:text-ink">{p}</button>
           ))}
+          </div>
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex h-16 shrink-0 items-center pr-4 pl-6">
