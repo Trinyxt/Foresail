@@ -48,3 +48,15 @@ export function removeNote(threadId: string, itemId: string, note: string) {
   if (project) setNotes(project.id, linesOf(project.notes).filter((n) => n !== note).join("\n"));
   patchItem(threadId, (i) => i.id === itemId, (i) => ({ ...i, noted: i.kind === "text" ? i.noted?.filter((n) => n !== note) : undefined }) as Item);
 }
+
+/** Clears saved notes for one project, or across every project when `projectId` is omitted. */
+export function clearMemory(projectId?: string) {
+  useStore.setState((s) => ({
+    projects: s.projects.map((p) => (!projectId || p.id === projectId ? (p.notes ? { ...p, notes: "" } : p) : p)),
+    threads: s.threads.map((t) =>
+      !projectId || t.projectId === projectId
+        ? { ...t, items: t.items.some((i) => i.kind === "text" && i.noted?.length) ? t.items.map((i) => (i.kind === "text" && i.noted ? { ...i, noted: undefined } : i)) : t.items }
+        : t,
+    ),
+  }));
+}
