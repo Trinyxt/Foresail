@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, time::Duration};
-use tauri::{AppHandle, Url};
+use tauri::{AppHandle, Manager, Url};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -178,17 +178,20 @@ pub fn provider_remove(app: AppHandle, id: String) -> Result<(), String> {
     }
 }
 
-/// What makes the command-line tool use this provider, whatever its own settings say.
-pub fn variables(app: &AppHandle, id: &str) -> Result<HashMap<&'static str, String>, String> {
+/// What makes the command-line tool use this provider, whatever its own settings say. It goes through this app,
+/// which puts tool calls right on the way. Also gives back the address, since Codex is told that another way.
+pub fn variables(app: &AppHandle, id: &str, run: &str) -> Result<(HashMap<&'static str, String>, String), String> {
     let s = load(app, id)?.ok_or("This provider needs a key. Add it on the Agents page.")?;
-    Ok(match s.kind {
+    let way = app.state::<crate::relay::Relay>().open(run, &s.url)?;
+    let vars = match s.kind {
         Kind::Openai => HashMap::from([("FORESAIL_API_KEY", s.key)]),
         Kind::Anthropic => HashMap::from([
-            ("ANTHROPIC_BASE_URL", s.url),
+            ("ANTHROPIC_BASE_URL", way.clone()),
             (if s.header { "ANTHROPIC_API_KEY" } else { "ANTHROPIC_AUTH_TOKEN" }, s.key),
             ("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "1".into()),
         ]),
-    })
+    };
+    Ok((vars, way))
 }
 
 #[cfg(test)]

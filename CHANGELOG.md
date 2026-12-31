@@ -1,5 +1,9 @@
 # What's new
 
+## 0.41.0 (2026-12-31)
+
+- Tools work much better with models that aren't Claude. When one gets a tool's name or fields wrong, like `webfetch` or `read_file`, Foresail corrects it before Claude Code or Codex turns it down
+
 ## 0.40.0 (2026-12-31)
 
 - See what your agents remember. Type `/memory`, or open Memory in Settings, for what Claude and Codex wrote down about a project, your instruction files and Foresail's notes, all in one place that you can search

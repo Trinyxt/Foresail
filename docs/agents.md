@@ -32,6 +32,10 @@ Its models are found by themselves if the service lists them. If they have no ef
 
 Your key is kept in Windows Credential Manager and only sent to that service. You still need Claude Code or Codex installed, because they do the work.
 
+Models made for other programs often get tool names slightly wrong, such as `webfetch` where Claude Code has `WebFetch`. Foresail puts those right on your PC before Claude Code or Codex sees them, so the model doesn't waste a turn. You're still asked before anything runs, as usual. If it isn't clear what the model meant, the call fails and the model is told why.
+
+Searching the web needs a service that offers it, so that can still fail with some.
+
 ## Tell Claude how to act
 
 1. Open **Instructions** in Settings.

@@ -8,6 +8,7 @@ mod fonts;
 mod git;
 mod import;
 mod memory;
+mod mend;
 mod moved;
 mod import_agy;
 mod import_codex;
@@ -19,6 +20,7 @@ mod paths;
 mod preview;
 mod project;
 mod providers;
+mod relay;
 mod remote;
 mod saved;
 mod short;
@@ -66,6 +68,7 @@ pub fn run() {
         .manage(agents::Agents::default())
         .manage(terminal::Terminals::default())
         .manage(bridge::Bridge::default())
+        .manage(relay::Relay::default())
         .manage(updates::Updates::default())
         .manage(comeback::Comeback::default())
         .manage(notify::Alerts::default())

@@ -159,6 +159,9 @@ fn scratch(app: &AppHandle, cwd: &str) -> Result<String, String> {
     Ok(at.display().to_string())
 }
 
+/// How Codex is told where a server is.
+const CODEX_SERVER: &str = "model_providers.foresail.base_url=";
+
 #[tauri::command(async)]
 pub fn agent_start(
     app: AppHandle,
@@ -198,7 +201,7 @@ pub fn agent_start(
             return Err(format!("The folder {cwd} no longer exists."));
         }
         cmd = quiet(program);
-        cmd.args(&args).current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         for name in inherited_session_vars() {
             cmd.env_remove(name);
         }
@@ -209,15 +212,23 @@ pub fn agent_start(
         if let Some(token) = &bridge {
             cmd.env(crate::bridge::GIVEN, app.state::<crate::bridge::Bridge>().open(&app, token, &run)?);
         }
+        let mut args = args;
         if let Some(id) = server {
-            cmd.env_remove("ANTHROPIC_API_KEY").env_remove("ANTHROPIC_AUTH_TOKEN");
-            cmd.envs(crate::providers::variables(&app, &id)?);
+            let (vars, way) = crate::providers::variables(&app, &id, &run)?;
+            for a in args.iter_mut().filter(|a| a.starts_with(CODEX_SERVER)) {
+                *a = format!("{CODEX_SERVER}{way}");
+            }
+            let direct = crate::relay::no_proxy();
+            cmd.env_remove("ANTHROPIC_API_KEY").env_remove("ANTHROPIC_AUTH_TOKEN").env("NO_PROXY", &direct).env("no_proxy", &direct);
+            cmd.envs(vars);
         }
+        cmd.args(&args);
     }
     let host = place.map(|p| p.host);
 
     let mut child = cmd.spawn().map_err(|e| {
         app.state::<crate::bridge::Bridge>().close(&run);
+        app.state::<crate::relay::Relay>().close(&run);
         format!("Couldn't start {command}: {e}")
     })?;
     let pid = child.id();
@@ -256,6 +267,7 @@ pub fn agent_start(
             crate::ssh::stop(host, &run);
         }
         app.state::<crate::bridge::Bridge>().close(&run);
+        app.state::<crate::relay::Relay>().close(&run);
         let _ = app.emit("agent-exit", Exit { run, code });
     });
     Ok(())
