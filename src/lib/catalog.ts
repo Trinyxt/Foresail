@@ -32,5 +32,4 @@ export const effortsOf = (agent: Agent | undefined, model: string, catalogs: Rec
 export const allowedEffort = (effort: string | undefined, agent: Agent | undefined, model: string, catalogs: Record<string, Catalog>) =>
   effort && effortsOf(agent, model, catalogs).includes(effort) ? effort : "";
 
-const NAMES: Record<string, string> = { none: "Off", xhigh: "Extra high" };
-export const effortName = (effort: string) => NAMES[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
+export { effortName } from "./plain";

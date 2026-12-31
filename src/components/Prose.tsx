@@ -6,6 +6,7 @@ import { openLink } from "../lib/native";
 import { isRemote } from "../lib/places";
 import { loadPicture, pictureFile, readablePaths } from "../lib/pictures";
 import { cutPaths, endings, knownPath, lookUp, showPath, whereTo, type There } from "../lib/paths";
+import { asTyped, type Node } from "../lib/typed";
 import { CopyButton } from "./ui";
 
 /** The folder of the chat a reply is in, which its pictures are found from. */
@@ -48,22 +49,6 @@ function settled(text: string) {
     from += line.length + 1;
   }
   return at;
-}
-
-type Node = { type: string; value?: string; tagName?: string; properties?: object; children?: Node[] };
-
-/** Keeps the new lines of what was typed, which Markdown would run together. */
-function asTyped() {
-  const lines = (text: string) => text.split("\n").flatMap((value, i): Node[] => [...(i ? [{ type: "break" }] : []), ...(value ? [{ type: "text", value }] : [])]);
-  const walk = (node: Node, inline: boolean) => {
-    node.children = node.children?.flatMap((c) => {
-      if (c.type === "text") return lines(c.value!);
-      if (c.type === "html") return inline ? lines(c.value!) : [{ type: "paragraph", children: lines(c.value!) }];
-      walk(c, !["root", "blockquote", "list", "listItem"].includes(c.type));
-      return [c];
-    });
-  };
-  return (tree: Node) => walk(tree, false);
 }
 
 /** Marks what may be a folder or file in ordinary words. Whether it's there is found out once it's on screen. */

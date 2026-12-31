@@ -980,11 +980,12 @@ export function sendToMain(threadId: string, itemId: string, note?: string) {
 }
 
 /** Asks the agent something on the side: it knows the conversation, but this only becomes part of it when the person wants it to. */
-export async function askAside(threadId: string, question: string) {
+export async function askAside(threadId: string, question: string, quiet = false) {
   const thread = threadById(threadId);
   const agent = useStore.getState().agents.find((a) => a.id === thread?.agentId);
   if (!thread || !agent) return;
-  useStore.setState({ aside: threadId, subagents: null, preview: null });
+  // Asked from a phone, the window here stays as it is.
+  if (!quiet) useStore.setState({ aside: threadId, subagents: null, preview: null });
   if (!question) return;
   const id = uid();
   // Each side question is answered from the thread alone, so what was said here before goes along.

@@ -4,7 +4,7 @@
 
 ## Use your chats from your phone
 
-Read and answer chats, allow commands and start new ones, while they run on your PC. There's no app to install.
+Do nearly everything you do in Foresail from your phone, while the chats run on your PC. There's no app to install.
 
 1. On your PC, press **Ctrl+,** and open **Remote**.
 2. Turn on **Use Foresail from your phone**, then press **Add a phone**.
@@ -12,7 +12,38 @@ Read and answer chats, allow commands and start new ones, while they run on your
 
 Your PC has to stay on with Foresail open. [Keeping it in the tray](goals-and-checks.md#keep-agents-running-with-the-window-closed) is enough.
 
-Don't share the code. Anyone who opens it first can use your chats. To cut a phone off, press **Remove** next to it on the same page.
+Don't share the code. Anyone who opens it first can use your chats, change files through your agents and delete chats. To cut a phone off, press **Remove** next to it on the same page.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/phone-list-dark.png">
+  <img src="images/phone-list-light.png" width="240" alt="Chats on a phone, with one waiting for an answer, a pinned one, and folders with subchats under them.">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/phone-chat-dark.png">
+  <img src="images/phone-chat-light.png" width="240" alt="A chat on a phone, with the agent's steps, a subagent at work and a queued message.">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/phone-changes-dark.png">
+  <img src="images/phone-changes-light.png" width="240" alt="Changed files on a phone, with a box to describe and commit them.">
+</picture>
+</p>
+
+**To see what an agent did**, tap one of its steps. You get the whole command, what it printed and any page it looked at. Tap **Thought** to read its thinking.
+
+**To see or commit changes**, tap the branch button at the top of a chat. Type what changed and tap **Commit all**.
+
+**To change the agent, model, effort or permissions**, tap the line under the message box.
+
+**To send photos or files**, tap the paperclip. 20 MB each is the most.
+
+**To use a command**, type `/`, like on the PC.
+
+**To ask on the side, rename, pin, archive, delete or shrink a chat**, tap the three dots at the top of it.
+
+**To find a chat, or see how much of your limits is used**, tap the buttons at the top of the list. Archived chats are at the bottom of it.
+
+These only work on the PC: the terminal and `!` commands, page previews, undo, bringing a separate copy into the project, team settings, and Foresail's own settings.
 
 ## Work on another computer
 

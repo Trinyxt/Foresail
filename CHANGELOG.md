@@ -1,5 +1,13 @@
 # What's new
 
+## 0.37.0 (2026-12-31)
+
+- The phone page can do nearly everything the app can. See changes and commit them, open any step to read what it printed, and see thinking, pictures and tokens
+- Change the agent, model, effort and permissions from your phone, send photos and files, and use `/` commands
+- Chats on your phone are in your folders, with subchats under them. Search them, open archived ones, and rename, pin, archive or delete them
+- Ask on the side, carry on after a stop or a limit, send or remove queued messages, and type your own answer to a question
+- See how much of your limits is used on your phone
+
 ## 0.36.0 (2026-12-31)
 
 - Replies from subchats, messages from other chats and what you send over from the side chat reach the agent while it works, instead of waiting in line. Claude reads them before its next step, and Codex between two steps

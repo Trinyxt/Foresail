@@ -1,15 +1,16 @@
 /** Lets a paired phone read and answer chats. The agents stay here; the phone only sees what's sent to it. */
 import { stuckText } from "./stuck";
 import { create } from "zustand";
-import { answerAsk, answerQuestion, stopHelper } from "./adapters";
-import { AUTO } from "./auto";
-import { modelsOf, problemWith, readyAt } from "./catalog";
-import { findHelper } from "./helpers";
+import { problemWith } from "./catalog";
 import { native } from "./native";
-import { decidePlan, runOf, send, shellOf, startThreads, stop } from "./runner";
 import { patchThread, sortThreads, threadById, useStore } from "./store";
-import type { Agent, Catalog, Item } from "./types";
-import { inOrder, linkFor, pcHello, random, toBytes, toText, type FromPc, type FromPhone, type ModelRow, type PcChannel, type Slim } from "./wire";
+import { carryOut } from "./remoteDo";
+import { about, cut, offered, READS, rowOf, read } from "./remoteLook";
+import { canSendNow } from "./runner";
+import { totalOf } from "./usage";
+import { visibleFolders } from "./folders";
+import type { Item } from "./types";
+import { inOrder, linkFor, pcHello, random, toBytes, toText, type FromPc, type PcChannel, type Slim } from "./wire";
 
 /** Where the relay is. Without one, remote control isn't offered. */
 export const RELAY: string = (import.meta.env?.VITE_RELAY ?? "").replace(/\/$/, "");
@@ -53,6 +54,7 @@ interface Session {
   models: string;
   order: string;
   queued: string;
+  about: string;
   had: Map<string, Slim>;
 }
 const sessions = new Map<number, Session>();
@@ -72,7 +74,7 @@ export async function connectRemote() {
     console.error("Couldn't read the paired phones", e);
   }
   useStore.subscribe((now, before) => {
-    if (sessions.size && (now.threads !== before.threads || now.agents !== before.agents || now.projects !== before.projects || now.found !== before.found || now.catalogs !== before.catalogs || now.draft !== before.draft)) soon();
+    if (sessions.size && (now.threads !== before.threads || now.agents !== before.agents || now.projects !== before.projects || now.found !== before.found || now.catalogs !== before.catalogs || now.draft !== before.draft || now.limits !== before.limits || now.folders !== before.folders)) soon();
   });
   addEventListener("online", () => secret?.on && !socket && dial());
   setInterval(() => {
@@ -174,6 +176,8 @@ function post(slot: number, bytes: Uint8Array<ArrayBuffer>) {
 
 /** Locked in the order they're sent, since each has its own number. */
 const tell = (slot: number, s: Session, m: FromPc) => s.sending(async () => {
+  // The relay hangs up on anything bigger.
+  if (m.t === "done" && m.data && new Blob([JSON.stringify(m)]).size > 950_000) m = { t: "done", n: m.n, error: "That's too big to send to the phone. Look at it on the PC." };
   const bytes = await s.channel.lock(m);
   if (sessions.get(slot) === s) post(slot, bytes);
 });
@@ -192,7 +196,7 @@ async function heard(slot: number, bytes: Uint8Array<ArrayBuffer>) {
     if (at !== socket) return;
     if (!answer) return drop(slot);
     const { phone, key, channel, send: hello } = answer;
-    const session: Session = { phone, key, channel, known: false, sending: inOrder(), open: null, count: SOME, list: "", models: "", order: "", queued: "", had: new Map() };
+    const session: Session = { phone, key, channel, known: false, sending: inOrder(), open: null, count: SOME, list: "", models: "", order: "", queued: "", about: "", had: new Map() };
     sessions.set(slot, session);
     post(slot, hello);
     setTimeout(() => !session.known && sessions.get(slot) === session && drop(slot), 10_000);
@@ -220,9 +224,15 @@ async function heard(slot: number, bytes: Uint8Array<ArrayBuffer>) {
     s.open = m.id;
     s.count = Math.min(Math.max(m.count ?? SOME, SOME), 2000);
     s.order = "";
+    s.about = "";
     s.had.clear();
     if (m.id) patchThread(m.id, () => ({ unread: false }));
     return push();
+  }
+  // Looking changes nothing, so it's simply done again. What was found can be big, so it isn't kept.
+  if (READS.has(m.t)) {
+    const { n } = m;
+    return void read(m).then((data) => tell(slot, s, { t: "done", n, data }), (e) => tell(slot, s, { t: "done", n, error: e instanceof Error ? e.message : String(e) }));
   }
   const key = `${s.phone} ${m.n}`;
   if (!results.has(key)) {
@@ -232,61 +242,25 @@ async function heard(slot: number, bytes: Uint8Array<ArrayBuffer>) {
   results.get(key)!.then((r) => tell(slot, s, r));
 }
 
-/** Does what the phone asked. Resolves with the new chat, if there is one. */
-async function carryOut(m: Extract<FromPhone, { n: string }>): Promise<string | void> {
-  if (m.t === "send" || m.t === "new") {
-    const text = String(m.text).trim();
-    if (!text) throw new Error("There's nothing to send.");
-    if (shellOf(text)) throw new Error("Terminal commands only work on the PC.");
-    if (m.t === "new") {
-      const { agents, projects, catalogs, draft } = useStore.getState();
-      const agent = agents.find((a) => a.id === m.agentId);
-      if (!agent || problemWith(agent, readyAt(useStore.getState(), projects.find((p) => p.id === m.projectId)?.path))) throw new Error("That agent isn't ready on the PC.");
-      if (m.projectId && !projects.some((p) => p.id === m.projectId)) throw new Error("That project isn't in Foresail any more.");
-      const model = m.model ?? draft.models[agent.id] ?? "";
-      if (!offered(agent, catalogs, draft.models[agent.id]).some((o) => o.id === model)) throw new Error("That model isn't offered any more. Pick another.");
-      const [id] = await startThreads(text, [], { models: { [agent.id]: model }, projectId: m.projectId, agentIds: [agent.id], team: false, worktree: false, plan: false });
-      return id;
-    }
-  }
-  const thread = threadById(m.id);
-  if (!thread) throw new Error("This chat has been deleted.");
-  if (m.t === "send") return send(thread.id, m.text.trim());
-  if (m.t === "stop") return stop(thread.id);
-  const item = thread.items.find((i) => i.id === m.item);
-  const run = runOf(thread.id);
-  if (m.t === "stopHelper") {
-    const helper = findHelper(thread.id, (h) => h.id === m.item);
-    if (!run || helper?.state !== "running" || !helper.taskId) throw new Error("This subagent has finished already.");
-    return stopHelper(run, helper);
-  }
-  if (!run || !item || !("state" in item) || item.state !== "open") throw new Error("This has been answered already, or the agent has stopped.");
-  if (m.t === "answer" && item.kind === "ask") {
-    if (item.tool !== "TeamPlan") await answerAsk(run, thread.id, item, m.allow === true);
-    else if (!decidePlan(thread.id, m.allow === true)) throw new Error("This task has already ended.");
-  } else if (m.t === "reply" && item.kind === "question") await answerQuestion(run, thread.id, item, Object.fromEntries(Object.entries(m.answers).map(([q, a]) => [q, String(a)])));
-}
-
 /* ---- What the phone sees ---- */
 
-/** The models to pick from, always with the usual one. */
-function offered(agent: Agent, catalogs: Record<string, Catalog>, usual = ""): ModelRow[] {
-  const all = modelsOf(agent, catalogs).slice(0, 600).map(({ id, name, group, older }) => ({ id, name, group, older }));
-  return all.some((m) => m.id === usual) ? all : [{ id: usual, name: usual === AUTO ? "Automatic" : usual || "Default" }, ...all];
-}
-
-const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
 const CHECKED = { running: "Running the checks", done: "Checks passed", failed: "Checks failed", stopped: "Checks not finished" };
 const slimmed = new WeakMap<Item, Slim | null>();
 /** Steps of a subagent that are sent, counted from its last one. */
 const STEPS = 30;
-/** Only what's shown. Keys, sessions, snapshots and what tools printed stay here. */
+/** Only what's shown. Keys, sessions and snapshots stay here, and what tools printed is only sent when it's opened. */
 function slim(i: Item, depth = 0): Slim | null {
   const { id } = i;
   switch (i.kind) {
-    case "user": return { id, kind: i.kind, text: cut(i.from ? `From "${i.from.title}":\n\n${i.text}` : i.aside ? `From the side chat:\n\n${i.text}` : i.text, 20_000), ...(i.files && { files: i.files.map((f) => f.name) }) };
+    case "user": {
+      // A page from before notes had a look of their own shows all of it.
+      const said = i.from ? `From "${i.from.title}":\n\n` : i.aside ? "From the side chat:\n\n" : "";
+      return { id, kind: i.kind, text: cut(said + i.text, 20_000), ...(said && { note: i.from ? `${i.from.report ? "Reply from" : "From"} ${i.from.title}` : "From the side chat", skip: said.length }), ...(i.files && { files: i.files.map((f) => f.name), shots: i.files.flatMap((f, n) => (f.image ? [n] : [])) }) };
+    }
+    case "thinking": return { id, kind: i.kind, text: cut(i.text, 20_000), live: i.live };
+    case "aside": return { id, kind: i.kind, question: cut(i.question, 4000), answer: cut(i.answer ?? "", 20_000), state: i.state, sent: !!i.sent };
     case "text": return { id, kind: i.kind, text: cut(i.text, 40_000), agentId: i.agentId, live: i.live };
-    case "tool": return { id, kind: i.kind, label: i.label, detail: cut(i.detail, 300), state: i.state };
+    case "tool": return { id, kind: i.kind, label: i.label, detail: cut(i.detail, 300), state: i.state, ...((i.output || i.detail.length > 300) && { more: true }), ...(i.picture && { picture: true }) };
     case "helper": {
       const most = depth ? 6 : STEPS;
       const steps = depth > 2 ? [] : i.steps.slice(-most).flatMap((s) => slim(s.kind === "text" ? { ...s, text: cut(s.text, 4000) } : s, depth + 1) ?? []);
@@ -301,7 +275,7 @@ function slim(i: Item, depth = 0): Slim | null {
     case "shell": return { id, kind: i.kind, command: i.check ? `${CHECKED[i.state]}: ${cut(i.command, 500)}` : cut(i.command, 500), output: i.check && i.state === "done" ? "" : i.output.slice(-2000), state: i.state };
     case "undo": return { id, kind: i.kind, redo: i.redo, files: i.files.length };
     case "kept": return { id, kind: i.kind, project: i.project, files: i.files.length };
-    case "end": return { id, kind: i.kind, seconds: i.seconds, stopped: i.stopped };
+    case "end": return { id, kind: i.kind, seconds: i.seconds, stopped: i.stopped, capped: i.capped, ...(i.tokens && { tokens: totalOf(i.tokens) }) };
     default: return null;
   }
 }
@@ -338,16 +312,19 @@ function push() {
   waiting = 0;
   pushed = Date.now();
   if (![...sessions.values()].some((s) => s.known)) return;
-  const { threads, agents, projects, found, keys, draft, catalogs } = useStore.getState();
+  const { threads, agents, projects, found, keys, draft, catalogs, folders, limits } = useStore.getState();
   const list: FromPc = {
     t: "list",
-    chats: sortThreads(threads).open.slice(0, 300).map((t) => ({ id: t.id, title: cut(t.title, 120), agentId: t.agentId, project: projects.find((p) => p.id === t.projectId)?.name ?? "", status: t.status, unread: t.unread, pinned: t.pinned, updatedAt: t.updatedAt, startedAt: t.startedAt })),
+    chats: sortThreads(threads).open.slice(0, 300).map((t) => rowOf(t, projects)),
+    can: 2,
+    folders: visibleFolders(threads, folders).map(({ id, name }) => ({ id, name })),
+    usage: agents.flatMap((a) => (limits[a.id]?.length ? [{ agentId: a.id, limits: limits[a.id] }] : [])),
     agents: agents.map((a) => ({ id: a.id, name: a.name, color: a.color, ready: !!found[a.command] && !problemWith(a, { found, keys }) })),
     projects: projects.map(({ id, name }) => ({ id, name })),
     usual: { agentId: draft.agentIds[0] ?? "", projectId: draft.projectId ?? "", mode: draft.mode },
   };
   const asText = JSON.stringify(list);
-  const models: FromPc = { t: "models", agents: Object.fromEntries(agents.map((a) => [a.id, { usual: draft.models[a.id] ?? "", models: offered(a, catalogs, draft.models[a.id]) }])) };
+  const models: FromPc = { t: "models", agents: Object.fromEntries(agents.map((a) => [a.id, { usual: draft.models[a.id] ?? "", effort: draft.efforts[a.id] ?? "", models: offered(a, catalogs, draft.models[a.id]) }])) };
   const modelsText = JSON.stringify(models);
   for (const [slot, s] of sessions) {
     if (!s.known) continue;
@@ -367,16 +344,20 @@ function push() {
       const had = s.had.get(i.id);
       if (had === i) continue;
       // Text that's being written only grows, so only the new part goes.
-      if (had?.kind === "text" && i.kind === "text" && had.live && i.live && i.text.startsWith(had.text)) add[i.id] = i.text.slice(had.text.length);
+      if (had && had.kind === i.kind && (i.kind === "text" || i.kind === "thinking") && had.live && i.live && i.text.startsWith(had.text)) add[i.id] = i.text.slice(had.text.length);
       else set.push(i);
     }
     const order = shown.map((i) => i.id);
     const queued = thread.queue.map((q) => cut(q.display ?? q.text, 500));
+    const now = thread.queue.map((q) => canSendNow(thread.id, q));
+    const how = about(thread);
+    const [waits, setUp] = [JSON.stringify([queued, now]), JSON.stringify(how)];
     const places = `${order.join()} ${earlier}`;
-    if (!set.length && !Object.keys(add).length && s.order === places && s.queued === JSON.stringify(queued)) continue;
+    if (!set.length && !Object.keys(add).length && s.order === places && s.queued === waits && s.about === setUp) continue;
     s.had = new Map(shown.map((i) => [i.id, i]));
     s.order = places;
-    s.queued = JSON.stringify(queued);
-    tell(slot, s, { t: "chat", id: thread.id, order, set, add, earlier, queued });
+    s.queued = waits;
+    s.about = setUp;
+    tell(slot, s, { t: "chat", id: thread.id, order, set, add, earlier, queued, now, about: how });
   }
 }

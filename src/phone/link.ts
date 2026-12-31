@@ -1,10 +1,10 @@
 /** The phone's side of the connection. */
 import { create } from "zustand";
-import { inOrder, phoneHello, random, readLink, toBytes, toText, type ChatRow, type FromPc, type FromPhone, type PhoneChannel, type Slim } from "../lib/wire";
+import { inOrder, phoneHello, random, readLink, toBytes, toText, type About, type ChatRow, type FromPc, type FromPhone, type PhoneChannel, type Slim } from "../lib/wire";
 
 interface Pairing { room: string; phone: string; /** From the QR code, until the PC has answered. */ invite?: string; key?: string }
 type List = Extract<FromPc, { t: "list" }>;
-export interface OpenChat { id: string; items: Slim[]; earlier: boolean; queued: string[] }
+export interface OpenChat { id: string; items: Slim[]; earlier: boolean; queued: string[]; now: boolean[]; about?: About }
 
 interface State {
   link: "none" | "connecting" | "ready" | "away" | "removed";
@@ -35,7 +35,7 @@ let tries = 0;
 let heardAt = 0;
 let useInvite = false;
 let open: { id: string | null; count?: number } = { id: null };
-const waiting = new Map<string, { m: FromPhone; done: (id?: string) => void; failed: (e: Error) => void }>();
+const waiting = new Map<string, { m: FromPhone; done: (what: { id?: string; data?: unknown }) => void; failed: (e: Error) => void }>();
 let sending = inOrder();
 
 /** Something like "iPhone" or "Android phone", to tell phones apart on the PC. */
@@ -138,13 +138,55 @@ function tell(m: FromPhone) {
 }
 
 /** Asks the PC to do something. It's asked again if the connection breaks first, and the PC does it once. */
-export function ask(m: { [T in Extract<FromPhone, { n: string }> as T["t"]]: Omit<T, "n"> }[Extract<FromPhone, { n: string }>["t"]]) {
-  return new Promise<string | undefined>((done, failed) => {
+type Asked = { [T in Extract<FromPhone, { n: string }> as T["t"]]: Omit<T, "n"> }[Extract<FromPhone, { n: string }>["t"]];
+const request = (m: Asked) =>
+  new Promise<{ id?: string; data?: unknown }>((done, failed) => {
     const n = toText(random(9));
     const whole = { ...m, n } as FromPhone;
     waiting.set(n, { m: whole, done, failed });
     tell(whole);
   });
+export const ask = async (m: Asked) => (await request(m)).id;
+/** Asks to see something that isn't sent by itself. */
+export const look = async <T,>(m: Asked) => (await request(m)).data as T;
+
+const PART = 500_000;
+const MOST = 20_000_000;
+/** Big photos would take a while on a phone's connection, and agents get them smaller anyway. */
+async function smaller(file: File): Promise<Blob> {
+  if (file.size < 1_000_000 || !/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type)) return file;
+  try {
+    const picture = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(picture.width, picture.height));
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
+    const draw = canvas.getContext("2d")!;
+    // A photo has no see-through parts, and a JPEG would make them black.
+    draw.fillStyle = "#fff";
+    draw.fillRect(0, 0, canvas.width, canvas.height);
+    draw.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const made = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.88));
+    return made && made.size < file.size ? made : file;
+  } catch {
+    return file;
+  }
+}
+
+/** Passes a file to the PC in parts. Resolves with what to call it in a message. */
+export async function sendFile(file: File): Promise<string> {
+  const blob = await smaller(file);
+  if (blob.size > MOST) throw new Error(`${file.name} is too big. 20 MB is the most.`);
+  const url = await new Promise<string>((done, failed) => {
+    const reader = new FileReader();
+    reader.onload = () => done(reader.result as string);
+    reader.onerror = () => failed(new Error(`${file.name} couldn't be read.`));
+    reader.readAsDataURL(blob);
+  });
+  const all = url.slice(url.indexOf(",") + 1);
+  const key = toText(random(12));
+  const of = Math.max(1, Math.ceil(all.length / PART));
+  const name = blob === file ? file.name : file.name.replace(/\.[^.]*$/, "") + ".jpg";
+  for (let part = 0; part < of; part++) await ask({ t: "file", key, name, type: blob.type, part, of, data: all.slice(part * PART, (part + 1) * PART) });
+  return key;
 }
 
 export function openChat(id: string | null, count?: number) {
@@ -168,13 +210,13 @@ function heard(m: FromPc) {
     const by = new Map((now?.id === m.id ? now.items : []).map((i) => [i.id, i]));
     for (const i of m.set) by.set(i.id, i);
     for (const [id, more] of Object.entries(m.add)) by.set(id, { ...by.get(id)!, text: by.get(id)!.text + more });
-    usePhone.setState({ chat: { id: m.id, items: m.order.flatMap((id) => by.get(id) ?? []), earlier: m.earlier, queued: m.queued } });
+    usePhone.setState({ chat: { id: m.id, items: m.order.flatMap((id) => by.get(id) ?? []), earlier: m.earlier, queued: m.queued, now: m.now ?? [], about: m.about } });
   } else if (m.t === "gone") usePhone.setState({ chat: null, gone: m.id });
-  else {
+  else if (m.t === "done") {
     const asked = waiting.get(m.n);
     waiting.delete(m.n);
     if (m.error) asked?.failed(new Error(m.error));
-    else asked?.done(m.id);
+    else asked?.done(m);
   }
 }
 

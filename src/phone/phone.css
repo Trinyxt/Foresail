@@ -9,3 +9,10 @@
 }
 .prose-agent { overflow-wrap: anywhere; }
 .prose-agent table { display: block; overflow-x: auto; }
+.sheet::backdrop { background: rgb(0 0 0 / 0.4); }
+@media (prefers-reduced-motion: no-preference) {
+  .sheet[open] { animation: sheet-up 0.22s var(--ease-out); }
+  .sheet[open]::backdrop { animation: sheet-dim 0.22s ease-out; }
+}
+@keyframes sheet-up { from { transform: translateY(40%); opacity: 0; } }
+@keyframes sheet-dim { from { opacity: 0; } }

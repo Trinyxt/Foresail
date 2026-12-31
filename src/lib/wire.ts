@@ -2,7 +2,7 @@
  * What the PC and a phone say to each other, and how it's kept private. The relay in between only passes on
  * bytes it can't read: the first key is in the QR code, after the # in the link, which browsers never send anywhere.
  */
-import type { Item, Mode } from "./types";
+import type { Item, Limit, Mode } from "./types";
 
 /* ---- What's said ---- */
 
@@ -16,34 +16,92 @@ export interface ChatRow {
   pinned?: boolean;
   updatedAt: number;
   startedAt?: number;
+  /** The sidebar folder it's in, and the chat it sits under. */
+  folder?: string;
+  parentId?: string;
+  /** Waits for a usage limit until then. */
+  until?: number;
+  /** Stopped at its token limit. */
+  capped?: boolean;
+  settled?: boolean;
 }
 
-export interface ModelRow { id: string; name: string; group?: string; older?: boolean }
+/** How a chat is set up, and what it's waiting for. */
+export interface About {
+  title: string;
+  agentId: string;
+  model: string;
+  effort: string;
+  efforts: string[];
+  mode: Mode;
+  plan: boolean;
+  /** Its team or boss settings stay on the PC. */
+  team: boolean;
+  status: ChatRow["status"];
+  pinned: boolean;
+  settled: boolean;
+  project: string;
+  branch?: string;
+  filled?: { size: number; room?: number | null };
+  used: number;
+  pr?: { number: number; url: string; state: string };
+  /** Why it isn't going on by itself. */
+  held?: "stopped" | "limit" | "cap" | "queue";
+  until?: number;
+}
+
+export interface ChangedFile { folder?: string; path: string; added: boolean; plus: number; minus: number; patch: string; cut?: boolean }
+export interface Found { chats: ChatRow[]; hits: { id: string; title: string; mine: boolean; text: [string, string, string] }[] }
+export interface Changes { files: ChangedFile[]; problems: string[] }
+export interface More { detail: string; output: string }
+export interface Slash { name: string; hint: string; args?: string }
+
+export interface ModelRow { id: string; name: string; group?: string; older?: boolean; efforts?: string[] }
 
 /** Part of a conversation, without anything the phone has no use for. */
 export type Slim = Pick<Item, "id" | "kind"> & Record<string, any>;
 
 export type FromPc =
-  | { t: "list"; chats: ChatRow[]; agents: { id: string; name: string; color: string; ready: boolean }[]; projects: { id: string; name: string }[]; usual: { agentId: string; projectId: string; mode: Mode } }
+  | { t: "list"; chats: ChatRow[]; agents: { id: string; name: string; color: string; ready: boolean }[]; projects: { id: string; name: string }[]; /** Missing from a PC whose Foresail is older than all of this. */ can?: 2; folders?: { id: string; name: string }[]; usage?: { agentId: string; limits: Limit[] }[]; usual: { agentId: string; projectId: string; mode: Mode } }
   /** What each agent offers, and the model it uses unless another is picked. On its own, since it can be long and hardly ever changes. */
-  | { t: "models"; agents: Record<string, { usual: string; models: ModelRow[] }> }
+  | { t: "models"; agents: Record<string, { usual: string; effort?: string; models: ModelRow[] }> }
   /** `order` is every item showing, `set` the new and changed ones, `add` what was written onto the end of some. */
-  | { t: "chat"; id: string; order: string[]; set: Slim[]; add: Record<string, string>; earlier: boolean; queued: string[] }
+  | { t: "chat"; id: string; order: string[]; set: Slim[]; add: Record<string, string>; earlier: boolean; queued: string[]; about?: About; /** Whether each of `queued` can go to the agent right now. */ now?: boolean[] }
   | { t: "gone"; id: string }
-  | { t: "done"; n: string; error?: string; id?: string };
+  | { t: "done"; n: string; error?: string; id?: string; data?: unknown };
 
 export type FromPhone =
   | { t: "hi"; name: string }
   | { t: "open"; id: string | null; count?: number }
   | ({ n: string } & (
-      | { t: "send"; id: string; text: string }
-      | { t: "new"; text: string; agentId: string; projectId: string; model?: string }
+      | { t: "send"; id: string; text: string; files?: string[] }
+      | { t: "new"; text: string; agentId: string; projectId: string; model?: string; effort?: string; mode?: Mode; plan?: boolean; worktree?: boolean; files?: string[] }
       | { t: "answer"; id: string; item: string; allow: boolean }
       | { t: "reply"; id: string; item: string; answers: Record<string, string> }
       | { t: "stop"; id: string }
       /** Stops one subagent, and leaves the rest going. */
       | { t: "stopHelper"; id: string; item: string }
+      /* Only looks. The answer comes back as `data`. */
+      | { t: "more"; id: string; item: string }
+      | { t: "picture"; id: string; item: string; at: number }
+      | { t: "changes"; id: string }
+      | { t: "commands"; id: string }
+      | { t: "find"; text: string }
+      | { t: "archived" }
+      /* Does something. */
+      | { t: "set"; id: string; to: Settable }
+      | { t: "delete"; id: string }
+      | { t: "commit"; id: string; message: string }
+      /** Carries on with whatever it's waiting for. */
+      | { t: "go"; id: string }
+      | { t: "queue"; id: string; at: number; text: string; now: boolean }
+      | { t: "aside"; id: string; text: string }
+      | { t: "pass"; id: string; item: string }
+      /** A file, in parts small enough to pass through. */
+      | { t: "file"; key: string; name: string; type: string; part: number; of: number; data: string }
     ));
+
+export interface Settable { title?: string; agentId?: string; model?: string; effort?: string; mode?: Mode; plan?: boolean; pinned?: boolean; settled?: boolean }
 
 /* ---- Bytes ---- */
 
