@@ -84,6 +84,11 @@ export function ToolsPage() {
         )}
         {error && <p role="alert" className="mt-2 text-sm text-cut">{error}</p>}
       </Group>
+      <Group title="Web search">
+        <Row name="Search for other models" hint="Services you added usually can't search the web for models that aren't Claude. Foresail does it for them with Exa, which gets to see what's searched for.">
+          <Switch label="Search for other models" on={settings.webSearch} onChange={(webSearch) => setSettings({ webSearch })} />
+        </Row>
+      </Group>
       <Group title="Tokens">
         <Row name="Keep tools short" hint="Models from your own keys and OpenCode get a short version of the tools above, and look up the rest when they need it. Claude's and Codex's own models already work this way.">
           <Switch label="Keep tools short" on={settings.shortTools} onChange={(shortTools) => setSettings({ shortTools })} />

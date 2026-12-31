@@ -31,6 +31,7 @@ export const worksAgain = (run: string) => void all.delete(run);
 
 const reason = (s: number) =>
   s === 0 ? "can't be reached"
+  : s === 204 ? "sent an empty reply"
   : s === 200 ? "broke off halfway through its answer"
   : s === 401 || s === 403 ? "didn't accept the key"
   : s === 402 ? "says there's no credit left"
@@ -45,5 +46,5 @@ export function retryOf(run: string | undefined, name: string) {
   const t = run && all.get(run);
   if (!t) return;
   const { status = 0, said, next, of } = t;
-  return { what: `Retrying, ${t.attempt ?? t.tries}${of ? ` of ${of}` : ""}`, why: `${name} ${reason(status)}${status && status !== 200 ? ` (${status})` : ""}`, said, next };
+  return { what: `Retrying, ${t.attempt ?? t.tries}${of ? ` of ${of}` : ""}`, why: `${name} ${reason(status)}${status && status !== 200 && status !== 204 ? ` (${status})` : ""}`, said, next };
 }

@@ -129,6 +129,18 @@ test("says how often it's trying again and why, until it works", async () => {
   assert.equal(chat("c").items.at(-1).failing, undefined);
 });
 
+test("a turn that ends with nothing in it says so", async () => {
+  fresh();
+  rust.agent = ({ say, exit }) => {
+    say({ type: "system", subtype: "init", session_id: "s1" });
+    say({ type: "result", subtype: "success", result: "", usage: {} });
+    exit();
+  };
+  runner.send("c", "hi");
+  await until(() => chat("c").status === "failed");
+  assert.match(chat("c").items.find((i) => i.kind === "error").text, /sent back an empty reply/);
+});
+
 test("Codex says nothing about it, so what came past is counted", async () => {
   fresh({ agentId: "codex" });
   let o;

@@ -49,7 +49,7 @@ const NAMES: &[(&[&str], &[&str])] = &[
 const FIELDS: &[(&str, &[&str])] = &[
     ("file_path", &["path", "file", "filename", "targetfile", "absolutepath"]),
     ("notebook_path", &["path", "file", "filepath"]),
-    ("command", &["cmd", "script", "commandline", "shellcommand", "input"]),
+    ("command", &["cmd", "script", "commandline", "shellcommand", "input", "code"]),
     ("cmd", &["command", "script", "commandline"]),
     ("old_string", &["old", "oldstr", "oldtext", "oldcontent", "search"]),
     ("new_string", &["new", "newstr", "newtext", "newcontent", "replacement", "replacewith", "replace"]),
@@ -127,7 +127,7 @@ impl Tools {
                 }
             }
         }
-        changed
+        changed | break_loops(request)
     }
 
     fn find(&self, said: &str) -> Option<&Tool> {
@@ -176,6 +176,13 @@ impl Tools {
         }
         if name == "WebFetch" && had.contains_key("url") && !had.contains_key("prompt") {
             had.insert("prompt".into(), "Give everything on this page that matters, in full, with its code and links.".into());
+        }
+        // Some have a tool that runs JavaScript instead, and write for that.
+        if name == "Bash" {
+            if let Some(code) = had.get("command").and_then(Value::as_str).filter(|c| is_script(c)) {
+                let run = format!("node - <<'FORESAIL_END'\n(async () => {{\n{code}\n}})().then((r) => r !== undefined && console.log(r), (e) => {{ console.error(e); process.exitCode = 1; }});\nFORESAIL_END");
+                had.insert("command".into(), run.into());
+            }
         }
         if name == "Agent" && !had.contains_key("description") {
             if let Some(words) = had.get("prompt").and_then(Value::as_str).map(|p| p.split_whitespace().take(5).collect::<Vec<_>>().join(" ")) {
@@ -371,6 +378,72 @@ fn shaped(fields: &Value, value: Value, own: bool) -> Value {
     }
 }
 
+/// JavaScript, which no shell can run as it is.
+fn is_script(code: &str) -> bool {
+    let first = code.trim_start();
+    ["const ", "let ", "var ", "await ", "async "].iter().any(|w| first.starts_with(w)) && [" = ", "(", ";"].iter().all(|w| code.contains(w)) && !code.contains("FORESAIL_END")
+}
+
+/// As often as this, doing it again won't help.
+const TOO_MANY: usize = 3;
+
+/// Models can ask for the same thing over and over, most of all in a subagent, where nobody sees it. This tells them
+/// with the result. It only goes by what came before, so what was sent earlier stays the same and is still reused.
+fn break_loops(request: &mut Value) -> bool {
+    let mut asked: HashMap<String, (String, String)> = HashMap::new();
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let (mut empty, mut changed) = (0, false);
+    for message in request.get_mut("messages").and_then(Value::as_array_mut).into_iter().flatten() {
+        for part in message.get_mut("content").and_then(Value::as_array_mut).into_iter().flatten() {
+            if part["type"] == "tool_use" {
+                if let (Some(id), Some(name)) = (part["id"].as_str(), part["name"].as_str()) {
+                    let what = match name {
+                        "WebFetch" => part["input"]["url"].to_string(),
+                        _ => part["input"].to_string(),
+                    };
+                    asked.insert(id.into(), (name.into(), what));
+                }
+                continue;
+            }
+            let Some((name, what)) = part["tool_use_id"].as_str().and_then(|id| asked.get(id)) else { continue };
+            if part["type"] != "tool_result" {
+                continue;
+            }
+            let failed = part["is_error"] == true;
+            let gave = part["content"].to_string();
+            let web = name == "WebFetch" || name == "WebSearch";
+            // What a command prints can change by itself, so waiting for something isn't a loop.
+            let same = match name.as_str() {
+                _ if failed => format!("{name} failed {gave}"),
+                _ if web => format!("{name} {what}"),
+                "Read" | "Grep" | "Glob" => format!("{name} {what} {gave}"),
+                _ => continue,
+            };
+            let times = seen.entry(same).and_modify(|n| *n += 1).or_insert(1);
+            if name == "WebSearch" {
+                empty = if gave.contains("No links found") { empty + 1 } else { 0 };
+            }
+            let note = if name == "WebSearch" && empty >= TOO_MANY {
+                "Note: web search isn't finding anything here right now, whatever the query. Don't search again. Open pages you know of with WebFetch, or finish with what you have and say what you couldn't find.".to_string()
+            } else if *times < TOO_MANY {
+                continue;
+            } else if failed {
+                format!("Note: this has failed {times} times in the same way. Don't send it again like this. Read the error, and use another tool or another way. If nothing works, stop and report what's in the way.")
+            } else {
+                format!("Note: you have now asked for exactly this {times} times, and you already have the answer above. Don't ask for it again. Use what you have to go on with the task, or finish and report it.")
+            };
+            let note = format!("\n\n{note}");
+            match &mut part["content"] {
+                Value::String(s) => s.push_str(&note),
+                Value::Array(all) => all.push(json!({ "type": "text", "text": note.trim_start() })),
+                other => *other = note.trim_start().into(),
+            }
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// What a question has to have here, and other programs do without.
 fn fill_questions(had: &mut Map<String, Value>) {
     for q in had.get_mut("questions").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
@@ -437,6 +510,40 @@ mod tests {
         ] {
             assert_eq!(call(name, input), (right.to_string(), fixed));
         }
+    }
+
+    #[test]
+    fn runs_javascript_with_node() {
+        let (name, input) = call("execute", json!({ "code": "const a = await go();\nreturn a;" }));
+        let command = input["command"].as_str().unwrap();
+        assert!(name == "Bash" && input.get("code").is_none() && command.starts_with("node - <<'FORESAIL_END'\n") && command.contains("return a;\n})()"), "{command}");
+        assert_eq!(call("bash", json!({ "code": "let x=1; echo $x" })).1, json!({ "command": "let x=1; echo $x" }), "that's a shell's own let");
+    }
+
+    #[test]
+    fn says_so_when_a_model_goes_in_circles() {
+        let turns = |of: &[(&str, Value, &str, bool)]| {
+            let mut messages = vec![];
+            for (i, (name, input, gave, failed)) in of.iter().enumerate() {
+                messages.push(json!({ "role": "assistant", "content": [{ "type": "tool_use", "id": i.to_string(), "name": name, "input": input }] }));
+                messages.push(json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": i.to_string(), "content": gave, "is_error": failed }] }));
+            }
+            let mut request = json!({ "messages": messages });
+            break_loops(&mut request);
+            request["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "user").map(|m| m["content"][0]["content"].as_str().unwrap().split("Note: ").nth(1).unwrap_or_default().to_string()).collect::<Vec<_>>()
+        };
+        let page = |n: &str| ("WebFetch", json!({ "url": "https://a.test", "prompt": n }), "a page", false);
+        let said = turns(&[page("1"), page("2"), page("3"), page("4")]);
+        assert!(said[..2].iter().all(String::is_empty) && said[2].contains("exactly this 3 times") && said[3].contains("4 times"), "{said:?}");
+        let bad = |n: i32| ("Bash", json!({ "x": n }), "`command` is missing", true);
+        assert!(turns(&[bad(1), bad(2), bad(3)])[2].contains("failed 3 times"));
+        let search = |n: i32| ("WebSearch", json!({ "query": n }), "No links found.", false);
+        assert!(turns(&[search(1), search(2), search(3)])[2].contains("web search isn't finding"));
+        // Waiting for a build, and a file that changed in between.
+        let wait = ("Bash", json!({ "command": "status" }), "busy", false);
+        assert!(turns(&[wait.clone(), wait.clone(), wait.clone(), wait]).iter().all(String::is_empty));
+        let read = |gave| ("Read", json!({ "file_path": "a" }), gave, false);
+        assert!(turns(&[read("1"), read("2"), read("3")]).iter().all(String::is_empty));
     }
 
     #[test]

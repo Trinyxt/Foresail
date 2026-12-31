@@ -21,6 +21,7 @@ mod preview;
 mod project;
 mod providers;
 mod relay;
+mod search;
 mod remote;
 mod saved;
 mod short;

@@ -1,5 +1,12 @@
 # What's new
 
+## 0.44.0 (2026-12-31)
+
+- Web search works with models that aren't Claude, for the chat and its subagents. Services you added mostly can't do it, so every search came back empty. Foresail now searches for them with Exa. You can switch it off under Tools in Settings
+- Subagents that go in circles get told. When one of these models opens the same page, reads the same thing or fails the same way three times, Foresail says so with the result
+- When a service sends back an empty reply, Foresail asks again by itself, and says so if it stays empty. The chat used to just end after a few seconds with nothing in it
+- When one of these models writes JavaScript where a command should go, it runs with Node instead of failing
+
 ## 0.43.2 (2026-12-31)
 
 - Side menus, such as From GitHub and Runs on, no longer open on top of each other

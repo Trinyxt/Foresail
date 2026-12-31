@@ -56,6 +56,7 @@ export const SETTINGS: Setting[] = [
   { page: "Copies", name: "Command to run first", words: "setup install npm worktree copies" },
   { page: "Copies", name: "Files to bring along", words: "env worktree copies ignored" },
   { page: "Tools", name: "Tools", words: "mcp servers connectors plugins add" },
+  { page: "Tools", name: "Search for other models", words: "web search internet exa google online look up providers" },
   { page: "Tools", name: "Keep tools short", words: "mcp tokens on demand instructions lazy load save" },
   { page: "Skills", name: "Skills", words: "know-how abilities slash" },
   { page: "Skills", name: "Share them between agents", words: "skills codex claude" },

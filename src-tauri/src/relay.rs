@@ -19,13 +19,23 @@ use ureq::http::{HeaderMap, Method, Request};
 const HEAD: u64 = 128 * 1024;
 const BODY: u64 = 256 * 1024 * 1024;
 
+#[derive(Clone)]
+struct Way {
+    run: String,
+    server: String,
+    /// Whether to look things up for models whose service can't.
+    search: bool,
+}
+
 #[derive(Default)]
 struct Open {
     port: Option<u16>,
     /// The word each run was given, with the run and the only server it leads to.
-    ways: HashMap<String, (String, String)>,
+    ways: HashMap<String, Way>,
     /// How often in a row each run got no proper answer.
     failed: HashMap<String, u32>,
+    /// The same for replies with nothing in them.
+    empty: HashMap<String, u32>,
     tell: Option<Tell>,
 }
 
@@ -36,7 +46,7 @@ type Tell = Arc<dyn Fn(Answered) + Send + Sync>;
 pub struct Answered {
     run: String,
     tries: u32,
-    /// 0 when it couldn't be reached, and 200 when it broke off halfway.
+    /// 0 when it couldn't be reached, 200 when it broke off halfway, and 204 when there was nothing in its reply.
     status: u16,
     said: Option<String>,
 }
@@ -71,6 +81,31 @@ fn own_words(body: &[u8]) -> Option<String> {
     Some(said).filter(|s| !s.is_empty())
 }
 
+/// So often it's asked again after a reply with nothing in it. An agent takes that for a finished turn.
+const EMPTY: u32 = 2;
+
+/// Reads the start of a reply, up to where something is said in it. Gives that back, and whether there was nothing.
+fn start(answer: &mut impl BufRead) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut start = vec![];
+    loop {
+        let from = start.len();
+        if answer.read_until(b'\n', &mut start)? == 0 {
+            return Ok((start, true));
+        }
+        let line = String::from_utf8_lossy(start.get(from..).unwrap_or_default()).into_owned();
+        let Some(v) = line.strip_prefix("data:").and_then(|d| serde_json::from_str::<Value>(d).ok()) else {
+            if start.len() > 256 * 1024 { return Ok((start, false)) } else { continue }
+        };
+        match v["type"].as_str().unwrap_or_default() {
+            "message_start" | "ping" | "content_block_stop" | "message_delta" => {}
+            "content_block_start" if v["content_block"]["type"] == "text" && v["content_block"]["text"].as_str().unwrap_or_default().is_empty() => {}
+            "content_block_delta" if v["delta"]["text"] == "" => {}
+            "message_stop" => return Ok((start, true)),
+            _ => return Ok((start, false)),
+        }
+    }
+}
+
 /// Remembers whether it was the server that broke off, and not the agent that hung up.
 struct Watched<R>(R, Arc<AtomicBool>);
 impl<R: Read> Read for Watched<R> {
@@ -91,7 +126,7 @@ impl Relay {
     }
 
     /// An address on this PC that leads to the server, for as long as the run lasts.
-    pub fn open(&self, run: &str, server: &str) -> Result<String, String> {
+    pub fn open(&self, run: &str, server: &str, search: bool) -> Result<String, String> {
         let mut word = [0u8; 24];
         getrandom::fill(&mut word).map_err(|e| e.to_string())?;
         let word: String = word.iter().map(|b| format!("{b:02x}")).collect();
@@ -100,14 +135,15 @@ impl Relay {
             Some(port) => port,
             None => *open.port.insert(self.listen()?),
         };
-        open.ways.insert(word.clone(), (run.into(), server.trim_end_matches('/').into()));
+        open.ways.insert(word.clone(), Way { run: run.into(), server: server.trim_end_matches('/').into(), search });
         Ok(format!("http://127.0.0.1:{port}/{word}"))
     }
 
     pub fn close(&self, run: &str) {
         if let Ok(mut open) = self.0.lock() {
-            open.ways.retain(|_, (r, _)| r != run);
+            open.ways.retain(|_, w| w.run != run);
             open.failed.remove(run);
+            open.empty.remove(run);
         }
     }
 
@@ -159,7 +195,7 @@ fn pass(all: &Mutex<Open>, agent: &ureq::Agent, mut to: TcpStream) -> std::io::R
     let method = Method::from_bytes(method.as_bytes()).map_err(|_| bad("method"))?;
     let (word, rest) = path.trim_start_matches('/').split_at(path.trim_start_matches('/').find(['/', '?']).unwrap_or(path.trim_start_matches('/').len()));
     let server = all.lock().map_err(|_| bad("lock"))?.ways.get(word).cloned();
-    let Some((run, server)) = server else { return refuse(&mut to, "404 Not Found", "Nothing here.") };
+    let Some(Way { run, server, search }) = server else { return refuse(&mut to, "404 Not Found", "Nothing here.") };
 
     let mut request = Request::builder().method(method.clone()).uri(format!("{server}{rest}")).header("accept-encoding", "identity");
     let (mut length, mut pieces) = (0u64, false);
@@ -214,6 +250,14 @@ fn pass(all: &Mutex<Open>, agent: &ureq::Agent, mut to: TcpStream) -> std::io::R
     let matters = method == Method::POST && ["/messages", "/responses", "/chat/completions"].iter().any(|e| rest.split('?').next().unwrap_or_default().ends_with(e));
     let mut tools = None;
     if let Some(mut asked) = Some(&body).filter(|b| !b.is_empty()).and_then(|b| serde_json::from_slice::<Value>(b).ok()) {
+        if let Some(ask) = crate::search::asked(&asked).filter(|_| search && matters) {
+            // Without an answer the service gets to try after all.
+            if let Some(found) = crate::search::find(&ask) {
+                let reply = crate::search::reply(&asked, &ask, &found);
+                let (kind, body) = if asked["stream"] == true { ("text/event-stream", crate::search::events(&reply)) } else { ("application/json", reply.to_string()) };
+                return write!(to, "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            }
+        }
         if asked["model"].as_str().is_some_and(needs) {
             let mut read = Tools::default();
             if read.read(&mut asked) {
@@ -251,9 +295,31 @@ fn pass(all: &Mutex<Open>, agent: &ureq::Agent, mut to: TcpStream) -> std::io::R
         whole?;
         return send(&mut to, status, &parts.headers, std::io::Cursor::new(start).chain(answer), None, false);
     }
-    answers(all, &run);
     let broke = Arc::new(AtomicBool::new(false));
-    let sent = send(&mut to, status, &parts.headers, Watched(answer.into_reader(), broke.clone()), tools, false);
+    let mut answer = BufReader::new(Watched(answer.into_reader(), broke.clone()));
+    let says = |name: &str, what: &str| parts.headers.get(name).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains(what));
+    let mut held = vec![];
+    if says("content-type", "event-stream") && !parts.headers.contains_key("content-encoding") && rest.split('?').next().unwrap_or_default().ends_with("/messages") {
+        let (began, nothing) = match start(&mut answer) {
+            Ok(read) => read,
+            Err(e) => {
+                failed(all, &run, 200, None);
+                return Err(e);
+            }
+        };
+        let again = all.lock().is_ok_and(|mut open| {
+            let times = open.empty.entry(run.clone()).or_default();
+            *times = if nothing && *times < EMPTY { *times + 1 } else { 0 };
+            *times > 0
+        });
+        if again {
+            failed(all, &run, 204, None);
+            return refuse(&mut to, "529 Empty", "The service sent an empty reply.");
+        }
+        held = began;
+    }
+    answers(all, &run);
+    let sent = send(&mut to, status, &parts.headers, std::io::Cursor::new(held).chain(answer), tools, false);
     if broke.load(Ordering::Relaxed) {
         failed(all, &run, 200, None);
     } else if let (Ok(()), Ok(mut open)) = (&sent, all.lock()) {
@@ -379,7 +445,7 @@ mod tests {
         let limited = "HTTP/1.1 429 Too Many\r\nretry-after: 7\r\ncontent-length: 2\r\n\r\n{}".to_string();
         let (at, heard) = server(vec![stream(sse.len()), stream(sse.len()), stream(sse.len() + 50), limited]);
         let relay = Relay::default();
-        let way = relay.open("r", &format!("{at}/")).unwrap();
+        let way = relay.open("r", &format!("{at}/"), true).unwrap();
         let body = |model: &str| json!({ "model": model, "tools": [{ "name": "Bash", "input_schema": { "type": "object", "properties": { "command": { "type": "string" } } } }] }).to_string();
         let url = format!("{way}/v1/messages?beta=true");
 
@@ -397,7 +463,7 @@ mod tests {
         assert_eq!(ask(&url.replace(way.rsplit('/').next().unwrap(), "guess"), "{}").0, 404);
         relay.close("r");
         assert_eq!(ask(&url, "{}").0, 404);
-        assert_eq!(ask(&format!("{}/x", relay.open("s", "http://127.0.0.1:1").unwrap()), "{}").0, 502);
+        assert_eq!(ask(&format!("{}/x", relay.open("s", "http://127.0.0.1:1", true).unwrap()), "{}").0, 502);
     }
 
     #[test]
@@ -412,7 +478,7 @@ mod tests {
         let said = Arc::new(Mutex::new(vec![]));
         let keep = said.clone();
         relay.on_answer(move |a| keep.lock().unwrap().push((a.tries, a.status, a.said)));
-        let url = format!("{}/v1/messages?beta=true", relay.open("r", &at).unwrap());
+        let url = format!("{}/v1/messages?beta=true", relay.open("r", &at, true).unwrap());
         assert_eq!(ask(&url, "{}"), (529, r#"{"error":{"message":"Too  busy"}}"#.into()), "the agent still gets all of it");
         ask(&url, "{}");
         ask(&url, "{}");
@@ -420,11 +486,34 @@ mod tests {
         // Not something it waits for.
         ask(&url.replace("messages", "messages/count_tokens"), "{}");
         ask(&url, "{}");
-        let away = format!("{}/responses", relay.open("s", "http://127.0.0.1:1").unwrap());
+        let away = format!("{}/responses", relay.open("s", "http://127.0.0.1:1", true).unwrap());
         ask(&away, "{}");
         thread::sleep(Duration::from_millis(50));
         let some = |s: &str| Some(s.to_string());
         assert_eq!(*said.lock().unwrap(), [(1, 529, some("Too busy")), (2, 502, None), (0, 200, None), (3, 200, None), (0, 200, None), (1, 400, some("Wrong")), (1, 0, None)]);
+    }
+
+    #[test]
+    fn asks_again_when_there_is_nothing_in_a_reply() {
+        let sse = |events: &[Value]| {
+            let body: String = events.iter().map(|v| format!("event: {}\ndata: {v}\n\n", v["type"].as_str().unwrap())).collect();
+            format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\n\r\n{body}", body.len())
+        };
+        let (first, last) = (json!({ "type": "message_start", "message": {} }), json!({ "type": "message_stop" }));
+        let block = json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } });
+        let word = json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "Hi" } });
+        let nothing = sse(&[first.clone(), block.clone(), last.clone()]);
+        let hi = sse(&[first, block, word, last]);
+        let (at, _heard) = server(vec![nothing.clone(), hi.clone(), nothing.clone(), nothing.clone(), nothing.clone()]);
+        let relay = Relay::default();
+        let said = Arc::new(Mutex::new(vec![]));
+        let keep = said.clone();
+        relay.on_answer(move |a| keep.lock().unwrap().push((a.tries, a.status)));
+        let url = format!("{}/v1/messages", relay.open("r", &at, true).unwrap());
+        let got: Vec<_> = (0..5).map(|_| ask(&url, "{}")).collect();
+        assert_eq!(got.iter().map(|(s, _)| *s).collect::<Vec<_>>(), [529, 200, 529, 529, 200], "the agent gets it when it stays empty");
+        assert_eq!(got[1].1, hi.split_once("\r\n\r\n").unwrap().1, "nothing is lost or changed");
+        assert_eq!(said.lock().unwrap()[..2], [(1, 204), (0, 200)]);
     }
 
     /// For trying it with a real agent: FORESAIL_TRY is the server, and the way in is written to FORESAIL_TRY_OUT.
@@ -433,7 +522,7 @@ mod tests {
     fn stays_open_for_a_try() {
         let relay = Relay::default();
         relay.on_answer(|a| println!("{a:?}"));
-        std::fs::write(std::env::var("FORESAIL_TRY_OUT").unwrap(), relay.open("r", &std::env::var("FORESAIL_TRY").unwrap()).unwrap()).unwrap();
+        std::fs::write(std::env::var("FORESAIL_TRY_OUT").unwrap(), relay.open("r", &std::env::var("FORESAIL_TRY").unwrap(), true).unwrap()).unwrap();
         thread::sleep(Duration::from_secs(50));
     }
 }

@@ -26,6 +26,8 @@ export interface StartOptions {
   keepOpen: boolean;
   /** The agent whose saved key and address to use. */
   server?: string;
+  /** Looks things up on the web for its models, when the service can't. */
+  search?: boolean;
   env?: Record<string, string>;
   /** Saved keys of shared tools, and the variables they go in. */
   secrets?: { id: string; name: string; as: string }[];

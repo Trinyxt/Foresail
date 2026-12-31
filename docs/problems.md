@@ -27,6 +27,7 @@ It isn't signed, so Windows doesn't know it. Choose **More info**, then **Run an
 The service behind the agent isn't answering properly, so the agent keeps trying by itself. The chat shows how many times it has tried, what's wrong, and when the next try is. If the service gave a reason, that's there too.
 
 - **Overloaded, or has a problem:** it's on their side. Wait, or pick another model.
+- **Sent an empty reply:** Foresail asks again a few times. If it stays empty, send your message again or pick another model.
 - **Too many requests:** wait a minute, or run fewer chats at once.
 - **Can't be reached:** check your connection, and the address on the **Agents** page.
 - **Didn't accept the key, or no credit left:** press stop, then fix it with the service or on the **Agents** page.
@@ -42,6 +43,8 @@ Foresail also stops quiet agents by itself. Change how long it waits under **Sto
 ## The agent keeps trying the same thing
 
 When the same thing fails three times, Foresail tells Claude to try something else. With other agents, press **Tell it to change course**.
+
+Models from services you added are also told when they keep opening the same page or reading the same thing, and so are their subagents. If one still won't stop, open **Subagents** and press **Stop**.
 
 A stronger model or a [second opinion](changes.md#get-a-second-opinion) can help too.
 

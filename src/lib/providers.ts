@@ -170,7 +170,7 @@ export const roomOf = (agent: Agent | undefined, model?: string) =>
   agent?.server && useStore.getState().catalogs[agent.id]?.models.find((m) => m.id === (model || usualModel(agent)))?.room;
 
 /** Added to every start of an agent with its own server. The key itself is filled in on the Rust side. */
-export function serverFor(agent: Agent, model = ""): Pick<StartOptions, "server" | "env"> {
+export function serverFor(agent: Agent, model = ""): Pick<StartOptions, "server" | "env" | "search"> {
   if (!agent.server) return {};
   if (agent.server.kind === "openai") return { server: agent.id };
   const models = useStore.getState().catalogs[agent.id]?.models ?? [];
@@ -184,7 +184,7 @@ export function serverFor(agent: Agent, model = ""): Pick<StartOptions, "server"
   // It takes any model it doesn't know for one that holds a million, and would run past the end of a smaller one.
   const room = roomOf(agent, id);
   if (room) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(room);
-  return { server: agent.id, env };
+  return { server: agent.id, env, search: useStore.getState().settings.webSearch };
 }
 
 /** Points Codex at the server. Claude Code gets this through its environment instead. */

@@ -190,9 +190,9 @@ pub fn provider_remove(app: AppHandle, id: String) -> Result<(), String> {
 
 /// What makes the command-line tool use this provider, whatever its own settings say. It goes through this app,
 /// which puts tool calls right on the way. Also gives back the address, since Codex is told that another way.
-pub fn variables(app: &AppHandle, id: &str, run: &str) -> Result<(HashMap<&'static str, String>, String), String> {
+pub fn variables(app: &AppHandle, id: &str, run: &str, search: bool) -> Result<(HashMap<&'static str, String>, String), String> {
     let s = load(app, id)?.ok_or("This provider needs a key. Add it on the Agents page.")?;
-    let way = app.state::<crate::relay::Relay>().open(run, &s.url)?;
+    let way = app.state::<crate::relay::Relay>().open(run, &s.url, search)?;
     let vars = match s.kind {
         Kind::Openai => HashMap::from([("FORESAIL_API_KEY", s.key)]),
         Kind::Anthropic => HashMap::from([

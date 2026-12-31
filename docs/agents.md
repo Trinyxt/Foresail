@@ -73,6 +73,12 @@ Add an MCP tool once, and Claude, Codex and OpenCode can all use it.
 
 Every tool that's on can cost tokens in every message. Foresail points out the ones nobody uses.
 
+## Let other models search the web
+
+Claude and Codex search the web by themselves. Services you added mostly can't do that for other models, so Foresail does it for them, in chats and subagents. It uses [Exa](https://exa.ai)'s free search, so there's nothing to set up.
+
+Exa sees what is searched for. To stop that, turn off **Search for other models** under **Tools** in Settings. Searches then come back empty unless the service can search itself.
+
 ## Give agents a skill
 
 A skill is a set of instructions an agent picks up when a job calls for it.

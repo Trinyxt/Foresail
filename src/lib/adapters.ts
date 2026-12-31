@@ -478,6 +478,8 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
           return endSoon(READS);
         }
         const last = threadById(id)?.items.at(-1);
+        // Claude Code takes a reply with nothing in it for a finished turn.
+        if (!failed && !m.result && last?.kind === "user" && !last.steer && !last.text.startsWith("/")) return end(`${agent.name} sent back an empty reply. Nothing is lost, so send it again or pick another model.`);
         end(failed && last?.kind !== "error" ? resultText(m.result) || m.errors?.join("\n") || `${agent.name} stopped before finishing.` : undefined);
       }
     },

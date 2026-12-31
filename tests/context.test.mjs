@@ -33,6 +33,10 @@ test("agents are told what a service's model holds, so they shrink the chat in t
   answers.model_sizes = () => [["a/ember-1.1", 500_000]];
   const window = async (model) => (await started("anthropic", model)).env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
   assert.deepEqual([await window("says-1"), await window("ember-1.1-fast"), await window("odd-1")], ["128000", "500000", undefined]);
+  assert.equal((await started("anthropic", "odd-1")).search, true);
+  store.setSettings({ webSearch: false });
+  assert.equal((await started("anthropic", "odd-1")).search, false);
+  store.setSettings({ webSearch: true });
   store.setSettings({ compactAt: 300_000 });
   assert.deepEqual([await window("says-1"), await window("ember-1.1-fast")], ["128000", "333000"]);
   store.setSettings({ compactAt: 0 });

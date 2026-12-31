@@ -84,6 +84,8 @@ export interface Settings {
   pageTools: boolean;
   /** Tools are only described briefly to agents that would read everything about them at each step. */
   shortTools: boolean;
+  /** Foresail looks things up for models from other services, which mostly can't. */
+  webSearch: boolean;
   /** Tools switched on or off by hand. */
   tools: Record<string, boolean>;
   skillsOff: string[];
@@ -233,7 +235,7 @@ export const useStore = create<State>(() => ({
   limits: {},
   resets: {},
   keys: {},
-  settings: { compactAt: 0, bossTokens: 20_000_000, zoom: 1, chatWidth: CHAT_WIDTH, looks: {}, ownLooks: [], terminalText: 13, sendWith: "enter", sendNow: "commands", autoName: true, updateBoat: true, updateAway: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, shortTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
+  settings: { compactAt: 0, bossTokens: 20_000_000, zoom: 1, chatWidth: CHAT_WIDTH, looks: {}, ownLooks: [], terminalText: 13, sendWith: "enter", sendNow: "commands", autoName: true, updateBoat: true, updateAway: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, shortTools: true, webSearch: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], codex: [], skills: [] },

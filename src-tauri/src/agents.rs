@@ -177,6 +177,7 @@ pub fn agent_start(
     secrets: Option<Vec<crate::tools::Secret>>,
     on_pc: Option<bool>,
     bridge: Option<String>,
+    search: Option<bool>,
 ) -> Result<(), String> {
     let mut place = crate::ssh::place(&cwd);
     let mut cwd = cwd;
@@ -214,7 +215,7 @@ pub fn agent_start(
         }
         let mut args = args;
         if let Some(id) = server {
-            let (vars, way) = crate::providers::variables(&app, &id, &run)?;
+            let (vars, way) = crate::providers::variables(&app, &id, &run, search == Some(true))?;
             for a in args.iter_mut().filter(|a| a.starts_with(CODEX_SERVER)) {
                 *a = format!("{CODEX_SERVER}{way}");
             }
