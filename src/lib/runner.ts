@@ -356,14 +356,14 @@ const usedIn = (thread: Thread) => Object.values(thread.used ?? {}).reduce((sum,
 /** What a chat and its subchats have used. */
 export const usedTogether = (id: string) => familyOf(id).reduce((sum, t) => sum + usedIn(threadById(t)!), 0);
 
-/** Whether a chat has used as many tokens as it or its goal may. `more` is what hasn't been added to it yet. */
-function capOf(thread: Thread, goal: Message["goal"], more = 0): Run["capped"] {
-  const used = usedIn(thread) + more;
+/** Whether a chat has used as many tokens as it or its goal may. */
+function capOf(thread: Thread, goal: Message["goal"]): Run["capped"] {
+  const used = usedIn(thread);
   if (thread.budget && used >= thread.budget) return { most: thread.budget, used };
   const boss = bossOf(thread);
   const together = boss && (boss.bossCap ?? useStore.getState().settings.bossTokens);
   if (together) {
-    const all = usedTogether(boss.id) + more;
+    const all = usedTogether(boss.id);
     if (all >= together) return { boss: true, most: together, used: all };
   }
   if (goal?.cap && (goal.spent ?? 0) >= goal.cap) return { goal: true, most: goal.cap, used: goal.spent! };
@@ -431,7 +431,9 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
   let run = uid();
   let tokens: Tokens | undefined;
   /** What the agent took so far, before it says so itself at the end. */
-  let running: { id: string; tokens: Tokens } | undefined;
+  let running: { id: string; tokens: Tokens; settle?: () => void } | undefined;
+  /** How much of that the chat's total has in it already. */
+  let shown: Tokens | undefined;
   const actors = new Set<string>();
   const usedTools = new Set<string>();
   let watch: ReturnType<typeof watchFiles> | undefined;
@@ -443,7 +445,11 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     entry.skip?.();
     giveBack();
     // One that's cut off never gets to say.
-    if (running) spend(running.id, running.tokens);
+    if (running) {
+      const { id, tokens: took, settle } = running;
+      spend(id, took);
+      settle?.();
+    }
     if (error) {
       native.stop(run);
       addItem(threadId, { id: uid(), kind: "error", text: error });
@@ -481,15 +487,22 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     else freeHeld();
   };
 
+  /** Brings the chat's total up to date with what's being used now. */
+  const show = (id: string, t: Tokens) => {
+    const had = shown;
+    const more = (k: keyof Tokens) => t[k] - (had?.[k] ?? 0);
+    shown = t;
+    patchThread(threadId, (now) => ({ used: { ...now.used, [id]: addTokens(now.used?.[id], { fresh: more("fresh"), reused: more("reused"), written: more("written") }) } }));
+  };
   const spend = (id: string, t: Tokens) => {
-    running = undefined;
+    show(id, t);
+    running = shown = undefined;
     tokens = addTokens(tokens, t);
-    patchThread(threadId, (now) => ({ used: { ...now.used, [id]: addTokens(now.used?.[id], t) } }));
   };
   /** Stops it once it has used all it may. */
   const mind = () => {
     const more = running ? totalOf(running.tokens) : 0;
-    const over = capOf(threadById(threadId)!, entry.goal && { ...entry.goal, spent: (entry.goal.spent ?? 0) + (tokens ? totalOf(tokens) : 0) + more }, more);
+    const over = capOf(threadById(threadId)!, entry.goal && { ...entry.goal, spent: (entry.goal.spent ?? 0) + (tokens ? totalOf(tokens) : 0) + more });
     if (!over) return;
     entry.capped = over;
     native.stop(run);
@@ -609,7 +622,7 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     entry.limitEnds = undefined;
     actors.add(actor.id);
     const spent = (t: Tokens) => spend(actor.id, t);
-    const turn = (entry.turn = { agent: true, ...ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !attach ? [] : !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, helperModel: swarm ? settings.swarmModels[actor.id] : undefined, spent, using: (t) => void (runs.has(now) && ((running = { id: actor.id, tokens: t }), queueMicrotask(() => runs.has(now) && mind()))), counted: !!(thread.budget || entry.goal?.cap), used: (tool) => void usedTools.add(tool), heard: () => void (entry.heard = Date.now()), limited: (at) => void (runs.has(now) && (entry.limitEnds = at)), done: (error) => void (runs.has(now) && done(error)) }) });
+    const turn = (entry.turn = { agent: true, ...ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !attach ? [] : !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, helperModel: swarm ? settings.swarmModels[actor.id] : undefined, spent, using: (t, settle) => void (runs.has(now) && ((running = { id: actor.id, tokens: t, settle }), show(actor.id, t), queueMicrotask(() => runs.has(now) && mind()))), counted: !!(thread.budget || entry.goal?.cap), used: (tool) => void usedTools.add(tool), heard: () => void (entry.heard = Date.now()), limited: (at) => void (runs.has(now) && (entry.limitEnds = at)), done: (error) => void (runs.has(now) && done(error)) }) });
     // It picks its conversation up again where it was, so nothing it did is lost.
     if (actor.driver === "codex" && !role)
       entry.cutIn = (words) => {

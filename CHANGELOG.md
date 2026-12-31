@@ -1,5 +1,10 @@
 # What's new
 
+## 0.41.1 (2026-12-31)
+
+- The token counter goes up while an agent works, instead of only when it's done
+- Turns you stop are counted with services that only say what a reply took at the end. They counted as nothing before, so long chats could show far too few tokens
+
 ## 0.41.0 (2026-12-31)
 
 - Tools work much better with models that aren't Claude. When one gets a tool's name or fields wrong, like `webfetch` or `read_file`, Foresail corrects it before Claude Code or Codex turns it down

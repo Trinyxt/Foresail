@@ -14,6 +14,7 @@ import { keysFor, keysNews } from "./keys";
 import { foldersNews, othersOf, partsOf } from "./spaces";
 import { skillsNote } from "./skills";
 import { takesTools, toolsFor } from "./tools";
+import { addTokens, totalOf } from "./usage";
 import type { Agent, Attachment, Filled, Item, Question, TeamRole, Thread, Tokens } from "./types";
 
 /** What one agent needs to take a turn, and how to read what it prints. */
@@ -44,7 +45,7 @@ export interface TurnContext {
   /** Tokens this turn took. */
   spent(tokens: Tokens): void;
   /** Everything this turn has taken so far, while it's still going. */
-  using(tokens: Tokens): void;
+  using(tokens: Tokens, /** Called if it's cut off and this is all that will be known. */ settle?: () => void): void;
   /** There's a limit on what it may take, so that has to be known along the way. */
   counted: boolean;
   /** It used something from this tool. */
@@ -292,6 +293,20 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   };
   /** What each of its replies took. One comes in several pieces, which all say the same. */
   const replies = new Map<string, Tokens>();
+  /** The reply that's being written now. */
+  let current = "";
+  const tookFor = (reply: string, u: Json) => {
+    const had = replies.get(reply);
+    // Later ones can leave out what was said before.
+    const now = {
+      fresh: Math.max(had?.fresh ?? 0, (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)),
+      reused: Math.max(had?.reused ?? 0, u.cache_read_input_tokens ?? 0),
+      written: Math.max(had?.written ?? 0, u.output_tokens ?? 0),
+    };
+    replies.set(reply, now);
+    if (totalOf(now) !== (had ? totalOf(had) : 0)) using([...replies.values()].reduce(addTokens));
+    return now;
+  };
   const settle = (m: Json, most: number) => {
     for (const block of m.message.content) {
       if (block.type !== "tool_result") continue;
@@ -352,10 +367,15 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
     line(raw) {
       const m = parse(raw);
       if (!m) return;
-      if (m.type === "assistant" && m.message?.usage && m.message.id) {
-        const u = m.message.usage;
-        replies.set(m.message.id, { fresh: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), reused: u.cache_read_input_tokens ?? 0, written: u.output_tokens ?? 0 });
-        using([...replies.values()].reduce((a, b) => ({ fresh: a.fresh + b.fresh, reused: a.reused + b.reused, written: a.written + b.written })));
+      // Some servers only say how much a reply took once it's finished, which comes on its own.
+      const starts = m.type === "assistant" ? m.message : m.type === "stream_event" && m.event?.type === "message_start" ? m.event.message : undefined;
+      if (starts?.id && starts.usage) tookFor(starts.id, starts.usage);
+      if (m.type === "stream_event" && !m.parent_tool_use_id) {
+        if (starts?.id) current = starts.id;
+        if (m.event?.type === "message_delta" && m.event.usage && current) {
+          const { fresh: read, reused } = tookFor(current, m.event.usage);
+          if (read + reused) size = read + reused;
+        }
       }
       // It repeats what it was sent once it gets to it.
       if (m.type === "user" && m.isReplay) {
@@ -400,7 +420,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
         lastReply = m.uuid ?? lastReply;
         const read = m.message.usage;
         if (read) {
-          size = (read.input_tokens ?? 0) + (read.cache_creation_input_tokens ?? 0) + (read.cache_read_input_tokens ?? 0);
+          size = (read.input_tokens ?? 0) + (read.cache_creation_input_tokens ?? 0) + (read.cache_read_input_tokens ?? 0) || size;
           reader = by.model = m.message.model ?? "";
         }
         for (const block of m.message.content) {
@@ -579,7 +599,10 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
     ? window.setInterval(async () => {
         if (threadById(id)?.status !== "working") return clearInterval(meter);
         const total = session && (await native.codexFilled(session).catch(() => null))?.total;
-        if (total && threadById(id)?.status === "working" && !over) using(since({ fresh: total[0] - total[1], reused: total[1], written: total[2] }));
+        if (total && threadById(id)?.status === "working" && !over) {
+          const now = { fresh: total[0] - total[1], reused: total[1], written: total[2] };
+          using(since(now), () => !fresh && patchThread(id, (t) => ({ counted: { ...t.counted, [session!]: now } })));
+        }
       }, 4000)
     : 0;
   let over = false;
