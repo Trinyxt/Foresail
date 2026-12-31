@@ -1,5 +1,9 @@
 # What's new
 
+## 0.43.2 (2026-12-31)
+
+- Side menus, such as From GitHub and Runs on, no longer open on top of each other
+
 ## 0.43.1 (2026-12-31)
 
 - The Settings button and the light and dark button in the sidebar have swapped places

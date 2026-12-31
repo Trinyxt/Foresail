@@ -2,6 +2,9 @@ import { winOf } from "../lib/frames";
 import { CaretRight } from "@phosphor-icons/react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
+/** The one that's open. They'd cover each other, so opening another closes it. */
+let shown: { menu: HTMLElement; close: () => void } | undefined;
+
 /** A row in a menu that opens another menu beside it. */
 export function Submenu({ label, icon, note, width = 240, children }: { label: string; icon?: ReactNode; note?: ReactNode; width?: number; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -29,6 +32,8 @@ export function Submenu({ label, icon, note, width = 240, children }: { label: s
     const el = menu.current;
     if (!open || !el) return;
     const w = winOf(el);
+    if (!shown?.menu.contains(row.current)) shown?.close();
+    const mine = (shown = { menu: el, close: () => (clearTimeout(timer.current), setOpen(false)) });
     el.showPopover();
     const place = () => {
       // Beside the menu this row is in, on whichever side has room.
@@ -48,6 +53,7 @@ export function Submenu({ label, icon, note, width = 240, children }: { label: s
     const grown = new ResizeObserver(place);
     grown.observe(el);
     return () => {
+      if (shown === mine) shown = undefined;
       grown.disconnect();
       outer?.removeEventListener("scroll", place);
       w.removeEventListener("resize", place);
