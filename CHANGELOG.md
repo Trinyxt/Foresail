@@ -1,5 +1,9 @@
 # What's new
 
+## 0.43.1 (2026-12-31)
+
+- The Settings button and the light and dark button in the sidebar have swapped places
+
 ## 0.43.0 (2026-12-31)
 
 - When a service fails and the agent tries again, the chat says so: how many times, what went wrong, what the service said, and when the next try is. It used to just say Working

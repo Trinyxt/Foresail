@@ -448,10 +448,10 @@ function Footer({ cables, gap }: { cables: Cable[]; gap: number }) {
       >
         <Plugs size={18} /> Agents
       </button>
-      <IconButton label="Settings (Ctrl+,)" onClick={() => useStore.setState({ settingsOpen: true })}><GearSix size={18} /></IconButton>
       <IconButton label={dark ? "Use light theme" : "Use dark theme"} onClick={() => useStore.setState({ theme: dark ? "light" : "dark" })}>
         {dark ? <Sun size={18} /> : <Moon size={18} />}
       </IconButton>
+      <IconButton label="Settings (Ctrl+,)" onClick={() => useStore.setState({ settingsOpen: true })}><GearSix size={18} /></IconButton>
     </div>
   );
 }
