@@ -1,5 +1,10 @@
 # What's new
 
+## 0.42.0 (2026-12-31)
+
+- A small circle beside the send button fills up as the chat does. Click it to see how much the model can hold, what takes up the space, and a button to shrink the chat
+- Long chats now shrink by themselves in time with models from services you added. Before, a model Claude Code didn't know was taken for one that holds a million tokens, so a smaller one could run out first
+
 ## 0.41.2 (2026-12-31)
 
 - The Settings menu fits again, and its title and search stay put when the window is too small for all of it

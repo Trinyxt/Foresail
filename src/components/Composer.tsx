@@ -20,7 +20,7 @@ import { MoreMenu, WaysOn, type Page, type Way } from "./MoreMenu";
 import { ProfileOptions } from "./Profiles";
 import { Dot, Option, Popover, sends } from "./ui";
 
-export function Composer({ id, placeholder, controls, ways, pages, onSend, onStop, onContinue, large, autoFocus = true, folder, others = [], commands, onCommands, onRepo }: {
+export function Composer({ id, placeholder, controls, ways, pages, onSend, onStop, onContinue, large, gauge, autoFocus = true, folder, others = [], commands, onCommands, onRepo }: {
   /** Whose unsent message this is. */
   id: string;
   placeholder: string;
@@ -33,6 +33,8 @@ export function Composer({ id, placeholder, controls, ways, pages, onSend, onSto
   /** There's a turn that was stopped, to carry on with. */
   onContinue?: () => void;
   large?: boolean;
+  /** Something small beside the send button. */
+  gauge?: ReactNode;
   autoFocus?: boolean;
   /** Whose files "@" offers. */
   folder: string;
@@ -255,6 +257,7 @@ export function Composer({ id, placeholder, controls, ways, pages, onSend, onSto
             <WaysOn ways={ways} />
           </div>
         </div>
+        {gauge && <div className="mr-1 shrink-0">{gauge}</div>}
         <button
           type="button"
           aria-label={showStop ? "Stop the agent" : showContinue ? "Continue" : shell ? "Run" : "Send"}

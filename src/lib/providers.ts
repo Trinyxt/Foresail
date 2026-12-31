@@ -1,5 +1,6 @@
 /** Services added with the person's own API key. Claude Code or Codex does the work, talking to that service instead of its own. */
 import { native, type StartOptions } from "./native";
+import { withSizes } from "./sizes";
 import { useStore } from "./store";
 import type { Agent, Catalog, Model, Server } from "./types";
 
@@ -99,8 +100,9 @@ export async function loadProvider(agent: Agent) {
   if (answer?.status === 200) {
     try {
       const catalog = read(answer.body);
-      const before = useStore.getState().catalogs[id]?.efforts;
-      return keep(id, withEfforts(catalog, await effortsFrom(agent, answer.body).catch(() => before)));
+      const before = useStore.getState().catalogs[id];
+      const [sized, efforts] = await Promise.all([withSizes(catalog, before), effortsFrom(agent, answer.body).catch(() => before?.efforts)]);
+      return keep(id, withEfforts(sized, efforts));
     } catch {
       // Not a list of models.
     }
@@ -132,7 +134,7 @@ export async function saveProvider(agent: Agent, key: string): Promise<string | 
     }
     let problem = "";
     const efforts = await effortsFrom(agent, body).catch((e) => void (problem = String(e)));
-    keep(agent.id, withEfforts(catalog, efforts || undefined));
+    keep(agent.id, withEfforts(await withSizes(catalog), efforts || undefined));
     if (problem) return `The key works. ${problem}`;
     if (!catalog.models.length && !agent.models.length) return "The key works, but this server doesn't list its models. Type at least one under Models.";
   } catch (e) {
@@ -156,11 +158,16 @@ export function compactEnv(env: Record<string, string> = {}): Record<string, str
   return compactAt ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(Math.min(compactAt + HEADROOM, room)) } : {};
 }
 
-/** The same for Codex. */
-export function compactArgs() {
+/** The same for Codex. It also has to be told what a model from another service holds, and then sums up before that's full. */
+export function compactArgs(agent: Agent, model?: string) {
   const { compactAt } = useStore.getState().settings;
-  return compactAt ? ["-c", `model_auto_compact_token_limit=${compactAt}`] : [];
+  const room = roomOf(agent, model);
+  return [...(room ? ["-c", `model_context_window=${room}`] : []), ...(compactAt ? ["-c", `model_auto_compact_token_limit=${compactAt}`] : [])];
 }
+
+/** How many tokens a model on someone's own service holds, when that's known. */
+export const roomOf = (agent: Agent | undefined, model?: string) =>
+  agent?.server && useStore.getState().catalogs[agent.id]?.models.find((m) => m.id === (model || usualModel(agent)))?.room;
 
 /** Added to every start of an agent with its own server. The key itself is filled in on the Rust side. */
 export function serverFor(agent: Agent, model = ""): Pick<StartOptions, "server" | "env"> {
@@ -174,8 +181,9 @@ export function serverFor(agent: Agent, model = ""): Pick<StartOptions, "server"
     const own = models.find((m) => new RegExp(`(^|/)claude-${family}-`).test(m.id))?.id ?? id;
     if (own) env[`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`] = own;
   }
-  const room = models.find((m) => m.id === id)?.room;
-  if (room && room < 200_000) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(room);
+  // It takes any model it doesn't know for one that holds a million, and would run past the end of a smaller one.
+  const room = roomOf(agent, id);
+  if (room) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(room);
   return { server: agent.id, env };
 }
 

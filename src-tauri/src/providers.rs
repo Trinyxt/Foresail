@@ -85,6 +85,16 @@ pub fn provider_models(app: AppHandle, id: String) -> Result<Option<Answer>, Str
     load(&app, &id)?.map(|s| request(&s, "/models", false)).transpose()
 }
 
+/// How many tokens well-known models hold, from a public list. Nothing about the person or their models is sent.
+#[tauri::command(async)]
+pub fn model_sizes() -> Result<Vec<(String, u64)>, String> {
+    let mut answer = agent().get("https://openrouter.ai/api/v1/models").call().map_err(|e| e.to_string())?;
+    let body = answer.body_mut().with_config().limit(20 << 20).read_to_string().map_err(|e| e.to_string())?;
+    let list: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    let models = list["data"].as_array().ok_or("There's no list of models there.")?;
+    Ok(models.iter().filter_map(|m| Some((m["id"].as_str()?.to_string(), m["context_length"].as_u64()?))).collect())
+}
+
 /// Where to ask for effort levels, and whether the key may go along. It only ever goes to the server it's for.
 fn efforts_at(server: &str, given: Option<&str>) -> Result<(Url, bool), String> {
     let server = Url::parse(server).map_err(|e| e.to_string())?;
@@ -196,7 +206,15 @@ pub fn variables(app: &AppHandle, id: &str, run: &str) -> Result<(HashMap<&'stat
 
 #[cfg(test)]
 mod tests {
-    use super::efforts_at;
+    use super::{efforts_at, model_sizes};
+
+    /// Goes online, so it only runs when it's asked for.
+    #[test]
+    #[ignore]
+    fn reads_the_public_list() {
+        let list = model_sizes().unwrap();
+        assert!(list.len() > 100 && list.iter().any(|(id, size)| id.contains("claude") && *size >= 200_000), "{}", list.len());
+    }
 
     #[test]
     fn keys_only_go_to_their_own_server() {

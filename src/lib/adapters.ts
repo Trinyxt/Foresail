@@ -5,7 +5,7 @@ import { insideOf, isRemote, placeName } from "./places";
 import { agyArgs, agyCoderArgs, isAgy } from "./agy";
 import { chatArgs } from "./claude";
 import { native, type StartOptions } from "./native";
-import { compactArgs, compactEnv, serverArgs, serverFor, usualModel } from "./providers";
+import { compactArgs, compactEnv, roomOf, serverArgs, serverFor, usualModel } from "./providers";
 import { allowedEffort } from "./catalog";
 import { addItem, closeOpenItems, patchItem, patchThread, threadById, uid, useStore } from "./store";
 import { addStep, findHelper, lastAsk, patchDeep, patchHelper, took, wrote, type Helper } from "./helpers";
@@ -254,6 +254,13 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   if (helperModel) server.env = { ...server.env, CLAUDE_CODE_SUBAGENT_MODEL: helperModel };
   /** How much Claude read for its latest reply, and the model that did. */
   let size = 0;
+  /** Keeps how full the chat is, as it goes. Only the end of a turn says how much fits. */
+  const fills = (said?: number) => {
+    if (!size || fresh) return;
+    const before = threadById(id)?.filled?.[agent.id];
+    const room = Math.min(said ?? before?.room ?? Infinity, roomOf(agent, thread.model) || Infinity);
+    if (before?.size !== size || (before.room ?? Infinity) !== room) fill(id, agent.id, { size, room: Number.isFinite(room) ? room : undefined });
+  };
   let reader = "";
 
   /* Subagents. What they do comes marked with the tool call that started them. */
@@ -375,6 +382,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
         if (m.event?.type === "message_delta" && m.event.usage && current) {
           const { fresh: read, reused } = tookFor(current, m.event.usage);
           if (read + reused) size = read + reused;
+          fills();
         }
       }
       // It repeats what it was sent once it gets to it.
@@ -422,6 +430,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
         if (read) {
           size = (read.input_tokens ?? 0) + (read.cache_creation_input_tokens ?? 0) + (read.cache_read_input_tokens ?? 0) || size;
           reader = by.model = m.message.model ?? "";
+          fills();
         }
         for (const block of m.message.content) {
           if (block.type === "text") text.settle(block.text);
@@ -447,7 +456,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
         // Only this adds up what subagents used too.
         if (each && each.length) for (const e of each) spent({ fresh: (e.inputTokens ?? 0) + (e.cacheCreationInputTokens ?? 0), reused: e.cacheReadInputTokens ?? 0, written: e.outputTokens ?? 0 });
         else if (u) spent({ fresh: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), reused: u.cache_read_input_tokens ?? 0, written: u.output_tokens ?? 0 });
-        if (size && !fresh) fill(id, agent.id, { size, room: m.modelUsage?.[reader]?.contextWindow });
+        fills(m.modelUsage?.[reader]?.contextWindow);
         const failed = m.is_error || m.subtype !== "success";
         const reached = lastReply || before;
         if (!failed && reached && !fresh) patchThread(id, (t) => ({ at: { ...t.at, [agent.id]: reached } }));
@@ -574,7 +583,7 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
   if (from) patchThread(id, (t) => ({ sessions: without(t.sessions, agent.id), rewind: without(t.rewind, agent.id) }));
   // Reading is allowed anywhere. This lets it change files in the other folders too.
   const also = sandbox === "workspace-write" ? at.slice(1).flatMap((p) => ["--add-dir", p.path]) : [];
-  const args = [...agent.args, "exec", ...also, ...(session ? [from ? "fork" : "resume", session] : []), "--json", "--skip-git-repo-check", "-c", `sandbox_mode=${sandbox}`, ...serverArgs(agent), ...compactArgs()];
+  const args = [...agent.args, "exec", ...also, ...(session ? [from ? "fork" : "resume", session] : []), "--json", "--skip-git-repo-check", "-c", `sandbox_mode=${sandbox}`, ...serverArgs(agent), ...compactArgs(agent, thread.model)];
   const model = thread.model || (agent.server && usualModel(agent));
   if (model) args.push("-m", model);
   const effort = effortFor(thread, agent);
@@ -595,16 +604,17 @@ function codex({ run, thread, agent, prompt, files, role, helperModel, spent, us
     return { fresh: more("fresh"), reused: more("reused"), written: more("written") };
   };
   // Codex only says what it took when it's done. Until then it's in the file it keeps.
-  const meter = counted
-    ? window.setInterval(async () => {
-        if (threadById(id)?.status !== "working") return clearInterval(meter);
-        const total = session && (await native.codexFilled(session).catch(() => null))?.total;
-        if (total && threadById(id)?.status === "working" && !over) {
-          const now = { fresh: total[0] - total[1], reused: total[1], written: total[2] };
-          using(since(now), () => !fresh && patchThread(id, (t) => ({ counted: { ...t.counted, [session!]: now } })));
-        }
-      }, 4000)
-    : 0;
+  const meter = window.setInterval(async () => {
+    if (threadById(id)?.status !== "working") return clearInterval(meter);
+    const now = session ? await native.codexFilled(session).catch(() => null) : null;
+    if (!now || threadById(id)?.status !== "working" || over) return;
+    if (!fresh && threadById(id)?.filled?.[agent.id]?.size !== now.size) fill(id, agent.id, { size: now.size, room: now.room });
+    if (counted && now.total) {
+      const [read, reused, written] = now.total;
+      const total = { fresh: read - reused, reused, written };
+      using(since(total), () => !fresh && patchThread(id, (t) => ({ counted: { ...t.counted, [session!]: total } })));
+    }
+  }, counted ? 4000 : 10_000);
   let over = false;
 
   return {

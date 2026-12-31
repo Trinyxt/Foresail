@@ -127,6 +127,7 @@ pub fn run() {
             git::git_ignore,
             notify::notify,
             providers::provider_efforts,
+            providers::model_sizes,
             providers::provider_models,
             providers::provider_save,
             providers::provider_remove,

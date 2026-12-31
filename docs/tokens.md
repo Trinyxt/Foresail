@@ -27,13 +27,26 @@ Type `/limit` and a number, like `/limit 2M` or `/limit 500k`. The chat stops th
 
 [Goals](goals-and-checks.md#keep-an-agent-going-until-its-done) and [bosses](several-agents.md#use-a-boss) have limits of their own, in **General** in Settings.
 
+## See how full a chat is
+
+Look at the small circle beside the send button. It fills up as the chat gets closer to what the model can hold, and turns red at 90%. Click it for the numbers, what takes up the space, and **Shrink now**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/context-dark.png">
+  <img src="images/context-light.png" width="620" alt="The circle beside the send button is open. It shows that 43% of the context is used, 86k of 200k tokens.">
+</picture>
+
+With services you added, the size comes from the service's own list of models, or else from OpenRouter's public list. If neither has it, the circle uses what the agent says after its first reply.
+
+The circle is there for Claude, Codex and services you added. Other agents don't say how much they've read.
+
 ## Shrink a long chat
 
 An agent reads the whole chat again for every step, so long chats cost more. Type `/compact` to have it carry on from a short summary. You can still read everything.
 
-Foresail offers this by itself when a chat gets long. Press **Shrink it** to accept.
+Claude and Codex also do this by themselves when a chat is nearly full, so it doesn't run out of space. Foresail offers it sooner, when a chat gets long. Press **Shrink it** to accept.
 
-**To have it done at a size you choose:**
+**To have it done sooner, at a size you choose:**
 
 1. Press **Ctrl+,** to open Settings.
 2. In **General**, type a number next to **Shrink long chats at**, like `300k`, and press **Enter**. It can be anything from `70k`.

@@ -4,6 +4,7 @@ import type { Head, Limit, SavedReset } from "../lib/types";
 import { whatFills, type Filling } from "../lib/filling";
 import { addTokens, count, refreshUsage, resetsLeft, totalOf } from "../lib/usage";
 import { setBudget, shrink, tokensIn } from "../lib/workflows";
+import { roomOf } from "../lib/providers";
 import { openSettings } from "./Settings";
 import { Button, Dot, Popover, when } from "./ui";
 
@@ -137,6 +138,53 @@ function Fills({ thread, color, close }: { thread: Head; color: string; close: (
       )}
       {!it.exact && <p className="mt-2.5 text-[13px] leading-snug text-soft">Worked out from the chat, so these are close and not exact.</p>}
     </div>
+  );
+}
+
+const AROUND = 2 * Math.PI * 6.5;
+
+/** How full the chat is, next to the message box. */
+export function ContextRing({ thread }: { thread: Head }) {
+  const agent = useStore((s) => s.agents.find((a) => a.id === thread.agentId));
+  const at = useStore((s) => s.settings.compactAt);
+  // Again once the sizes are in.
+  useStore((s) => s.catalogs[thread.agentId]);
+  if (agent?.driver !== "claude" && agent?.driver !== "codex") return null;
+  const { size, room: said } = thread.filled?.[agent.id] ?? { size: 0 };
+  const room = Math.min(roomOf(agent, thread.model) || Infinity, said || Infinity);
+  const known = Number.isFinite(room);
+  const used = known ? Math.min(100, Math.round((size / room) * 100)) : 0;
+  const title = !size ? "Context, nothing read yet" : known ? `Context, ${used}% used` : `Context, ${count(size)} tokens used`;
+  return (
+    <Popover
+      label={title}
+      align="right"
+      width={320}
+      trigger={
+        <svg viewBox="0 0 16 16" aria-hidden className="size-4 -rotate-90">
+          <title>{title}</title>
+          <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="2.25" opacity=".25" />
+          {used > 0 && <circle cx="8" cy="8" r="6.5" fill="none" stroke={used >= 90 ? "var(--cut)" : "currentColor"} strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(AROUND * used) / 100} ${AROUND}`} className="transition-[stroke-dasharray] duration-500" />}
+        </svg>
+      }
+    >
+      {(close) => (
+        <div className="p-2.5">
+          <p className="flex justify-between gap-3 text-sm"><span className="font-medium">Context{known && size > 0 && `, ${used}% used`}</span><span className="tabular-nums">{count(size)}{known && ` of ${count(room)}`}</span></p>
+          {known && <span className="mt-2 flex"><Bar used={used} color={agent.color} /></span>}
+          <p className="mt-2.5 text-[13px] leading-snug text-soft">
+            {size ? "What the agent reads again for every step. " : "This fills up once the agent has replied. "}
+            {at && at < room ? `At about ${count(at)}, it shrinks to a short summary by itself.` : "When it's nearly full, it shrinks to a short summary by itself."}
+          </p>
+          {size > 0 && (
+            <div className="flex flex-wrap items-center gap-x-2 *:[div]:w-full">
+              <Fills thread={thread} color={agent.color} close={close} />
+              <Button className="mt-2.5" onClick={() => (close(), shrink(thread.id))}>Shrink now</Button>
+            </div>
+          )}
+        </div>
+      )}
+    </Popover>
   );
 }
 

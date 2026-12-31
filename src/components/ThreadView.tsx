@@ -32,6 +32,7 @@ import { chatRuns, RunsOn, runsOnPage } from "./RunsOn";
 import { canBoss, stopAll } from "../lib/talk";
 import { canReview, secondOpinion, sendReview, whoToAsk } from "../lib/second";
 import { Asking } from "./Asking";
+import { ContextRing } from "./Usage";
 import { chatWidth, WidthHandles } from "./WidthHandles";
 import { TeamPicker } from "./TeamPicker";
 import { TerminalDrawer } from "./TerminalDrawer";
@@ -106,6 +107,7 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
             onSend={(text, files) => (setAway(false), sendTyped(id, text, files))}
             onStop={busy ? () => stop(id) : undefined}
             onContinue={stopped ? () => (setAway(false), continueTurn(id)) : undefined}
+            gauge={!team && <ContextRing thread={thread} />}
             controls={
               <>
                 {!team && <AgentPicker auto={thread.auto} agentId={thread.agentId} model={thread.model} folder={thread.cwd} profileId={thread.profileId} onProfile={(p) => (p ? useProfileIn(id, p) : patchThread(id, () => ({ profileId: undefined })))} onPick={(agentId, model) => patchThread(id, () => ({ agentId, ...chosen(model) }))} />}
