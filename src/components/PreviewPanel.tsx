@@ -5,7 +5,7 @@ import { native, openLink } from "../lib/native";
 import { isRemote } from "../lib/places";
 import { drawPicture, localPage, offerFile, pagesOf, portOf, reach, toFile } from "../lib/preview";
 import { pointMessage, pointName, readPoint, unsentPoints, type Point } from "../lib/point";
-import { send } from "../lib/runner";
+import { sendTyped } from "../lib/runner";
 import { threadById, useStore } from "../lib/store";
 import { runInTerminal } from "../lib/terminals";
 import type { Head } from "../lib/types";
@@ -124,7 +124,7 @@ function Page({ thread, url, dragging, onUrl }: { thread: Head; url?: string; dr
     const said = points.filter((p) => p.words.trim());
     if (!said.length) return;
     const { text, display } = pointMessage(said, now!);
-    send(thread.id, text, [], undefined, { display });
+    sendTyped(thread.id, text, [], { display });
     change(() => []);
     setPointing(false);
   };

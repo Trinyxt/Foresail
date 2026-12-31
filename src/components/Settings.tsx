@@ -210,6 +210,9 @@ function General({ onThemes }: { onThemes: () => void }) {
         <Row name="Send with" hint={settings.sendWith === "enter" ? "Shift+Enter starts a new line" : "Enter starts a new line"}>
           <Choice label="Send with" value={settings.sendWith} options={[["enter", "Enter"], ["ctrl", "Ctrl+Enter"]]} onPick={(sendWith) => setSettings({ sendWith })} />
         </Row>
+        <Row name="Send right away" hint={{ none: "Everything you send while an agent works waits until it's done, unless you press Send now", commands: "While an agent works, commands go to it at once. Messages wait until it's done.", all: "All you send while an agent works goes to it at once. Claude reads it at its next step. Others are stopped, and carry on with it in mind." }[settings.sendNow]}>
+          <Choice label="Send right away" value={settings.sendNow} options={[["none", "Nothing"], ["commands", "Commands"], ["all", "Everything"]]} onPick={(sendNow) => setSettings({ sendNow })} />
+        </Row>
         <Row name="Name chats automatically" hint="Claude gives new chats a short name from your first message">
           <Switch label="Name chats automatically" on={settings.autoName} onChange={(autoName) => setSettings({ autoName })} />
         </Row>

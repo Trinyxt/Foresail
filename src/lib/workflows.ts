@@ -1,7 +1,7 @@
 import { native } from "./native";
 import { placeName } from "./places";
 import { expand } from "./prompts";
-import { runOf, send, stopGoal } from "./runner";
+import { runOf, send, sendTyped, stopGoal } from "./runner";
 import { addItem, closeOpenItems, folderFor, go, patchThread, threadById, uid, useStore } from "./store";
 import { endTerminal } from "./terminals";
 import type { Attachment, Project, Thread } from "./types";
@@ -14,7 +14,7 @@ export const note = (threadId: string, text: string) => addItem(threadId, { id: 
 /** Sends a command that's really a longer message. */
 export function sendCommand(threadId: string, text: string) {
   const message = expand(text, useStore.getState().settings.goalMaxRounds);
-  if (message) send(threadId, message.text, [], undefined, message);
+  if (message) sendTyped(threadId, message.text, [], message);
 }
 
 /** Has the agent sum the chat up, and carry on with only that in mind. */
@@ -22,7 +22,7 @@ export function shrink(threadId: string) {
   const { agents } = useStore.getState();
   const agent = agents.find((a) => a.id === threadById(threadId)?.agentId);
   patchThread(threadId, () => ({ longIsFine: undefined }));
-  if (agent?.driver === "claude") send(threadId, "/compact");
+  if (agent?.driver === "claude") sendTyped(threadId, "/compact");
   else sendCommand(threadId, "/compact");
 }
 

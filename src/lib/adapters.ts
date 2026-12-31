@@ -22,6 +22,8 @@ export interface Turn {
   line(text: string): void;
   /** Tells the agent something while it works. It reads it before its next step. */
   say?(id: string, words: string, files: Attachment[], images: Record<string, string>): Promise<void>;
+  /** The commands it can start by itself while it works. Nothing until it has said. */
+  skills?(): string[] | undefined;
   /** It's an agent, and not a command of the project's own. */
   agent?: boolean;
   /** What it was told but hasn't read. */
@@ -265,6 +267,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
   /** A subagent that's sent more work reports through that message instead. */
   const known = new Map<string, string>();
   const unread = new Set<string>();
+  let skills: string[] | undefined;
 
   const end = (error?: string) => {
     clearTimeout(timer);
@@ -345,6 +348,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
       return native.write(run, JSON.stringify({ type: "user", uuid: id, priority: "next", message: withPictures(withFiles(words, pathsToMention(files)), files, images) }));
     },
     unread: () => [...unread],
+    skills: () => skills,
     line(raw) {
       const m = parse(raw);
       if (!m) return;
@@ -369,6 +373,8 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
         const info = m.rate_limit_info;
         limited(info?.status === "rejected" && !info.isUsingOverage && info.resetsAt ? info.resetsAt * 1000 : undefined);
       } else if (m.type === "system" && m.subtype === "init") {
+        // Older versions don't tell them apart from what only works between turns.
+        skills = Array.isArray(m.skills) ? m.skills : [];
         if (!fresh) patchThread(id, (t) => ({ sessions: { ...t.sessions, [agent.id]: m.session_id } }));
       } else if (m.type === "system" && m.subtype === "api_retry" && m.error_status === 401) {
         // It would retry for minutes, but a rejected sign-in won't fix itself.

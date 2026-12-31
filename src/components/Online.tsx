@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CLASH, lookOnline, pull, push, standingOf, type Standing } from "../lib/hub";
 import { isRemote } from "../lib/places";
 import type { Part } from "../lib/spaces";
-import { send } from "../lib/runner";
+import { sendTyped } from "../lib/runner";
 import { useStore } from "../lib/store";
 import { Button, WorkingText } from "./ui";
 
@@ -55,7 +55,7 @@ export function Online({ part, name, threadId, busy, looked }: { part: Part; /**
       {clash && (
         <div role="status" className="flex items-center gap-3 pt-1.5 pb-0.5">
           <p className="min-w-0 flex-1 text-[13px] leading-snug text-soft">You and someone else changed the same lines. Nothing was changed here.</p>
-          <Button onClick={() => (setClash(false), send(threadId, name ? `In ${part.path}: ${CLASH}` : CLASH))}>Have it sorted out</Button>
+          <Button onClick={() => (setClash(false), sendTyped(threadId, name ? `In ${part.path}: ${CLASH}` : CLASH))}>Have it sorted out</Button>
         </div>
       )}
     </div>

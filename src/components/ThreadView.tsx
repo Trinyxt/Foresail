@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { answerAsk, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, isNote, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopReview, stopShell, usedTogether } from "../lib/runner";
+import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, isNote, nudgeNow, runOf, send, sendNow, sendQueued, sendTyped, skipChecks, stayCapped, stayStopped, stop, stopReview, stopShell, usedTogether, wayNow } from "../lib/runner";
 import { doing, lastAsk, type Helper } from "../lib/helpers";
 import { isStale } from "../lib/limits";
 import { removeNote } from "../lib/notes";
@@ -98,12 +98,12 @@ export function ThreadView({ id, active, split }: { id: string; split: boolean; 
           <Composer
             id={id}
             autoFocus={active}
-            placeholder={busy ? (split ? "Send next" : "Add a message to send next") : `Reply to ${agent?.name ?? "the agent"}${split ? "" : ", or type / for commands"}`}
+            placeholder={busy ? (split ? (settings.sendNow === "all" ? "Send now" : "Send next") : settings.sendNow === "all" ? "Add a message to send now" : "Add a message to send next") : `Reply to ${agent?.name ?? "the agent"}${split ? "" : ", or type / for commands"}`}
             folder={thread.cwd}
             others={othersOf(thread).map((p) => p.path)}
             commands={() => commandsFor(agent, thread.cwd, threadById(id)!)}
             onCommands={() => refreshCommands(agent, thread.cwd)}
-            onSend={(text, files) => (setAway(false), send(id, text, files))}
+            onSend={(text, files) => (setAway(false), sendTyped(id, text, files))}
             onStop={busy ? () => stop(id) : undefined}
             onContinue={stopped ? () => (setAway(false), continueTurn(id)) : undefined}
             controls={
@@ -311,7 +311,7 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
         ) : (
           <div key={i} className="ml-auto flex w-fit max-w-[min(85%,44rem)] items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line">
             <div className="prose-agent max-h-36 min-w-0 flex-1 overflow-hidden break-words"><Typed text={q.display || q.text || q.files?.map((f) => f.name).join(", ") || ""} /></div>
-            {thread.status === "working" || thread.status === "waiting" ? <span className="flex items-center gap-2 text-[13px] leading-6">{canSendNow(id, q) && <button type="button" title={agent?.driver === "claude" ? `${agent.name} reads it before its next step` : `Stops ${agent?.name ?? "the agent"} and has it carry on with this in mind`} onClick={() => sendNow(id, q)} className="h-6 rounded-md px-2 font-medium text-ink hover:bg-ink/8">Send now</button>}Sends next</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Send now</button>}
+            {thread.status === "working" || thread.status === "waiting" ? <span className="flex items-center gap-2 text-[13px] leading-6">{canSendNow(id, q) && <button type="button" title={{ say: `${agent?.name} reads it before its next step`, skill: `${agent?.name} runs it before its next step`, stop: `Stops ${agent?.name ?? "the agent"} and has it carry on with this in mind`, turn: `Stops ${agent?.name ?? "the agent"}, runs this, and has it carry on` }[wayNow(id, q)!]} onClick={() => sendNow(id, q)} className="h-6 rounded-md px-2 font-medium text-ink hover:bg-ink/8">Send now</button>}Sends next</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Send now</button>}
             <button type="button" aria-label="Remove from queue" className="grid size-6 place-items-center rounded hover:bg-ink/8 hover:text-ink" onClick={() => patchThread(id, (t) => ({ queue: t.queue.filter((_, k) => k !== i) }))}><X size={14} /></button>
           </div>
         ))}

@@ -1,6 +1,6 @@
 import { loadCommands } from "./models";
 import { expand } from "./prompts";
-import { askAside, send, startThreads } from "./runner";
+import { askAside, send, sendTyped, startThreads } from "./runner";
 import { canReview, secondOpinion, whoToAsk } from "./second";
 import { docOf, inOwnWindow, openWindow, putBack, showChanges } from "./windows";
 import { lentTo, skillMessage } from "./skills";
@@ -65,7 +65,7 @@ function own(thread: Thread, agent: Agent | undefined): AppCommand[] {
     { name: "export", hint: "Save this chat as a file in Downloads", run: () => exportThread(id) },
     { name: "theme", hint: "Change the colours, or make a theme of your own", run: () => useStore.setState({ settingsOpen: true, settingsPage: "Themes", palette: false }) },
     { name: "key", hint: "Give the agent a key without putting it in the chat", run: () => useStore.setState({ settingsOpen: true, settingsPage: "Keys", palette: false }) },
-    ...lentTo(agent).map((s): AppCommand => ({ name: s.name, hint: s.hint, args: "[task]", spare: true, run: (rest) => { const { text, display } = skillMessage(s, rest, thread.cwd); send(id, text, [], undefined, { display }); } })),
+    ...lentTo(agent).map((s): AppCommand => ({ name: s.name, hint: s.hint, args: "[task]", spare: true, run: (rest) => { const { text, display } = skillMessage(s, rest, thread.cwd); sendTyped(id, text, [], { display }); } })),
     RESUME,
   ];
   if (docOf(id).querySelector(`[data-pane="${id}"] [aria-label="Effort for ${agent?.name}"]`)) list.splice(2, 0, { name: "effort", hint: "Choose how hard it thinks", run: () => press(id, `Effort for ${agent!.name}`) });

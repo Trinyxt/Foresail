@@ -110,6 +110,13 @@ Anyone can write on GitHub, so the file tells the agent not to follow orders in 
 
 Claude reads it before its next step. Other agents are stopped, and carry on with your message in mind.
 
+Commands don't wait. Claude runs a skill, such as `/caveman`, at its next step. Ones that can't run in the middle of work, such as `/compact`, stop the agent for a moment, and then it carries on. These still wait:
+
+- `/goal`, since that's a job of its own.
+- Commands that would stop a team, a goal or subagents that are at work.
+
+To send everything right away, or have commands wait too, change **Send right away** in **General** in Settings.
+
 ## Stop an agent, and carry on later
 
 - **Stop:** press **Esc** in the message box, or the stop button.

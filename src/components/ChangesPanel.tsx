@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { addComment, commentsMessage, commentsOf, linesOf, patchComment, placeOf, removeComments, useComments, type Comment } from "../lib/comments";
 import { native, type Change } from "../lib/native";
 import { changesOf, fileIn, othersOf, partsOf, type Changed } from "../lib/spaces";
-import { send } from "../lib/runner";
+import { sendTyped } from "../lib/runner";
 import { useStore } from "../lib/store";
 import type { Head } from "../lib/types";
 import Counter from "./bits/Counter";
@@ -34,7 +34,7 @@ export function ChangesPanel({ thread, onClose = () => useStore.setState({ panel
   const sendAll = () => {
     const all = commentsOf(thread.id).filter((c) => c.words.trim());
     if (!all.length) return;
-    send(thread.id, commentsMessage(all));
+    sendTyped(thread.id, commentsMessage(all));
     removeComments(thread.id, all.map((c) => c.id));
   };
 

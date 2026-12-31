@@ -6,7 +6,7 @@ import { claudeArgs } from "./claude";
 import { native } from "./native";
 import { isRemote } from "./places";
 import { serverFor, usualModel } from "./providers";
-import { runThrough, send } from "./runner";
+import { runThrough, sendTyped } from "./runner";
 import { addItem, patchItem, patchThread, setSettings, threadById, uid, useStore } from "./store";
 import { changedFiles, readMark } from "./team";
 import { changesOf, fileIn, foldersNote, othersOf } from "./spaces";
@@ -155,5 +155,5 @@ export async function secondOpinion(threadId: string, pick = whoToAsk(threadById
 /** Passes on what it found to the agent that made the changes. */
 export function sendReview(threadId: string, review: Review) {
   patchItem(threadId, (i) => i.id === review.id, (i) => ({ ...i, sent: true }) as Item);
-  send(threadId, `I asked another model, ${review.model}, for a second opinion on your changes. It only saw my messages and the changes, so it can be wrong. It said:\n\n${review.text}\n\nCheck each point against the code. Fix the ones that are right. For the rest, say in a line why you left them.`, [], undefined, { display: `Look at what ${review.model} found, and fix what's right` });
+  sendTyped(threadId, `I asked another model, ${review.model}, for a second opinion on your changes. It only saw my messages and the changes, so it can be wrong. It said:\n\n${review.text}\n\nCheck each point against the code. Fix the ones that are right. For the rest, say in a line why you left them.`, [], { display: `Look at what ${review.model} found, and fix what's right` });
 }

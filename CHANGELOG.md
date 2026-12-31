@@ -1,5 +1,11 @@
 # What's new
 
+## 0.39.0 (2026-12-31)
+
+- Commands you type while an agent works run at once, instead of waiting until it's done. Claude runs skills at its next step
+- **Send now** is there for waiting commands too
+- **Send right away** in Settings: send everything to a working agent at once, only commands, or nothing
+
 ## 0.38.0 (2026-12-31)
 
 - Put a project on GitHub from the changes panel. Pick a name and private or public, and Foresail does the rest. It asks first if there are files that look like they have passwords or keys in them

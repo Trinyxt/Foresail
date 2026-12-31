@@ -16,6 +16,7 @@ export const SETTINGS: Setting[] = [
   { page: "General", name: "Terminal text", words: "size font bigger smaller" },
   { page: "General", name: "Keep running when closed", words: "tray background minimise minimize close quit exit window" },
   { page: "General", name: "Send with", words: "enter ctrl key new line message keyboard" },
+  { page: "General", name: "Send right away", words: "send now force instantly immediately queue wait next commands steer interrupt busy working" },
   { page: "General", name: "Name chats automatically", words: "title rename names" },
   { page: "General", name: "Stop stuck agents", words: "timeout time limit quiet hang hanging frozen" },
   { page: "General", name: "Nudge agents going in circles", words: "loop looping repeat fails stuck" },

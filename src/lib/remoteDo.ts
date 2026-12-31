@@ -8,7 +8,7 @@ import { native } from "./native";
 import { expand } from "./prompts";
 import { chatOf, commandsOf, offered } from "./remoteLook";
 import { cut } from "./remoteSlim";
-import { allowMore, askAside, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, deleteThreads, runOf, send, sendNow, sendQueued, sendToMain, shellOf, startThreads, stop } from "./runner";
+import { allowMore, askAside, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, deleteThreads, runOf, sendNow, sendQueued, sendToMain, sendTyped, shellOf, startThreads, stop } from "./runner";
 import { changesOf } from "./spaces";
 import { archive, familyOf, patchThread, useStore } from "./store";
 import { MODES, type Attachment, type Thread } from "./types";
@@ -113,10 +113,10 @@ export async function carryOut(m: Asked): Promise<string | void> {
     const thread = chatOf(m.id);
     const [, name, rest = ""] = /^\/(\S+)\s*([\s\S]*)$/.exec(text) ?? [];
     if (name === "btw") return void askAside(thread.id, rest.trim(), true);
-    if (message && !(files.length === 0 && name === "compact")) return send(thread.id, message.text, files, undefined, message);
+    if (message && !(files.length === 0 && name === "compact")) return sendTyped(thread.id, message.text, files, message);
     const command = name && commandsOf(thread).find((c) => c.name === name);
     if (command && command.run) return void (await command.run(rest, files));
-    return send(thread.id, text, files);
+    return sendTyped(thread.id, text, files);
   }
   const thread = chatOf((m as { id: string }).id);
   switch (m.t) {

@@ -133,7 +133,7 @@ test("what Claude never read goes back in line", async () => {
   assert.deepEqual(kinds("user").map((i) => [i.text, i.steer]), [["Start", undefined], ["Too late", undefined]]);
 });
 
-test("Codex is stopped and carries on with it, but commands and goals wait", async () => {
+test("Codex is stopped and carries on with it", async () => {
   let go = 0;
   setUp({ agentId: "codex" }, {}, ({ say, exit }) => {
     say({ type: "thread.started", thread_id: "t1" });
@@ -141,13 +141,109 @@ test("Codex is stopped and carries on with it, but commands and goals wait", asy
   });
   runner.send("c", "Start");
   await until(() => chat("c").sessions.codex);
-  runner.send("c", "/review");
-  assert.equal(runner.canSendNow("c", chat("c").queue[0]), false);
+  runner.send("c", "Keep going until it's done", [], undefined, { display: "/goal It", goal: { task: "It", round: 1, most: 3 } });
   runner.send("c", "Use tabs");
   await runner.sendNow("c", chat("c").queue[1]);
   await until(() => idle() && go >= 2);
   assert.match(words(starts()[1]), /^Use tabs\n\n\(I stopped you to say this/);
   assert.equal(kinds("user")[1].text, "Use tabs");
+});
+
+/** Claude at work, having said which commands are skills. It ends each later turn by itself. */
+function claudeWorks(more = {}, settings = {}) {
+  const it = {};
+  let go = 0;
+  setUp({}, {}, (o) => {
+    if (go++) return claudeSays(o.say, "Did it"), o.exit();
+    Object.assign(it, o);
+    o.say({ type: "system", subtype: "init", session_id: "s1", skills: ["caveman"], ...more });
+  });
+  store.setSettings({ sendNow: "commands", ...settings });
+  store.useStore.setState((s) => ({ commands: { ...s.commands, "claude C:/p": [{ name: "caveman" }, { name: "context" }] } }));
+  runner.send("c", "Start");
+  return until(() => it.say).then(() => sleep(10)).then(() => it);
+}
+const texts = () => kinds("user").map((i) => [i.text, i.steer]);
+const waiting = () => chat("c").queue.map((q) => q.display ?? q.text);
+
+test("a skill typed while Claude works is run at its next step", async () => {
+  const { say, exit } = await claudeWorks();
+  runner.sendTyped("c", "/caveman ultra \"x\"");
+  await until(() => written().length);
+  const [told] = written();
+  assert.match(told.message.content, /^The user ran the command \/caveman[^]*skill "caveman" and the arguments "ultra \\"x\\"", then carry on/);
+  assert.deepEqual([waiting(), texts()[1]], [[], ["/caveman ultra \"x\"", true]]);
+  // Never read, so it's sent again the usual way.
+  claudeSays(say, "Done"), exit();
+  await until(() => idle() && starts().length === 2);
+  assert.equal(words(starts()[1]), "/caveman ultra \"x\"");
+});
+
+test("a command that needs its own turn runs at once, and then the work goes on", async () => {
+  const { say } = await claudeWorks();
+  say({ type: "assistant", uuid: "a1", message: { content: [{ type: "tool_use", id: "t", name: "Bash", input: { command: "ls" } }] } });
+  await sleep(20);
+  runner.sendTyped("c", "/context");
+  await until(() => idle() && starts().length === 3);
+  assert.deepEqual([words(starts()[1]), words(starts()[2])], ["/context", "Carry on from where you were stopped."]);
+  assert.deepEqual(texts().map(([t]) => t), ["Start", "/context", "Continue"]);
+});
+
+test("what's written out for a command goes along, and shows as the command", async () => {
+  await claudeWorks();
+  runner.sendTyped("c", "Look at git status", [], { display: "/commit" });
+  await until(() => written().length);
+  assert.equal(written()[0].message.content, "Look at git status");
+  assert.deepEqual([kinds("user")[1].text, kinds("user")[1].sent], ["/commit", "Look at git status"]);
+  runner.stop("c");
+});
+
+test("the setting decides what doesn't wait", async () => {
+  const goal = { display: "/goal It", goal: { task: "It", round: 1, most: 3 } };
+  await claudeWorks();
+  runner.sendTyped("c", "Use tabs"), runner.sendTyped("c", "/usr/bin is empty"), runner.sendTyped("c", "Keep going", [], goal);
+  await sleep(300);
+  assert.deepEqual([written().length, waiting()], [0, ["Use tabs", "/usr/bin is empty", "/goal It"]]);
+  // It would take a message that starts with a slash for a command.
+  await runner.sendNow("c", chat("c").queue[1]);
+  assert.equal(written()[0].message.content, "(Sent while you were working.)\n\n/usr/bin is empty");
+  runner.stop("c");
+
+  await claudeWorks({}, { sendNow: "all" });
+  runner.sendTyped("c", "Use tabs");
+  await until(() => written().length);
+  assert.deepEqual([written()[0].message.content, waiting()], ["Use tabs", []]);
+  runner.stop("c");
+
+  await claudeWorks({}, { sendNow: "none" });
+  runner.sendTyped("c", "/caveman");
+  await sleep(300);
+  assert.deepEqual([written().length, waiting(), runner.wayNow("c", chat("c").queue[0])], [0, ["/caveman"], "skill"]);
+  runner.stop("c");
+});
+
+test("subagents at work aren't lost to a command by itself, only when someone presses the button", async () => {
+  await claudeWorks();
+  store.patchThread("c", (t) => ({ items: [...t.items, { id: "h", kind: "helper", task: "Look", state: "running", steps: [] }] }));
+  runner.sendTyped("c", "/context");
+  await sleep(300);
+  assert.deepEqual([waiting(), runner.wayNow("c", chat("c").queue[0])], [["/context"], "turn"]);
+  runner.stop("c");
+});
+
+test("a message sent right after another one doesn't make Codex miss the first", async () => {
+  let go = 0;
+  setUp({ agentId: "codex" }, {}, ({ say, exit }) => {
+    say({ type: "thread.started", thread_id: "t1" });
+    if (go++) say({ type: "turn.completed" }), exit();
+  });
+  store.setSettings({ sendNow: "all" });
+  runner.send("c", "Paint it blue");
+  await until(() => chat("c").sessions.codex);
+  runner.sendTyped("c", "Use tabs");
+  await until(() => idle() && go >= 2);
+  assert.match(words(starts()[1]), /^Use tabs\n\n\(I stopped you[^]*just before this:\n\nPaint it blue$/);
+  store.setSettings({ sendNow: "commands" });
 });
 
 test("files are found by name and put in the message", () => {

@@ -886,38 +886,98 @@ function passNotes(threadId: string) {
   notes.forEach((m, i) => say(items[i].id, m.text, [], {}).catch(() => {}));
 }
 
-/** Whether a waiting message can go to the agent right now, instead of after it's done. */
-export function canSendNow(threadId: string, message: Message) {
-  const run = runs.get(runOf(threadId) ?? "");
-  // Commands and goals are turns of their own.
-  if (!run || message.goal || (message.display && !isNote(message)) || message.text.startsWith("/")) return false;
-  const thread = threadById(threadId);
-  const driver = useStore.getState().agents.find((a) => a.id === thread?.agentId)?.driver;
-  // The others can't listen while they work, so they're stopped first. That would end a team or a goal.
-  return !!run.turn.say || (driver !== "claude" && !thread?.team && !run.goal && !run.skip);
+/** Whether this agent has a command by that name. */
+function knows(thread: Thread, name: string) {
+  const { commands, catalogs } = useStore.getState();
+  return !!(commands[`${thread.agentId} ${thread.cwd}`] ?? catalogs[thread.agentId]?.commands)?.some((c) => c.name === name);
 }
+const slashOf = (m: Message) => (isNote(m) ? undefined : /^\/(\S+)/.exec(m.text)?.[1]);
 
-/** Tells the agent now. Claude reads it before its next step. The others are stopped, and carry on with it in mind. */
+/**
+ * How a waiting message can get to the agent right now, instead of after it's done.
+ * "say": it reads it before its next step. "skill": the same, and it starts the command itself.
+ * "stop": it's stopped, and carries on with this in mind. "turn": it's stopped, this runs, and then it carries on.
+ */
+export function wayNow(threadId: string, message: Message): "say" | "skill" | "stop" | "turn" | undefined {
+  const run = runs.get(runOf(threadId) ?? "");
+  const thread = threadById(threadId);
+  if (!run || !thread) return;
+  // Stopping it would end a team or a goal.
+  const stops = !thread.team && !run.goal && !run.skip;
+  if (message.goal) return stops ? "stop" : undefined;
+  if (message.display === "/compact") return stops ? "turn" : undefined;
+  const name = slashOf(message);
+  if (run.turn.say) {
+    if (!name) return "say";
+    const skills = run.turn.skills?.();
+    if (!skills) return;
+    if (skills.includes(name)) return "skill";
+    // Something like a path can start with a slash too.
+    return !knows(thread, name) ? "say" : stops ? "turn" : undefined;
+  }
+  if (!stops || useStore.getState().agents.find((a) => a.id === thread.agentId)?.driver === "claude") return;
+  return name && knows(thread, name) ? "turn" : "stop";
+}
+export const canSendNow = (threadId: string, message: Message) => !!wayNow(threadId, message);
+
+/** Tells the agent now. */
 export async function sendNow(threadId: string, message: Message) {
-  if (!canSendNow(threadId, message)) return;
+  const way = wayNow(threadId, message);
+  if (!way) return;
   const { files = [] } = message;
   const { turn } = runs.get(runOf(threadId)!)!;
-  const sent = turn.say ? await bringAlong(threadId, "", files).catch(() => files) : files;
-  const images = turn.say ? await readImages(files).catch(() => ({})) : {};
+  const says = way === "say" || way === "skill";
+  const sent = says ? await bringAlong(threadId, "", files).catch(() => files) : files;
+  const images = says ? await readImages(files).catch(() => ({})) : {};
   // It may have finished, or been sent already, while the pictures loaded.
   if (runs.get(runOf(threadId) ?? "")?.turn !== turn || !threadById(threadId)?.queue.includes(message)) return;
   patchThread(threadId, (t) => ({ queue: t.queue.filter((q) => q !== message) }));
-  if (turn.say) {
+  if (says) {
     const item = uid();
     owe(threadId, message);
-    addItem(threadId, isNote(message) ? noteItem(item, message) : { id: item, kind: "user", text: message.display ?? message.text, steer: true, ...(files.length && { files: sent }) });
+    addItem(threadId, isNote(message) ? noteItem(item, message) : { id: item, kind: "user", text: message.display ?? message.text, ...(message.display && { sent: message.text }), steer: true, ...(files.length && { files: sent }) });
+    const name = slashOf(message);
+    const rest = name ? message.text.slice(name.length + 1).trim() : "";
+    // Claude leaves a message that starts with a slash until it's done.
+    const words = way === "skill" ? `The user ran the command ${message.text} while you were working. Use your Skill tool now with the skill ${JSON.stringify(name)}${rest && ` and the arguments ${JSON.stringify(rest)}`}, then carry on with what you were doing.` : name ? `(Sent while you were working.)\n\n${message.text}` : message.text;
     // If this fails the process is ending, and the message goes back in line.
-    return turn.say(item, message.text, sent, images).catch(() => {});
+    return turn.say!(item, words, sent, images).catch(() => {});
   }
+  // What it was asked last may not have reached it yet.
+  const last = threadById(threadId)!.items.at(-1);
+  const missed = last?.kind === "user" ? `\n\nYou may not have seen what I said just before this:\n\n${last.sent ?? last.text}` : "";
   stop(threadId);
-  patchThread(threadId, (t) => ({ queue: [{ ...message, display: message.display ?? message.text, text: `${message.text}\n\n(I stopped you to say this. Take it into account and carry on with what's left.)` }, ...t.queue] }));
+  const on: Message = { text: `Carry on from where you were stopped.${missed}`, display: "Continue" };
+  const next: Message[] = way === "turn" ? [message, ...(threadById(threadId)!.queue.some((q) => q.display === on.display) ? [] : [on])] : [{ ...message, display: message.display ?? message.text, text: `${message.text}\n\n(I stopped you to say this. Take it into account and carry on with what's left.)${missed}` }];
+  patchThread(threadId, (t) => ({ queue: [...next, ...t.queue] }));
   sendQueued(threadId);
 }
+
+/** Sends what someone typed. While the agent works, it goes to it at once if the setting says so. */
+export function sendTyped(threadId: string, text: string, files: Attachment[] = [], more: Partial<Message> = {}) {
+  const busy = !!runOf(threadId) && !shellOf(text);
+  send(threadId, text, files, undefined, more);
+  const message = busy && threadById(threadId)?.queue.at(-1);
+  if (message) hurry(threadId, message);
+}
+
+async function hurry(threadId: string, message: Message) {
+  const { sendNow: which } = useStore.getState().settings;
+  const name = slashOf(message);
+  const command = message.display ? message.display.startsWith("/") : !!name && isCommand(threadId, name);
+  // A goal is a job of its own, so it waits for this one.
+  if (which === "none" || (which === "commands" && (!command || message.goal))) return;
+  // One that's still starting can't be told anything yet.
+  for (let run = runOf(threadId); run && run === runOf(threadId) && threadById(threadId)?.queue.includes(message); await new Promise((r) => setTimeout(r, 200))) {
+    const { turn } = runs.get(run)!;
+    if (!turn.agent || (name && turn.say && !turn.skills?.())) continue;
+    const way = wayNow(threadId, message);
+    // Stopping it would lose what its subagents are doing. They can still press the button.
+    if (way && ((way !== "stop" && way !== "turn") || !threadById(threadId)!.items.some((i) => i.kind === "helper" && i.state === "running"))) await sendNow(threadId, message);
+    return;
+  }
+}
+const isCommand = (threadId: string, name: string) => knows(threadById(threadId)!, name) || !!runs.get(runOf(threadId) ?? "")?.turn.skills?.()?.includes(name);
 
 /** Tells an agent that can't listen while it works that it's going in circles. It's stopped for that. */
 export function nudgeNow(threadId: string, item: Extract<Item, { kind: "stuck" }>) {

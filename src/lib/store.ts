@@ -34,6 +34,8 @@ export interface Settings {
   ownLooks: Look[];
   terminalText: number;
   sendWith: "enter" | "ctrl";
+  /** What goes to an agent while it works, instead of waiting until it's done. */
+  sendNow: "none" | "commands" | "all";
   autoName: boolean;
   /** Whether the boat sails in the first time a new version opens. */
   updateBoat: boolean;
@@ -231,7 +233,7 @@ export const useStore = create<State>(() => ({
   limits: {},
   resets: {},
   keys: {},
-  settings: { compactAt: 0, bossTokens: 20_000_000, zoom: 1, chatWidth: CHAT_WIDTH, looks: {}, ownLooks: [], terminalText: 13, sendWith: "enter", autoName: true, updateBoat: true, updateAway: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, shortTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
+  settings: { compactAt: 0, bossTokens: 20_000_000, zoom: 1, chatWidth: CHAT_WIDTH, looks: {}, ownLooks: [], terminalText: 13, sendWith: "enter", sendNow: "commands", autoName: true, updateBoat: true, updateAway: true, tray: false, quietLimit: 30, nudge: true, goalMaxRounds: 20, goalMaxTokens: 0, sshKeys: {}, shared: [], profiles: [], chatTools: true, pageTools: true, shortTools: true, checkFixes: 2, prFixes: 2, autoModels: {}, notes: true, swarmModels: {}, ownAccount: false, instructions: "", tools: {}, skillsOff: [], shareSkills: true, keys: [], team: DEFAULT_TEAM },
   tools: [],
   checkingTools: false,
   extras: { tools: [], codex: [], skills: [] },
