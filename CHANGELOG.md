@@ -1,5 +1,11 @@
 # What's new
 
+## 0.38.0 (2026-12-31)
+
+- Put a project on GitHub from the changes panel. Pick a name and private or public, and Foresail does the rest. It asks first if there are files that look like they have passwords or keys in them
+- Push and pull from the changes panel, which now says how many commits are waiting. If you and someone else changed the same lines, your agent can sort it out
+- Clone one of your GitHub repositories, or any link, as a new project from the folder menu
+
 ## 0.37.1 (2026-12-31)
 
 - Subagents have a menu of their own on your phone. See all of them in one list, open one to follow every step it takes, and stop it from there

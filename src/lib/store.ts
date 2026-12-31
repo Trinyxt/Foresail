@@ -190,6 +190,10 @@ export interface State {
   comparing: string | null;
   /** A workspace being changed, or a new one, which starts with this project. */
   spacing: { id?: string; first?: string; removing?: boolean } | null;
+  /** The folder that's being put on GitHub. */
+  publishing: string | null;
+  /** Whether someone is picking a repository to get. */
+  cloning: boolean;
   /** A message to bring into view, and what was searched for. */
   jump: { threadId: string; itemId: string; phrase: string } | null;
   /** Threads whose terminal is showing. */
@@ -249,6 +253,8 @@ export const useStore = create<State>(() => ({
   comments: {},
   comparing: null,
   spacing: null,
+  publishing: null,
+  cloning: false,
   jump: null,
   terminals: {},
   shells: {},
@@ -405,7 +411,11 @@ const OLD_ACCOUNT_FIX = "--setting-sources=project,local";
 /** Asks for a folder on this computer. */
 export async function pickProject() {
   const path = await native.pickFolder();
-  if (!path) return null;
+  return path ? keepProject(path) : null;
+}
+
+/** The project in a folder, added when it's new. */
+export function keepProject(path: string) {
   const existing = get().projects.find((p) => p.path === path && !p.folders);
   const project = existing ?? { id: uid(), name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, path };
   if (!existing) set((s) => ({ projects: [project, ...s.projects] }));

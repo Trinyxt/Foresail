@@ -119,6 +119,7 @@ pub fn run() {
             git::chat_folder,
             git::chat_folder_tidy,
             git::git_commit,
+            git::git_ignore,
             notify::notify,
             providers::provider_efforts,
             providers::provider_models,

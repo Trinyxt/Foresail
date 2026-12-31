@@ -356,6 +356,7 @@ export function ProjectPicker({ value, onPick, onAdd }: { value: string | null; 
           <div className={here.length ? "sticky -bottom-1.5 -mb-1.5 mt-1.5 border-t border-line bg-raised py-1.5" : ""}>
             {!host && <Option checked={value === ""} hint="Just a chat. Files it makes go in a place of its own." onSelect={() => (onPick(""), close())}>No folder</Option>}
             <Option onSelect={() => (close(), host ? useStore.setState({ placing: { host } }) : onAdd())}>{here.length ? "Add another folder" : "Choose a folder"}</Option>
+            {!host && <Option onSelect={() => (close(), useStore.setState({ cloning: true }))}>Clone from GitHub</Option>}
             {here.length > 0 && <Option onSelect={() => (close(), edit())} hint={spaces.length ? undefined : "Several folders that one chat can work in"}>New workspace</Option>}
           </div>
         </>

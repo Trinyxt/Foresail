@@ -186,11 +186,48 @@ pub fn git_commit(cwd: String, message: String) -> Result<(), String> {
     git(&root, &["commit", "-m", &message]).map(|_| ())
 }
 
+/// Adds lines to the project's .gitignore, leaving out the ones it already has.
+#[tauri::command(async)]
+pub fn git_ignore(root: String, lines: Vec<String>) -> Result<(), String> {
+    let path = Path::new(&root).join(".gitignore");
+    let mut text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("Couldn't read .gitignore: {e}")),
+    };
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    for line in lines.iter().filter(|l| !l.contains(['\r', '\n'])) {
+        if text.lines().any(|l| l == line) {
+            continue;
+        }
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push_str(end);
+        }
+        text.push_str(line);
+        text.push_str(end);
+    }
+    std::fs::write(&path, text).map_err(|e| format!("Couldn't change .gitignore: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::versions::{keep_version, version_changes};
     use std::fs;
+
+    #[test]
+    fn leaves_files_out_once_and_keeps_what_was_there() {
+        let root = std::env::temp_dir().join(format!("foresail-ignore-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join(".gitignore");
+        let add = |l: &[&str]| git_ignore(root.display().to_string(), l.iter().map(|s| s.to_string()).collect()).unwrap();
+        add(&["/.env"]);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "/.env\n");
+        fs::write(&file, "dist\r\n/.env").unwrap();
+        add(&["/.env", "node_modules/"]);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "dist\r\n/.env\r\nnode_modules/\r\n");
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn a_copy_of_a_folder_in_a_bigger_repository_starts_in_that_folder() {

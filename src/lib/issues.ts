@@ -36,14 +36,17 @@ export function whichIn(text: string, repos: string[]): Which | undefined {
   if (short && repos[0]) return { repo: repos[0], number: +short[1] };
 }
 
-async function gh(args: string[]): Promise<Json> {
-  const { said, error } = await runThrough({ command: "gh", args, cwd: await native.dataDir(), input: null, env: { GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } }, 30_000);
-  if (!error) return JSON.parse(said);
+/** What GitHub's own program printed. */
+export async function ghSays(args: string[], limit = 30_000, run?: string) {
+  const { said, error } = await runThrough({ command: "gh", args, cwd: await native.dataDir(), input: null, env: { GH_PROMPT_DISABLED: "1", NO_COLOR: "1", GIT_TERMINAL_PROMPT: "0" } }, limit, { run });
+  if (!error) return said;
   if (/isn't installed/.test(error)) throw new Error("This needs GitHub's own program, gh. Install it from cli.github.com, then run gh auth login in a terminal.");
   if (/gh auth login|authentication|HTTP 401/i.test(error)) throw new Error("GitHub doesn't know who you are yet. Run gh auth login in a terminal.");
   if (/could not resolve to|HTTP 404|not found/i.test(error)) throw new Error("GitHub can't find that, or your account can't see it.");
   throw new Error(error.trim().split("\n")[0].slice(0, 200) || "GitHub didn't answer.");
 }
+export const ghJson = async (args: string[]): Promise<Json> => JSON.parse(await ghSays(args));
+const gh = ghJson;
 
 const seen = new Map<string, { at: number; list: Promise<{ repos: string[]; issues: Issue[] }> }>();
 

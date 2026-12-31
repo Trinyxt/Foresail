@@ -29,7 +29,7 @@ Using something else? You can [add any agent](agents.md#add-an-agent) that start
 ## Start a chat
 
 1. Press **Ctrl+N**.
-2. Under the message box, open the folder menu. Choose **Choose a folder** for a project, or **No folder** to just chat.
+2. Under the message box, open the folder menu. Choose **Choose a folder** for a project, [**Clone from GitHub**](changes.md#get-a-project-from-github) to get one, or **No folder** to just chat.
 3. Click an agent below. Its model and effort show up under its name, and you can change both.
 4. Check the shield button, which says [what the agent may do](chats.md#choose-what-an-agent-may-do).
 5. Type what you want done and press **Enter**.

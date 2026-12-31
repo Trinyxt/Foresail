@@ -107,6 +107,15 @@ export const demo: Native = {
   find: async (c) => Object.fromEntries(c.map((x) => [x, `C:/tools/${x}.exe`])),
   start: async ({ run, args, command }) => {
     const later = (hours: number) => new Date(now + hours * 60 * min).toISOString();
+    // Git, the way hub.ts asks.
+    if (command === "git" && args[0] === "-c") {
+      const said = args.includes("status") ? "# branch.oid 1\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1" : args.at(-1) === "remote" ? "origin" : args.includes("ls-files") ? ".env\nkeys/lighthouse.pem" : "";
+      return h.line(run, "out", said), h.exit(run, 0);
+    }
+    if (command === "gh" && args[0] === "api" && args[1].startsWith("user")) {
+      const repo = (full_name: string, description: string, hours: number, hidden = false) => ({ full_name, description, private: hidden, pushed_at: later(-hours) });
+      return h.line(run, "out", JSON.stringify(args[1] === "user" ? { login: "ada", id: 1 } : args[1].startsWith("user/orgs") ? [{ login: "harbour-club" }] : [repo("ada/harbor", "Berths, tides and bookings", 2), repo("ada/lantern", "Lights that follow the sunset", 30, true), repo("harbour-club/tide-tables", "Tide times for every port we visit", 75), repo("ada/dotfiles", "", 400, true), repo("harbour-club/website", "What visitors see first", 900)])), h.exit(run, 0);
+    }
     if (command === "git" && args[0] === "remote") return h.line(run, "out", "origin\thttps://github.com/ada/harbor.git (fetch)"), h.exit(run, 0);
     if (command === "gh") {
       const one = (number: number, title: string, login: string, hours: number) => ({ number, title, author: { login }, updatedAt: later(-hours), labels: [], state: "OPEN", url: `https://github.com/ada/harbor/${args[0] === "pr" ? "pull" : "issues"}/${number}`, body: title, comments: [] });
@@ -200,6 +209,7 @@ export const demo: Native = {
   versionChanges: async (copy) => (await demo.changes(copy)).slice(copy.length % 2),
   keepVersion: async (copy) => ({ files: (await demo.versionChanges(copy, "")).map((c) => c.path), already: false, conflicts: [] }),
   commit: async () => {},
+  ignore: async () => {},
   openTerminal: async (id, cwd, _c, _r, onData) => {
     shells.set(id, (text) => onData(new TextEncoder().encode(text).buffer));
     shells.get(id)!(`Sample terminal. The desktop app opens a real shell here.\r\n\x1b[32m${cwd}\x1b[0m> `);

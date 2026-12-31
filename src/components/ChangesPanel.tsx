@@ -3,11 +3,12 @@ import { motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { addComment, commentsMessage, commentsOf, linesOf, patchComment, placeOf, removeComments, useComments, type Comment } from "../lib/comments";
 import { native, type Change } from "../lib/native";
-import { changesOf, fileIn, othersOf, type Changed } from "../lib/spaces";
+import { changesOf, fileIn, othersOf, partsOf, type Changed } from "../lib/spaces";
 import { send } from "../lib/runner";
 import { useStore } from "../lib/store";
 import type { Head } from "../lib/types";
 import Counter from "./bits/Counter";
+import { Online } from "./Online";
 import { Button, IconButton, sends } from "./ui";
 
 export const count = (patch: string, sign: "+" | "-") => patch.split("\n").filter((l) => l[0] === sign && !l.startsWith(sign.repeat(3))).length;
@@ -18,9 +19,10 @@ export function ChangesPanel({ thread, onClose = () => useStore.setState({ panel
   const [note, setNote] = useState("");
 
   const folders = [thread.cwd, ...othersOf(thread).map((p) => p.path)].join("\n");
-  const refresh = useCallback(async () => setChanges(await changesOf(thread)), [folders]);
+  const [looked, setLooked] = useState({ ask: false });
+  const refresh = useCallback(async (ask = false) => (setLooked({ ask }), setChanges(await changesOf(thread))), [folders]);
   const several = folders.includes("\n");
-  const problem = (error: string) => (/not a git repository/i.test(error) ? "This folder isn't a git repository, so there's nothing to compare against." : error);
+  const problem = (error: string) => (/not a git repository/i.test(error) ? "This folder doesn't use Git yet, so there's nothing to compare against." : error);
   /** What the agent knows a file by. */
   const known = (c: Changed, path: string) => fileIn(thread.cwd, c.root, path);
   const all = changes?.flatMap((c) => c.changes) ?? [];
@@ -79,7 +81,7 @@ export function ChangesPanel({ thread, onClose = () => useStore.setState({ panel
               </span>
             )}
             <span className="flex-1" />
-            <IconButton label="Check again" onClick={refresh}><ArrowsClockwise size={16} /></IconButton>
+            <IconButton label="Check again" onClick={() => refresh(true)}><ArrowsClockwise size={16} /></IconButton>
             <IconButton label="Close changes (Ctrl+D)" onClick={onClose}><X size={16} /></IconButton>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto pb-3">
@@ -106,6 +108,7 @@ export function ChangesPanel({ thread, onClose = () => useStore.setState({ panel
             </form>
           )}
           {note && <p role="status" className="px-5 pb-3 text-sm text-soft">{note}</p>}
+          {partsOf(thread).map((p) => <Online key={p.path} part={p} name={several ? p.name : undefined} threadId={thread.id} busy={busy} looked={looked} />)}
         </div>
       </div>
     </motion.aside>

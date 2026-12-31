@@ -139,6 +139,8 @@ const real = {
   /** `dry` only says whether it would fit. */
   keepVersion: (copy: string, project: string, dry = false) => invoke<{ files: string[]; already: boolean; conflicts: string[] }>("keep_version", { copy, project, dry }),
   commit: (cwd: string, message: string) => invoke<void>("git_commit", { cwd, message }),
+  /** Adds lines to a project's .gitignore. */
+  ignore: (root: string, lines: string[]) => invoke<void>("git_ignore", { root, lines }),
   openTerminal(id: string, cwd: string, cols: number, rows: number, onData: (data: ArrayBuffer) => void) {
     const output = new Channel<ArrayBuffer>();
     output.onmessage = onData;
@@ -249,7 +251,7 @@ const real = {
       if (payload.type === "drop") drop(payload.paths);
     }),
   pickFiles: async () => (await open({ multiple: true, title: "Attach files" })) ?? [],
-  pickFolder: () => open({ directory: true, title: "Choose a project folder" }) as Promise<string | null>,
+  pickFolder: (title = "Choose a project folder") => open({ directory: true, title }) as Promise<string | null>,
 };
 
 export type Native = typeof real;

@@ -34,6 +34,9 @@ New here? Start with [your first chat](start.md). Otherwise, find what you want 
 - [Undo changes](changes.md#undo-changes)
 - [Get a second opinion](changes.md#get-a-second-opinion)
 - [Commit, or open a pull request](changes.md#commit-or-open-a-pull-request)
+- [Put a project on GitHub](changes.md#put-a-project-on-github)
+- [Push and pull](changes.md#push-and-pull)
+- [Get a project from GitHub](changes.md#get-a-project-from-github)
 - [Work in a separate copy](changes.md#work-in-a-separate-copy)
 
 **[Several agents](several-agents.md)**

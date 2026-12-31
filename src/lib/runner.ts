@@ -194,16 +194,17 @@ export function probe<T>(start: Omit<StartOptions, "run">, read: (message: unkno
 }
 
 /** Runs a command to the end. Returns what it printed, and what went wrong if something did. */
-export function runThrough(start: Omit<StartOptions, "run" | "keepOpen">, limit: number, { run = uid(), of }: { run?: string; of?: string } = {}): Promise<{ said: string; error?: string }> {
+export function runThrough(start: Omit<StartOptions, "run" | "keepOpen">, limit: number, { run = uid(), of, whole }: { run?: string; of?: string; /** Keeps all of what went wrong, not just the end of it. */ whole?: boolean } = {}): Promise<{ said: string; error?: string }> {
   return new Promise((resolve) => {
     let said = "";
+    const errors: string[] = [];
     const finish = (error?: string) => {
       if (!runs.delete(run)) return;
       clearTimeout(timer);
       resolve({ said, error });
     };
     const timer = window.setTimeout(() => (native.stop(run), finish("It took too long.")), limit);
-    runs.set(run, { threadId: "", of, turn: { start: { args: [], input: null, keepOpen: false }, line: (text) => void (said += text + "\n") }, errors: [], finish });
+    runs.set(run, { threadId: "", of, turn: { start: { args: [], input: null, keepOpen: false }, line: (text) => void (said += text + "\n") }, errors, exit: whole ? (error) => finish(error && (errors.join("\n") || error)) : undefined, finish });
     native.start({ run, keepOpen: false, ...start }).catch((e) => finish(String(e)));
   });
 }
