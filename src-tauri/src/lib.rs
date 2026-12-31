@@ -33,7 +33,7 @@ mod undo;
 mod updates;
 mod versions;
 
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 /// Whether ssh started this to ask something, and how to end if so.
 pub use ssh::answer as answer_ssh;
@@ -80,6 +80,8 @@ pub fn run() {
             if let Err(e) = notify::register(app.handle()) {
                 eprintln!("Couldn't set up alerts: {e}");
             }
+            let to = app.handle().clone();
+            app.state::<relay::Relay>().on_answer(move |a| drop(to.emit("service-answer", a)));
             own::make_main(app.handle())?;
             Ok(())
         })

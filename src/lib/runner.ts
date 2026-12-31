@@ -1,3 +1,4 @@
+import { retryOf, worksAgain } from "./retries";
 import { docOf, inApp, inOwnWindow } from "./windows";
 import { ADAPTERS, sideRun, type Turn } from "./adapters";
 import { chatArgs, claudeArgs } from "./claude";
@@ -78,6 +79,9 @@ export const hopsOf = (run: string) => runs.get(run)?.hops ?? 0;
 export const swarming = (run: string) => !!runs.get(run)?.swarm;
 
 export const runOf = (threadId: string) => [...runs].find(([, r]) => r.threadId === threadId)?.[0];
+
+/** Who is at work in a chat. In a team that changes as it goes. */
+export const actorOf = (threadId: string) => runs.get(runOf(threadId) ?? "")?.actorId;
 
 /** When a chat's agent last let anything be heard. */
 export const heardAt = (threadId: string) => runs.get(runOf(threadId) ?? "")?.heard;
@@ -458,6 +462,8 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     const failed = !!error || last?.kind === "error";
     const { view, threads, limits, agents } = useStore.getState();
     const whose = entry.actorId;
+    const trouble = stopped ? retryOf(run, agents.find((a) => a.id === whose)?.name ?? "The service")?.why : undefined;
+    worksAgain(run);
     // One that only prints text may have said why there.
     const printed = agents.find((a) => a.id === whose)?.driver === "text" ? threadById(threadId)?.items.findLast((i) => i.kind === "text" || i.kind === "user") : undefined;
     const why = [error, last?.kind === "error" && last.text, printed?.kind === "text" && printed.text].filter(Boolean).join("\n");
@@ -470,7 +476,7 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
       capped: entry.capped && { ...entry.capped, begun: true, agentId: whose ?? t.agentId, message: { ...(resumes ?? { text, display, files, from, aside }), goal: goalNow } },
       unread: !looking,
       updatedAt: Date.now(),
-      items: [...closeOpenItems(t.items, !failed && !stopped), { id: uid(), kind: "end", seconds: Math.round((Date.now() - startedAt) / 1000), stopped, tokens, ...(entry.capped && { capped: true }) }],
+      items: [...closeOpenItems(t.items, !failed && !stopped), { id: uid(), kind: "end", seconds: Math.round((Date.now() - startedAt) / 1000), stopped, tokens, ...(trouble && { failing: trouble }), ...(entry.capped && { capped: true }) }],
     }));
     if (!failed) keepNotes(threadId, ofTurn());
     if (!failed && !stopped) countTools(agents.filter((a) => actors.has(a.id)), usedTools);

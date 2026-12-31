@@ -7,7 +7,10 @@ use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     thread,
     time::Duration,
 };
@@ -21,12 +24,72 @@ struct Open {
     port: Option<u16>,
     /// The word each run was given, with the run and the only server it leads to.
     ways: HashMap<String, (String, String)>,
+    /// How often in a row each run got no proper answer.
+    failed: HashMap<String, u32>,
+    tell: Option<Tell>,
+}
+
+type Tell = Arc<dyn Fn(Answered) + Send + Sync>;
+
+/// How a server is doing for one run. No tries means that it answers again.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Answered {
+    run: String,
+    tries: u32,
+    /// 0 when it couldn't be reached, and 200 when it broke off halfway.
+    status: u16,
+    said: Option<String>,
+}
+
+fn failed(all: &Mutex<Open>, run: &str, status: u16, said: Option<String>) {
+    let Ok(mut open) = all.lock() else { return };
+    let tries = open.failed.entry(run.into()).or_default();
+    *tries += 1;
+    let tries = *tries;
+    let tell = open.tell.clone();
+    drop(open);
+    if let Some(tell) = tell {
+        tell(Answered { run: run.into(), tries, status, said });
+    }
+}
+
+/// It has begun to answer. It only counts as working once all of it came.
+fn answers(all: &Mutex<Open>, run: &str) {
+    let Ok(open) = all.lock() else { return };
+    let tell = open.tell.clone().filter(|_| open.failed.contains_key(run));
+    drop(open);
+    if let Some(tell) = tell {
+        tell(Answered { run: run.into(), tries: 0, status: 200, said: None });
+    }
+}
+
+/// The server's own words in an answer that says what's wrong.
+fn own_words(body: &[u8]) -> Option<String> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let said = [&v["error"]["message"], &v["error"], &v["message"], &v["detail"]].into_iter().find_map(|w| w.as_str())?;
+    let said: String = said.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+    Some(said).filter(|s| !s.is_empty())
+}
+
+/// Remembers whether it was the server that broke off, and not the agent that hung up.
+struct Watched<R>(R, Arc<AtomicBool>);
+impl<R: Read> Read for Watched<R> {
+    fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(to).inspect_err(|e| if e.kind() != std::io::ErrorKind::Interrupted { self.1.store(true, Ordering::Relaxed) })
+    }
 }
 
 #[derive(Default, Clone)]
 pub struct Relay(Arc<Mutex<Open>>);
 
 impl Relay {
+    /// What to do when a server fails, or works again.
+    pub fn on_answer(&self, tell: impl Fn(Answered) + Send + Sync + 'static) {
+        if let Ok(mut open) = self.0.lock() {
+            open.tell = Some(Arc::new(tell));
+        }
+    }
+
     /// An address on this PC that leads to the server, for as long as the run lasts.
     pub fn open(&self, run: &str, server: &str) -> Result<String, String> {
         let mut word = [0u8; 24];
@@ -44,6 +107,7 @@ impl Relay {
     pub fn close(&self, run: &str) {
         if let Ok(mut open) = self.0.lock() {
             open.ways.retain(|_, (r, _)| r != run);
+            open.failed.remove(run);
         }
     }
 
@@ -94,8 +158,8 @@ fn pass(all: &Mutex<Open>, agent: &ureq::Agent, mut to: TcpStream) -> std::io::R
     let (Some(method), Some(path)) = (words.next(), words.next()) else { return Err(bad("not a request")) };
     let method = Method::from_bytes(method.as_bytes()).map_err(|_| bad("method"))?;
     let (word, rest) = path.trim_start_matches('/').split_at(path.trim_start_matches('/').find(['/', '?']).unwrap_or(path.trim_start_matches('/').len()));
-    let server = all.lock().map_err(|_| bad("lock"))?.ways.get(word).map(|(_, s)| s.clone());
-    let Some(server) = server else { return refuse(&mut to, "404 Not Found", "Nothing here.") };
+    let server = all.lock().map_err(|_| bad("lock"))?.ways.get(word).cloned();
+    let Some((run, server)) = server else { return refuse(&mut to, "404 Not Found", "Nothing here.") };
 
     let mut request = Request::builder().method(method.clone()).uri(format!("{server}{rest}")).header("accept-encoding", "identity");
     let (mut length, mut pieces) = (0u64, false);
@@ -146,6 +210,8 @@ fn pass(all: &Mutex<Open>, agent: &ureq::Agent, mut to: TcpStream) -> std::io::R
         }
     }
 
+    // Anything else it asks for on the side doesn't hold it up.
+    let matters = method == Method::POST && ["/messages", "/responses", "/chat/completions"].iter().any(|e| rest.split('?').next().unwrap_or_default().ends_with(e));
     let mut tools = None;
     if let Some(mut asked) = Some(&body).filter(|b| !b.is_empty()).and_then(|b| serde_json::from_slice::<Value>(b).ok()) {
         if asked["model"].as_str().is_some_and(needs) {
@@ -164,11 +230,36 @@ fn pass(all: &Mutex<Open>, agent: &ureq::Agent, mut to: TcpStream) -> std::io::R
     };
     let answer = match sent {
         Ok(answer) => answer,
-        Err(_) => return refuse(&mut to, "502 Bad Gateway", &format!("Couldn't reach {server}. Check your connection.")),
+        Err(_) => {
+            if matters {
+                failed(all, &run, 0, None);
+            }
+            return refuse(&mut to, "502 Bad Gateway", &format!("Couldn't reach {server}. Check your connection."));
+        }
     };
     let (parts, answer) = answer.into_parts();
     let tools = tools.filter(|_| parts.status.is_success());
-    send(&mut to, parts.status.as_u16(), &parts.headers, answer.into_reader(), tools, method == Method::HEAD)
+    let status = parts.status.as_u16();
+    if !matters {
+        return send(&mut to, status, &parts.headers, answer.into_reader(), tools, method == Method::HEAD);
+    }
+    if !parts.status.is_success() {
+        let mut start = vec![];
+        let mut answer = answer.into_reader();
+        let whole = answer.by_ref().take(64 * 1024).read_to_end(&mut start);
+        failed(all, &run, status, own_words(&start));
+        whole?;
+        return send(&mut to, status, &parts.headers, std::io::Cursor::new(start).chain(answer), None, false);
+    }
+    answers(all, &run);
+    let broke = Arc::new(AtomicBool::new(false));
+    let sent = send(&mut to, status, &parts.headers, Watched(answer.into_reader(), broke.clone()), tools, false);
+    if broke.load(Ordering::Relaxed) {
+        failed(all, &run, 200, None);
+    } else if let (Ok(()), Ok(mut open)) = (&sent, all.lock()) {
+        open.failed.remove(&run);
+    }
+    sent
 }
 
 fn send(to: &mut TcpStream, status: u16, headers: &HeaderMap, mut answer: impl Read, tools: Option<Tools>, bare: bool) -> std::io::Result<()> {
@@ -309,11 +400,39 @@ mod tests {
         assert_eq!(ask(&format!("{}/x", relay.open("s", "http://127.0.0.1:1").unwrap()), "{}").0, 502);
     }
 
+    #[test]
+    fn says_how_often_a_server_failed_and_why() {
+        let no = |status: &str, body: &str| format!("HTTP/1.1 {status}\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+        let answers = [
+            no("529 Busy", r#"{"error":{"message":"Too  busy"}}"#), no("502 Bad", "<html>"), "HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nhalf".into(),
+            no("200 OK", "{}"), no("404 No", "{}"), no("400 No", r#"{"error":"Wrong"}"#),
+        ];
+        let (at, _heard) = server(answers.into());
+        let relay = Relay::default();
+        let said = Arc::new(Mutex::new(vec![]));
+        let keep = said.clone();
+        relay.on_answer(move |a| keep.lock().unwrap().push((a.tries, a.status, a.said)));
+        let url = format!("{}/v1/messages?beta=true", relay.open("r", &at).unwrap());
+        assert_eq!(ask(&url, "{}"), (529, r#"{"error":{"message":"Too  busy"}}"#.into()), "the agent still gets all of it");
+        ask(&url, "{}");
+        ask(&url, "{}");
+        ask(&url, "{}");
+        // Not something it waits for.
+        ask(&url.replace("messages", "messages/count_tokens"), "{}");
+        ask(&url, "{}");
+        let away = format!("{}/responses", relay.open("s", "http://127.0.0.1:1").unwrap());
+        ask(&away, "{}");
+        thread::sleep(Duration::from_millis(50));
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(*said.lock().unwrap(), [(1, 529, some("Too busy")), (2, 502, None), (0, 200, None), (3, 200, None), (0, 200, None), (1, 400, some("Wrong")), (1, 0, None)]);
+    }
+
     /// For trying it with a real agent: FORESAIL_TRY is the server, and the way in is written to FORESAIL_TRY_OUT.
     #[test]
     #[ignore]
     fn stays_open_for_a_try() {
         let relay = Relay::default();
+        relay.on_answer(|a| println!("{a:?}"));
         std::fs::write(std::env::var("FORESAIL_TRY_OUT").unwrap(), relay.open("r", &std::env::var("FORESAIL_TRY").unwrap()).unwrap()).unwrap();
         thread::sleep(Duration::from_secs(50));
     }

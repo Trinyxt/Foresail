@@ -89,3 +89,57 @@ test("knows since when Codex runs a command", async () => {
   await until(() => says(9000).what === "Working");
   exit();
 });
+
+test("says how often it's trying again and why, until it works", async () => {
+  fresh();
+  let o;
+  rust.agent = (it) => (o = it);
+  runner.send("c", "go");
+  await until(() => o);
+  const now = () => busyWith(chat("c"));
+  const { name } = store.useStore.getState().agents.find((a) => a.id === "claude");
+  const retry = (attempt, status) => o.say({ type: "system", subtype: "api_retry", attempt, max_retries: 10, retry_delay_ms: 8000, error_status: status });
+  // Its own account, which only the agent hears from.
+  retry(1, 529);
+  await until(() => now().trouble);
+  assert.deepEqual([now().what, now().trouble.why, now().trouble.said], ["Retrying, 1 of 10", `${name} is overloaded (529)`, undefined]);
+  assert.ok(now().trouble.next > Date.now() + 5000);
+  o.say({ type: "stream_event", event: { type: "message_start", message: { id: "m" } } });
+  await until(() => !now().trouble);
+  // Someone's own service, which is also heard here.
+  o.answers(1, 429, "Slow down");
+  retry(1, 429);
+  o.answers(2, 0);
+  retry(2, null);
+  await until(() => now().what === "Retrying, 2 of 10");
+  assert.deepEqual([now().trouble.why, now().trouble.said], [`${name} can't be reached`, undefined]);
+  o.answers(3, 503, "Full");
+  retry(3, 503);
+  await until(() => now().what === "Retrying, 3 of 10");
+  assert.equal(now().trouble.said, "Full");
+  runner.stop("c");
+  await until(() => chat("c").status === "idle");
+  assert.equal(chat("c").items.at(-1).failing, `${name} is overloaded (503)`);
+  o = undefined;
+  runner.send("c", "again");
+  await until(() => o);
+  assert.equal(now().trouble, undefined);
+  o.exit();
+  await until(() => chat("c").status !== "working");
+  assert.equal(chat("c").items.at(-1).failing, undefined);
+});
+
+test("Codex says nothing about it, so what came past is counted", async () => {
+  fresh({ agentId: "codex" });
+  let o;
+  rust.agent = (it) => (o = it);
+  runner.send("c", "go");
+  await until(() => o);
+  const now = () => busyWith(chat("c"));
+  o.answers(2, 502);
+  assert.equal(now().what, "Retrying, 2");
+  assert.match(now().trouble.why, /has a problem \(502\)$/);
+  o.answers(0, 200);
+  assert.equal(now().trouble, undefined);
+  o.exit();
+});

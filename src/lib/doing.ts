@@ -1,5 +1,6 @@
 /** What an agent is busy with right now, in a few words. */
-import { heardAt, runOf } from "./runner";
+import { actorOf, heardAt, runOf } from "./runner";
+import { retryOf } from "./retries";
 import { useStore } from "./store";
 import type { Item, Thread } from "./types";
 
@@ -19,14 +20,17 @@ const QUIET = 2 * 60_000;
 
 type Step = Extract<Item, { kind: "tool" | "helper" }>;
 
-export function busyWith(thread: Pick<Thread, "id" | "items">, now = Date.now()): { what: string; since?: number; quiet?: number; stopsAt?: number } {
+export function busyWith(thread: Pick<Thread, "id" | "items">, now = Date.now()): { what: string; since?: number; quiet?: number; stopsAt?: number; trouble?: { why: string; said?: string; next?: number } } {
   const run = runOf(thread.id);
   const turn = thread.items.slice(thread.items.findLastIndex((i) => i.kind === "user" && !i.steer) + 1);
   const steps = turn.filter((i): i is Step => (i.kind === "tool" || i.kind === "helper") && i.state === "running" && !!i.startedAt);
   const written = writing.get(thread.id);
   const helpers = steps.filter((i) => i.kind === "helper");
   const first = steps.length ? Math.min(...steps.map((i) => i.startedAt!)) : 0;
-  const { auto, model, team, startedAt } = useStore.getState().threads.find((t) => t.id === thread.id) ?? {};
+  const { threads, agents } = useStore.getState();
+  const { auto, model, team, startedAt, agentId } = threads.find((t) => t.id === thread.id) ?? {};
+  const retry = retryOf(run, agents.find((a) => a.id === (actorOf(thread.id) ?? agentId))?.name ?? "The service");
+  if (retry) return { what: retry.what, trouble: retry };
   // Asking which model to use is the first thing that happens.
   if (auto && !model && !team) return { what: "Picking a model", since: startedAt };
   const [what, since] =

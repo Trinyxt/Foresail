@@ -5,6 +5,7 @@ import { insideOf, isRemote, placeName } from "./places";
 import { agyArgs, agyCoderArgs, isAgy } from "./agy";
 import { chatArgs } from "./claude";
 import { native, type StartOptions } from "./native";
+import { retries, worksAgain } from "./retries";
 import { compactArgs, compactEnv, roomOf, serverArgs, serverFor, usualModel } from "./providers";
 import { allowedEffort } from "./catalog";
 import { addItem, closeOpenItems, patchItem, patchThread, threadById, uid, useStore } from "./store";
@@ -376,6 +377,7 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
       if (!m) return;
       // Some servers only say how much a reply took once it's finished, which comes on its own.
       const starts = m.type === "assistant" ? m.message : m.type === "stream_event" && m.event?.type === "message_start" ? m.event.message : undefined;
+      if (starts && !m.parent_tool_use_id) worksAgain(run);
       if (starts?.id && starts.usage) tookFor(starts.id, starts.usage);
       if (m.type === "stream_event" && !m.parent_tool_use_id) {
         if (starts?.id) current = starts.id;
@@ -407,6 +409,8 @@ function claude({ run, thread, agent, prompt, files, images, role, helperModel, 
       } else if (m.type === "system" && m.subtype === "api_retry" && m.error_status === 401) {
         // It would retry for minutes, but a rejected sign-in won't fix itself.
         done(agent.server ? `${agent.name} didn't accept your key. Add a new one on the Agents page, then send this again.` : `${agent.name} couldn't sign in. Type /login below to sign in again, or check the server and token in its settings, then send this again.`);
+      } else if (m.type === "system" && m.subtype === "api_retry") {
+        retries(run, m);
       } else if (m.type === "system" && m.subtype === "compact_boundary") {
         size = 0;
         if (!fresh) fill(id, agent.id, undefined);

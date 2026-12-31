@@ -6,6 +6,7 @@ import type { Filled, Item, SharedTool, Save, Server, Tokens } from "./types";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { appDataDir } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
+import { answered } from "./retries";
 import { getCurrentWebview, Webview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -65,6 +66,7 @@ const real = {
   async listen(h: Handlers) {
     await listen<{ run: string; stream: "out" | "err"; line: string }>("agent-line", ({ payload: p }) => h.line(p.run, p.stream, p.line));
     await listen<{ run: string; code: number | null }>("agent-exit", ({ payload: p }) => h.exit(p.run, p.code));
+    await listen<{ run: string; tries: number; status: number; said: string | null }>("service-answer", ({ payload: p }) => answered(p.run, p));
   },
   load: () => invoke<Saved>("load_state"),
   /** `state` is null when only conversations changed. */

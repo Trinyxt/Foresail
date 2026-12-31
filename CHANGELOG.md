@@ -1,5 +1,10 @@
 # What's new
 
+## 0.43.0 (2026-12-31)
+
+- When a service fails and the agent tries again, the chat says so: how many times, what went wrong, what the service said, and when the next try is. It used to just say Working
+- If you stop a chat while that's going on, the reason stays next to how long it took
+
 ## 0.42.0 (2026-12-31)
 
 - A small circle beside the send button fills up as the chat does. Click it to see how much the model can hold, what takes up the space, and a button to shrink the chat

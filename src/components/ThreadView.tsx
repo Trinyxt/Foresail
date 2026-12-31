@@ -332,7 +332,7 @@ function Working({ thread, items }: { thread: Head; items: Item[] }) {
   }, []);
   const now = Date.now();
   const time = (ms: number) => duration(Math.max(0, Math.round(ms / 1000)));
-  const { what, since, quiet, stopsAt } = busyWith({ id: thread.id, items }, now);
+  const { what, since, quiet, stopsAt, trouble } = busyWith({ id: thread.id, items }, now);
   const all = now - (thread.startedAt ?? now);
   // Not said twice when the whole turn is this one step.
   const both = !!since && now - since >= 10_000 && all - (now - since) >= 10_000;
@@ -342,6 +342,12 @@ function Working({ thread, items }: { thread: Head; items: Item[] }) {
         <span role="status"><WorkingText>{what}</WorkingText></span>
         <span>{both ? `${time(now - since)}, ${time(all)} in total` : time(all)}</span>
       </p>
+      {trouble && (
+        <p className="mt-0.5 text-[13px] leading-snug">
+          {trouble.why}.{trouble.next && (trouble.next - now > 1000 ? ` Trying again in ${time(trouble.next - now)}.` : " Trying again now.")}
+          {trouble.said && <span className="block max-w-prose wrap-anywhere">It said: {trouble.said}</span>}
+        </p>
+      )}
       {quiet && <p className="mt-0.5 text-[13px]">{`Nothing new for ${minutes(quiet)}.${stopsAt ? ` Foresail stops it at ${minutes(stopsAt)}, which you can change in Settings.` : ""}`}</p>}
     </div>
   );
@@ -412,7 +418,7 @@ export const Entry = memo(function Entry({ item, threadId, last, failed }: { ite
     case "end":
       return (
         <div className="flex h-7 items-center gap-1 pb-4 text-[13px] text-soft box-content">
-          <p className="mr-1">{item.capped ? "Stopped at its limit after" : item.stopped ? "You stopped this after" : "Took"} {duration(item.seconds)}{item.tokens && `, ${count(totalOf(item.tokens))} tokens`}</p>
+          <p className="mr-1">{item.capped ? "Stopped at its limit after" : item.stopped ? "You stopped this after" : "Took"} {duration(item.seconds)}{item.tokens && `, ${count(totalOf(item.tokens))} tokens`}{item.failing && `. ${item.failing}.`}</p>
           {replyBefore(threadId, item.id) && <CopyButton label="Copy reply" text={() => replyBefore(threadId, item.id)} />}
           {failed && (
             <button type="button" onClick={() => retry(threadId)} className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-ink hover:bg-ink/8"><ArrowClockwise size={14} weight="bold" /> Try again</button>

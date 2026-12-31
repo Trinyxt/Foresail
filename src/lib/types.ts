@@ -239,7 +239,7 @@ export type Item =
   | { id: string; kind: "review"; agentId: string; model: string; state: "running" | "done" | "failed" | "stopped"; text: string; verdict?: "pass" | "problems" | "unclear"; startedAt: number; seconds?: number; tokens?: Tokens; sent?: boolean }
   /** Where one of the team takes over. */
   | { id: string; kind: "step"; role: TeamRole; agentId?: string; model: string; fixing?: boolean; answered?: boolean; state: "running" | "done" | "stopped"; verdict?: "pass" | "problems" | "unclear"; /** What the checker changed, though it was asked not to. */ changed?: string[]; saves?: Save[] }
-  | { id: string; kind: "end"; seconds: number; stopped?: boolean; /** Its token limit stopped it. */ capped?: boolean; tokens?: Tokens };
+  | { id: string; kind: "end"; seconds: number; stopped?: boolean; /** What kept going wrong when it was stopped. */ failing?: string; /** Its token limit stopped it. */ capped?: boolean; tokens?: Tokens };
 
 /** A pull request a chat opened, and how GitHub's checks on its last commit went. */
 export interface PullRequest {

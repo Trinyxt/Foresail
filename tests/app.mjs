@@ -36,10 +36,11 @@ export const answers = {
     await rust.starting(o);
     rust.alive.set(o.run, o);
     const say = (m) => listeners["agent-line"]({ payload: { run: o.run, stream: "out", line: typeof m === "string" ? m : JSON.stringify(m) } });
+    const answers = (tries, status, said = null) => listeners["service-answer"]({ payload: { run: o.run, tries, status, said } });
     const exit = (code = 0) => rust.alive.delete(o.run) && listeners["agent-exit"]({ payload: { run: o.run, code } });
     const print = (line) => listeners["agent-line"]({ payload: { run: o.run, stream: "err", line } });
     // After the window has heard that it started.
-    setTimeout(() => rust.alive.has(o.run) && rust.agent({ ...o, say, print, exit }), 5);
+    setTimeout(() => rust.alive.has(o.run) && rust.agent({ ...o, say, print, exit, answers }), 5);
   },
   agent_stop: ({ run }) => void rust.alive.delete(run),
   bridge_program: () => ["C:/Foresail.exe", "--agent-tools"],

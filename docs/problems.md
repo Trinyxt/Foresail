@@ -22,6 +22,17 @@ If Claude keeps using the wrong account or server, turn on **Always use my Claud
 
 It isn't signed, so Windows doesn't know it. Choose **More info**, then **Run anyway**. Only do that for the file from [Foresail's releases](https://github.com/raicug/Foresail/releases).
 
+## The chat says Retrying
+
+The service behind the agent isn't answering properly, so the agent keeps trying by itself. The chat shows how many times it has tried, what's wrong, and when the next try is. If the service gave a reason, that's there too.
+
+- **Overloaded, or has a problem:** it's on their side. Wait, or pick another model.
+- **Too many requests:** wait a minute, or run fewer chats at once.
+- **Can't be reached:** check your connection, and the address on the **Agents** page.
+- **Didn't accept the key, or no credit left:** press stop, then fix it with the service or on the **Agents** page.
+
+Codex doesn't say how many times it will try, so with Codex you only see the count, and only for services you added.
+
 ## The agent seems stuck
 
 The chat says so when nothing new has come in for 2 minutes. Press **Esc** to stop it, then the play button to have it carry on.
