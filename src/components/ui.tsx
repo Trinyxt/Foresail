@@ -38,6 +38,18 @@ export function Button({ solid, className = "", ...rest }: { solid?: boolean } &
   return <button type="button" className={`h-9 rounded-lg px-3.5 text-sm font-medium transition active:translate-y-px disabled:pointer-events-none disabled:opacity-40 ${look} ${className}`} {...rest} />;
 }
 
+/** For what can't be brought back: the first press asks, and the second does it. */
+export function SureButton({ label, sure, onSure, disabled }: { label: string; /** What the second press says it does. */ sure: string; onSure: () => void; disabled?: boolean }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking || disabled) return <Button disabled={disabled} onClick={() => setAsking(true)}>{label}</Button>;
+  return (
+    <span className="flex shrink-0 gap-2" onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), setAsking(false))}>
+      <Button autoFocus onClick={() => setAsking(false)}>Keep</Button>
+      <Button solid onClick={() => (setAsking(false), onSure())}>{sure}</Button>
+    </span>
+  );
+}
+
 export function Dot({ color, className = "" }: { color: string; className?: string }) {
   return <span aria-hidden className={`inline-block h-2.5 w-1.5 shrink-0 rounded-[2px] ${className}`} style={{ background: color }} />;
 }

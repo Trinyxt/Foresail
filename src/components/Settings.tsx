@@ -19,11 +19,12 @@ import { ImportPage } from "./ImportPage";
 import { KeysPage } from "./KeysPage";
 import { ProfilesPage } from "./Profiles";
 import { RemotePage } from "./RemotePage";
+import { MemoryPage } from "./MemoryPage";
 import { Select } from "./Select";
 import { TeamRoles } from "./TeamPicker";
 import { ThemesPage } from "./ThemesPage";
 import { ToolsPage } from "./ToolsPage";
-import { Button, IconButton, Switch } from "./ui";
+import { Button, IconButton, Switch, SureButton } from "./ui";
 
 const close = () => useStore.setState({ settingsOpen: false });
 
@@ -49,7 +50,7 @@ export function Settings() {
   return open ? <Panel /> : null;
 }
 
-const PAGES = ["General", "Themes", "Instructions", "Profiles", "Models", "Team", "Checks", "Notes", "Copies", "Tools", "Skills", "Keys", "Remote", "Import", "Shortcuts", "What's new"] as const;
+const PAGES = ["General", "Themes", "Instructions", "Profiles", "Models", "Team", "Checks", "Memory", "Notes", "Copies", "Tools", "Skills", "Keys", "Remote", "Import", "Shortcuts", "What's new"] as const;
 /** Opens settings on one page. */
 export const openSettings = (page: (typeof PAGES)[number]) => ((lastPage = page), useStore.setState({ settingsOpen: true, palette: false }));
 
@@ -168,6 +169,7 @@ function Panel() {
             {page === "Models" && <ModelsPage />}
             {page === "Team" && <TeamPage />}
             {page === "Checks" && <ChecksPage />}
+            {page === "Memory" && <Remembered show={show} />}
             {page === "Notes" && <NotesPage />}
             {page === "Copies" && <CopiesPage />}
             {page === "Tools" && <ToolsPage />}
@@ -340,9 +342,11 @@ function TeamPage() {
 
 /** Which project a page is about. The one in use comes first, since that's the likely one. */
 function useProject(about: (p: Project) => string, /** Workspaces too. The rest is set for each of their projects. */ spaces = false) {
-  const { projects: all, draft } = usePick("projects", "draft");
+  const { projects: all, draft, view } = usePick("projects", "draft", "view");
+  // The chat that's open, or else the one that's being started.
+  const now = useStore((s) => (view.page === "thread" && s.threads.find((t) => t.id === view.id)?.projectId) || draft.projectId);
   const projects = spaces ? all : all.filter((p) => !p.folders);
-  const sorted = [...projects].sort((a, b) => Number(b.id === draft.projectId) - Number(a.id === draft.projectId));
+  const sorted = [...projects].sort((a, b) => Number(b.id === now) - Number(a.id === now));
   const [picked, setPicked] = useState(sorted[0]?.id ?? "");
   const project = projects.find((p) => p.id === picked);
   return [
@@ -352,6 +356,11 @@ function useProject(about: (p: Project) => string, /** Workspaces too. The rest 
       <Select className="w-60" label="Project" value={picked} choices={sorted.map((p) => ({ value: p.id, name: p.name + about(p) }))} onPick={setPicked} />
     </div>,
   ] as const;
+}
+
+function Remembered({ show }: { show: (page: (typeof PAGES)[number]) => void }) {
+  const [project, picker] = useProject(() => "", true);
+  return <MemoryPage project={project} picker={picker} onNotes={() => show("Notes")} onInstructions={() => show("Instructions")} />;
 }
 
 /** What agents found out about each project. */
@@ -377,7 +386,7 @@ function NotesPage() {
           />
           <div className="mt-2 mb-4 flex items-start justify-between gap-3">
             <p id="notes-hint" className="text-[13px] leading-snug text-soft">{(project.notes?.length ?? 0) > NOTES_ROOM - 200 ? "This is nearly full, so agents may not be able to add more. Remove what's no longer true." : "One note to a line. Change or remove any of them, and add your own."}</p>
-            <Button disabled={!project.notes?.trim()} onClick={() => clearMemory(project.id)}>Clear</Button>
+            <SureButton key={project.id} label="Clear" sure="Clear these notes" disabled={!project.notes?.trim()} onSure={() => clearMemory(project.id)} />
           </div>
         </>
       ) : <p className="mb-4 text-sm">Start a chat in a folder first, then its notes show up here.</p>}
@@ -385,8 +394,8 @@ function NotesPage() {
         <Row name="Use notes" hint="In every project. When this is off, agents don't read or add any.">
           <Switch label="Use notes" on={on} onChange={(notes) => setSettings({ notes })} />
         </Row>
-        <Row name="Clean memory" hint="Removes saved notes across every project so later chats start fresh.">
-          <Button disabled={!hasAny} onClick={() => clearMemory()}>Clean memory</Button>
+        <Row name="Clear all notes" hint="In every project, so later chats start fresh. What Claude and Codex remember themselves stays.">
+          <SureButton label="Clear all" sure="Clear every note" disabled={!hasAny} onSure={() => clearMemory()} />
         </Row>
       </div>
     </>

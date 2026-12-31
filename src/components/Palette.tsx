@@ -56,6 +56,7 @@ function Panel() {
         if (view.page === "thread") toggleTerminal(view.id);
       } },
       ...(["light", "dark", "system"] as const).map((theme) => ({ id: theme, name: theme === "system" ? "Match the system theme" : `Use ${theme} theme`, side: "", run: () => useStore.setState({ theme }) })),
+      { id: "memory", name: "See what your agents remember", side: "Memory", run: () => openSettings("Memory") },
       { id: "themes", name: "Change or make a theme", side: "", run: () => openSettings("Themes") },
       ...[...LOOKS, ...useStore.getState().settings.ownLooks].map((look) => ({ id: `look-${look.id}`, name: `Theme: ${look.name}`, side: look.side === "dark" ? "Dark" : "Light", run: () => (useStore.setState({ theme: look.side }), pickLook(look)) })),
     ] as Result[];

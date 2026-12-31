@@ -79,6 +79,7 @@ New here? Start with [your first chat](start.md). Otherwise, find what you want 
 - [Give agents a tool](agents.md#give-agents-a-tool)
 - [Give agents a skill](agents.md#give-agents-a-skill)
 - [Give agents a key without showing it](agents.md#give-agents-a-key-without-showing-it)
+- [See what agents remember](agents.md#see-what-agents-remember)
 - [Read or change project notes](agents.md#read-or-change-project-notes)
 - [Change the look](agents.md#change-the-look)
 - [What works with which agent](agents.md#what-works-with-which-agent)

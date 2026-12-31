@@ -54,8 +54,8 @@ export function clearMemory(projectId?: string) {
   useStore.setState((s) => ({
     projects: s.projects.map((p) => (!projectId || p.id === projectId ? (p.notes ? { ...p, notes: "" } : p) : p)),
     threads: s.threads.map((t) =>
-      !projectId || t.projectId === projectId
-        ? { ...t, items: t.items.some((i) => i.kind === "text" && i.noted?.length) ? t.items.map((i) => (i.kind === "text" && i.noted ? { ...i, noted: undefined } : i)) : t.items }
+      (!projectId || t.projectId === projectId) && t.items.some((i) => i.kind === "text" && i.noted?.length)
+        ? { ...t, items: t.items.map((i) => (i.kind === "text" && i.noted ? { ...i, noted: undefined } : i)) }
         : t,
     ),
   }));

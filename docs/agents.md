@@ -95,11 +95,28 @@ Agents are only told the name, and the commands they run can use the key. If it 
 
 They stay on your PC, so chats over SSH don't get them.
 
+## See what agents remember
+
+Type `/memory` in a chat, or open **Memory** in Settings and pick the project. It shows:
+
+- What Claude and Codex wrote down for themselves.
+- Instruction files, such as `CLAUDE.md` and `AGENTS.md`.
+- Foresail's notes about the project, and the instructions you wrote in Settings.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/memory-dark.png">
+  <img src="images/memory-light.png" width="560" alt="The memory page, with what Claude remembers about a project and how much of it every chat reads.">
+</picture>
+
+Click one to read all of it. What every chat starts with also says roughly how many tokens that costs.
+
+To remove Foresail's notes about the project, press **Clear** beside them. To change or remove anything else, press **Show file** and edit it, or ask the agent to forget it. For a project on another computer, instruction files there aren't shown.
+
 ## Read or change project notes
 
 Agents write down what they find out about a project, and every new chat there starts with it.
 
-Open **Notes** in Settings and pick the project. Change or remove any line, or add your own. You can turn notes off there too.
+Open **Notes** in Settings and pick the project. Change or remove any line, or add your own. **Clear** removes all of that project's notes, and **Clear all** does it for every project. You can turn notes off there too.
 
 ## Change the look
 

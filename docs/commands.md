@@ -54,6 +54,7 @@ Type `/` in the message box to see every command, along with the agent's own.
 | `/subagents` | See what the subagents are doing |
 | `/window` | Open the chat in its own window, or put it back |
 | `/resume` | Find another chat |
+| `/memory` | See what your agents remember about the project |
 | `/theme` | Change the colours, or make a theme of your own |
 | `/key` | Give agents a key without putting it in the chat |
 | `/login` | Sign in to Claude or Codex |

@@ -1,5 +1,11 @@
 # What's new
 
+## 0.40.0 (2026-12-31)
+
+- See what your agents remember. Type `/memory`, or open Memory in Settings, for what Claude and Codex wrote down about a project, your instruction files and Foresail's notes, all in one place that you can search
+- Clear Foresail's notes for one project, or for all of them at once. It asks first. Thanks to Trinyxt
+- A skill you run while Claude is working no longer fails with a missing `skill`
+
 ## 0.39.0 (2026-12-31)
 
 - Commands you type while an agent works run at once, instead of waiting until it's done. Claude runs skills at its next step

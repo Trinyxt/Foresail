@@ -1,5 +1,6 @@
 import type { Comeback } from "./updates";
 import type { DesktopChat, ExportChat, ExportFrom, ImportEntry, ImportFrom } from "./importer";
+import type { Kept } from "./memory";
 import type { State } from "./store";
 import type { Filled, Item, SharedTool, Save, Server, Tokens } from "./types";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
@@ -100,6 +101,8 @@ const real = {
   /** Whether each is a folder, a file or nothing on this PC. */
   pathsHere: (paths: string[]) => invoke<("folder" | "file" | null)[]>("paths_here", { paths }),
   /** Shows it in File Explorer. */
+  /** What agents remember about a project, and everywhere. */
+  memory: (project: string | null) => invoke<Kept[]>("memory", { project }),
   showPath: (path: string) => invoke<void>("show_path", { path }),
   folderExists: (path: string) => invoke<boolean>("folder_exists", { path }),
   importSessions: (from: ImportFrom) => invoke<DesktopChat[]>("import_sessions", { from }),

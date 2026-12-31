@@ -939,7 +939,7 @@ export async function sendNow(threadId: string, message: Message) {
     const name = slashOf(message);
     const rest = name ? message.text.slice(name.length + 1).trim() : "";
     // Claude leaves a message that starts with a slash until it's done.
-    const words = way === "skill" ? `The user ran the command ${message.text} while you were working. Use your Skill tool now with the skill ${JSON.stringify(name)}${rest && ` and the arguments ${JSON.stringify(rest)}`}, then carry on with what you were doing.` : name ? `(Sent while you were working.)\n\n${message.text}` : message.text;
+    const words = way === "skill" ? `The user ran the command ${message.text} while you were working. Call your Skill tool now with exactly this input: ${JSON.stringify({ skill: name, ...(rest && { args: rest }) })}. Then carry on with what you were doing.` : name ? `(Sent while you were working.)\n\n${message.text}` : message.text;
     // If this fails the process is ending, and the message goes back in line.
     return turn.say!(item, words, sent, images).catch(() => {});
   }

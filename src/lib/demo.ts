@@ -164,6 +164,20 @@ export const demo: Native = {
   ],
   folderExists: async () => true,
   pathsHere: async (paths) => paths.map((p) => (/missing|[ ,.]$/.test(p) || / /.test(p.replace("my game", "")) ? null : /\.\w+$/.test(p) ? "file" : "folder")),
+  memory: async (project) => {
+    const one = (kind: "claude" | "codex" | "told", by: string, path: string, text: string, hours: number, everywhere = false) => ({ kind, by, everywhere, path, text, at: now - hours * 60 * min });
+    const own = "C:/Users/you/.claude/projects/D--code-harbor/memory";
+    return [
+      ...(project ? [
+        one("claude", "Claude", `${own}/MEMORY.md`, "- [Tests need the database](tests-need-the-database.md), start it first\n- [Tide times are in UTC](tide-times-are-utc.md), shown in the port's own time\n- [Short replies](short-replies.md), no long summaries", 3),
+        one("claude", "Claude", `${own}/tests-need-the-database.md`, "---\nname: tests-need-the-database\ndescription: npm test fails with a timeout unless the database is running\n---\n\nRun `npm run db` before `npm test`. Without it, every checkout test times out after **30 seconds** and it looks like a real failure.\n\nFound out while fixing the flaky checkout test.", 3),
+        one("claude", "Claude", `${own}/tide-times-are-utc.md`, "---\nname: tide-times-are-utc\ndescription: Tide times are kept in UTC and only changed when they're shown\n---\n\nSee `src/tides.ts`.", 30),
+        one("claude", "Claude", `${own}/short-replies.md`, "---\nname: short-replies\ndescription: Keep replies short, and leave out the summary at the end\n---\n\nAsked for twice.", 200),
+        one("told", "Codex and others", `${project}/AGENTS.md`, "# Harbor\n\nRun `npm run lint` before you finish. Prices are in cents.", 400),
+      ] : []),
+      one("told", "Claude", "C:/Users/you/.claude/CLAUDE.md", "Use British spelling. Ask before adding a dependency.", 900, true),
+    ];
+  },
   showPath: async (path) => console.info("show", path),
   importSessions: async () => [],
   importSession: async () => ({ entries: [], lastReply: null, spent: null }),

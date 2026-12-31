@@ -171,7 +171,7 @@ test("a skill typed while Claude works is run at its next step", async () => {
   runner.sendTyped("c", "/caveman ultra \"x\"");
   await until(() => written().length);
   const [told] = written();
-  assert.match(told.message.content, /^The user ran the command \/caveman[^]*skill "caveman" and the arguments "ultra \\"x\\"", then carry on/);
+  assert.match(told.message.content, /^The user ran the command \/caveman[^]*input: \{"skill":"caveman","args":"ultra \\"x\\""\}\. Then carry on/);
   assert.deepEqual([waiting(), texts()[1]], [[], ["/caveman ultra \"x\"", true]]);
   // Never read, so it's sent again the usual way.
   claudeSays(say, "Done"), exit();
@@ -182,7 +182,7 @@ test("a skill typed while Claude works is run at its next step", async () => {
 test("a command that needs its own turn runs at once, and then the work goes on", async () => {
   const { say } = await claudeWorks();
   say({ type: "assistant", uuid: "a1", message: { content: [{ type: "tool_use", id: "t", name: "Bash", input: { command: "ls" } }] } });
-  await sleep(20);
+  await until(() => kinds("tool").length);
   runner.sendTyped("c", "/context");
   await until(() => idle() && starts().length === 3);
   assert.deepEqual([words(starts()[1]), words(starts()[2])], ["/context", "Carry on from where you were stopped."]);

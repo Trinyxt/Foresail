@@ -7,6 +7,7 @@ mod files;
 mod fonts;
 mod git;
 mod import;
+mod memory;
 mod moved;
 mod import_agy;
 mod import_codex;
@@ -110,6 +111,7 @@ pub fn run() {
             git::git_changes,
             git::git_worktree,
             import::folder_exists,
+            memory::memory,
             import::import_sessions,
             import::import_session,
             import::codex_helper,

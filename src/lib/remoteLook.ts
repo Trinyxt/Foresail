@@ -54,7 +54,7 @@ export function about(t: Thread): About {
 }
 
 /** Only on the PC: they show something there, or run something in its terminal. */
-const PC_ONLY = new Set(["model", "effort", "clear", "terminal", "window", "changes", "subagents", "diff", "branch", "fork", "export", "theme", "key", "login", "resume"]);
+const PC_ONLY = new Set(["model", "effort", "clear", "terminal", "window", "changes", "subagents", "diff", "branch", "fork", "export", "theme", "memory", "key", "login", "resume"]);
 export const commandsOf = (t: Thread) => commandsFor(useStore.getState().agents.find((a) => a.id === t.agentId), t.cwd, t).filter((c) => !PC_ONLY.has(c.name));
 
 export function chatOf(id: string) {
