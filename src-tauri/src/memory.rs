@@ -99,6 +99,9 @@ pub fn list(homes: &Homes, project: Option<&Path>) -> Vec<Kept> {
     for (by, path) in [("Claude", homes.claude.join("CLAUDE.md")), ("Codex", homes.codex.join("AGENTS.md")), ("Gemini", homes.gemini.join("GEMINI.md"))] {
         found.extend(read("told", by, true, &path));
     }
+    // One folder can be written in more than one way, like a short name or a link to it.
+    let mut seen = HashSet::new();
+    found.retain(|k| seen.insert(std::fs::canonicalize(&k.path).unwrap_or_else(|_| PathBuf::from(&k.path))));
     found
 }
 
@@ -133,7 +136,9 @@ mod tests {
         for args in [&["init", "-q", "-b", "main"][..], &["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"], &["worktree", "add", "-q", "../copy"]] {
             assert!(quiet("git").args(args).current_dir(&project).status().unwrap().success());
         }
-        let own = homes.claude.join("projects").join(slug(&project.display().to_string())).join("memory");
+        // Claude goes by git's way of writing it, which isn't always the one it was given.
+        let top = git(&project, &["rev-parse", "--show-toplevel"]).unwrap();
+        let own = homes.claude.join("projects").join(slug(&top.display().to_string())).join("memory");
         put(own.join("tabs.md"), "\u{feff}Use tabs");
         put(own.join("empty.md"), "\n");
         put(own.join("secret.json"), "{}");
