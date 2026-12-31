@@ -9,7 +9,7 @@ import { shortly } from "../lib/usage";
 import { RELEASES } from "../lib/changelog";
 import { loadExtras } from "../lib/claude";
 import { findSettings, type Setting } from "../lib/findSettings";
-import { NOTES_ROOM } from "../lib/notes";
+import { clearMemory, NOTES_ROOM } from "../lib/notes";
 import { findAgents } from "../lib/models";
 import { native, openLink } from "../lib/native";
 import { CHAT_FULL, CHAT_WIDTH, go, patchProject, setInstructions, setSettings, useStore, usePick } from "../lib/store";
@@ -357,6 +357,7 @@ function useProject(about: (p: Project) => string, /** Workspaces too. The rest 
 /** What agents found out about each project. */
 function NotesPage() {
   const on = useStore((s) => s.settings.notes);
+  const hasAny = useStore((s) => s.projects.some((p) => !!p.notes?.trim()));
   const [project, picker] = useProject((p) => (p.notes?.trim() ? " (has notes)" : ""), true);
   return (
     <>
@@ -374,12 +375,18 @@ function NotesPage() {
             onChange={(e) => patchProject(project.id, { notes: e.target.value })}
             className="min-h-40 w-full flex-1 resize-none rounded-lg bg-ground p-3 text-sm leading-relaxed ring-1 ring-line ring-inset select-text placeholder:text-soft focus:ring-ink/50"
           />
-          <p id="notes-hint" className="mt-2 mb-4 text-[13px] leading-snug text-soft">{(project.notes?.length ?? 0) > NOTES_ROOM - 200 ? "This is nearly full, so agents may not be able to add more. Remove what's no longer true." : "One note to a line. Change or remove any of them, and add your own."}</p>
+          <div className="mt-2 mb-4 flex items-start justify-between gap-3">
+            <p id="notes-hint" className="text-[13px] leading-snug text-soft">{(project.notes?.length ?? 0) > NOTES_ROOM - 200 ? "This is nearly full, so agents may not be able to add more. Remove what's no longer true." : "One note to a line. Change or remove any of them, and add your own."}</p>
+            <Button disabled={!project.notes?.trim()} onClick={() => clearMemory(project.id)}>Clear</Button>
+          </div>
         </>
       ) : <p className="mb-4 text-sm">Start a chat in a folder first, then its notes show up here.</p>}
       <div className="border-t border-line pt-2">
         <Row name="Use notes" hint="In every project. When this is off, agents don't read or add any.">
           <Switch label="Use notes" on={on} onChange={(notes) => setSettings({ notes })} />
+        </Row>
+        <Row name="Clean memory" hint="Removes saved notes across every project so later chats start fresh.">
+          <Button disabled={!hasAny} onClick={() => clearMemory()}>Clean memory</Button>
         </Row>
       </div>
     </>
