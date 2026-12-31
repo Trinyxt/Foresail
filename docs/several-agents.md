@@ -82,6 +82,8 @@ Just ask, in any chat:
 
 An agent can find your other chats, read them and send them messages. It can't get another chat to do something it may not do itself. Works with Claude, Codex and OpenCode.
 
+Messages and replies show as one small line. Click it to read them. Claude and Codex hear them while they work. Other agents, and teams, hear them when they're done.
+
 To turn this off, press **Ctrl+,** and switch off **Let chats work together** in **General**.
 
 ## Work in several projects at once

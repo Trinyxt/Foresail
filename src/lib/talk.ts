@@ -147,8 +147,8 @@ export function reportBack(threadId: string, { error, stopped, hops }: { error?:
       display: error !== undefined || stopped ? `${stopped ? "Stopped before it was done." : `Failed${error ? `. ${error}` : "."}`}${said ? `\n\n${said}` : ""}` : said || "Done.",
       from: { id: threadId, title: thread.title, report: true, hops },
     };
-    // Each time a boss is woken up it reads its whole chat again, so good news waits for the rest.
-    if (to.boss && thread.parentId === id && error === undefined && !stopped && !thread.first && pending(id)) {
+    // Each time a boss is woken up it reads its whole chat again, so good news waits for the rest. One that's at work hears it right away.
+    if (to.boss && !runOf(id) && thread.parentId === id && error === undefined && !stopped && !thread.first && pending(id)) {
       patchThread(id, (t) => ({ held: [...(t.held ?? []), report] }));
       continue;
     }

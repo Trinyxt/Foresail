@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { answerAsk, readQuestions, stopHelper } from "../lib/adapters";
 import { commandsFor, refreshCommands } from "../lib/commands";
-import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopReview, stopShell, usedTogether } from "../lib/runner";
+import { allowMore, canContinue, canSendNow, carryOnNow, continueTurn, decidePlan, editMessage, isNote, nudgeNow, runOf, send, sendNow, sendQueued, skipChecks, stayCapped, stayStopped, stop, stopReview, stopShell, usedTogether } from "../lib/runner";
 import { doing, lastAsk, type Helper } from "../lib/helpers";
 import { isStale } from "../lib/limits";
 import { removeNote } from "../lib/notes";
@@ -302,9 +302,15 @@ function Conversation({ thread, color, away, setAway }: { thread: Head; color: s
           return <WireColor key={item.id} value={wires[start + i] ?? color}><Entry item={item} threadId={id} last={last} failed={last && thread.status === "failed"} /></WireColor>;
         })}
         {thread.status === "working" && <Working thread={thread} items={all} />}
-        {thread.queue.map((q, i) => (
-          <div key={i} className={`flex items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line ${q.from ? "" : "ml-auto w-fit max-w-[min(85%,44rem)]"}`}>
-            <div className="prose-agent max-h-36 min-w-0 flex-1 overflow-hidden break-words">{q.from && <p className="text-[13px]">From {q.from.title}</p>}<Typed text={q.display || q.text || q.files?.map((f) => f.name).join(", ") || ""} /></div>
+        {thread.queue.map((q, i) => isNote(q) ? (
+          <div key={i} className="flex items-center gap-2">
+            <div className="min-w-0 flex-1"><Note from={q.from} text={q.display ?? q.text} /></div>
+            {thread.status === "working" || thread.status === "waiting" ? <span className="shrink-0 text-[13px] text-soft">Waiting for {agent?.name ?? "the agent"}</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 shrink-0 rounded-md px-2 text-[13px] font-medium hover:bg-ink/8">Send now</button>}
+            <button type="button" aria-label="Don't pass this on" title="Don't pass this on" className="grid size-6 shrink-0 place-items-center rounded text-soft hover:bg-ink/8 hover:text-ink" onClick={() => patchThread(id, (t) => ({ queue: t.queue.filter((_, k) => k !== i) }))}><X size={14} /></button>
+          </div>
+        ) : (
+          <div key={i} className="ml-auto flex w-fit max-w-[min(85%,44rem)] items-start gap-3 rounded-xl px-4 py-2.5 text-soft ring-1 ring-line">
+            <div className="prose-agent max-h-36 min-w-0 flex-1 overflow-hidden break-words"><Typed text={q.display || q.text || q.files?.map((f) => f.name).join(", ") || ""} /></div>
             {thread.status === "working" || thread.status === "waiting" ? <span className="flex items-center gap-2 text-[13px] leading-6">{canSendNow(id, q) && <button type="button" title={agent?.driver === "claude" ? `${agent.name} reads it before its next step` : `Stops ${agent?.name ?? "the agent"} and has it carry on with this in mind`} onClick={() => sendNow(id, q)} className="h-6 rounded-md px-2 font-medium text-ink hover:bg-ink/8">Send now</button>}Sends next</span> : i ? null : <button type="button" onClick={() => sendQueued(id)} className="h-6 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-ink/8">Send now</button>}
             <button type="button" aria-label="Remove from queue" className="grid size-6 place-items-center rounded hover:bg-ink/8 hover:text-ink" onClick={() => patchThread(id, (t) => ({ queue: t.queue.filter((_, k) => k !== i) }))}><X size={14} /></button>
           </div>
@@ -425,7 +431,7 @@ function replyBefore(threadId: string, endId: string) {
 
 function retry(threadId: string) {
   const last = threadById(threadId)?.items.findLast((i) => i.kind === "user" && !i.steer);
-  if (last?.kind === "user") send(threadId, last.sent ?? last.text, last.files, undefined, { display: last.text, goal: last.goal, from: last.from });
+  if (last?.kind === "user") send(threadId, last.sent ?? last.text, last.files, undefined, { display: last.text, goal: last.goal, from: last.from, aside: last.aside });
 }
 
 export function Fold({ title, body }: { title: string; body: string }) {
@@ -544,32 +550,37 @@ function Since({ at }: { at: number }) {
   return <>{duration(Math.max(0, Math.round((Date.now() - at) / 1000)))}</>;
 }
 
-/** A message you sent. Editing it goes back to that point in the conversation. */
-/** What another chat's agent wrote. Long ones start folded, since they're for the agent more than for you. */
-function FromChat({ from, text }: { from: Sender; text: string }) {
-  const [open, setOpen] = useState(false);
-  const there = useStore((s) => s.threads.some((t) => t.id === from.id));
-  const long = text.length > 420 || text.split("\n").length > 6;
+/** What the agent was told by another chat or the side chat: a line, that opens to show what it says. */
+function Note({ from, text, start = false }: { from?: Sender; text: string; start?: boolean }) {
+  const [open, setOpen] = useState(start);
+  const there = useStore((s) => !!from && s.threads.some((t) => t.id === from.id));
+  const what = text.replace(/[*_`#>|]+/g, " ").replace(/\]\([^)]*\)|\[/g, "").replace(/^\s*-\s/, "").replace(/\s+/g, " ").trim();
   return (
-    <>
-      <p className="mb-1 flex min-w-0 items-center gap-1.5 text-[13px] text-soft">
-        <ChatsCircle size={14} className="shrink-0" />
-        <span className="shrink-0">{from.report ? "Reply from" : "From"}</span>
-        {there ? <button type="button" onClick={() => go({ page: "thread", id: from.id })} className="min-w-0 truncate font-medium text-ink underline decoration-line decoration-2 underline-offset-2 hover:decoration-ink">{from.title}</button> : <span className="min-w-0 truncate font-medium">{from.title}</span>}
-      </p>
-      <div className={`prose-agent leading-relaxed break-words select-text ${long && !open ? "max-h-36 overflow-hidden mask-b-from-60%" : ""}`}><Prose text={text} pictures={false} /></div>
-      {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 text-[13px] font-medium text-soft hover:text-ink">{open ? "Show less" : "Show all"}</button>}
-    </>
+    <div className="text-sm text-soft">
+      <div className="flex min-h-6 min-w-0 items-center gap-1.5">
+        <ChatsCircle size={15} className="shrink-0" />
+        <span className="shrink-0">{!from ? "From the side chat" : from.report ? "Reply from" : "From"}</span>
+        {from && (there ? <button type="button" onClick={() => go({ page: "thread", id: from.id })} className="max-w-[45%] shrink-0 truncate font-medium text-ink underline decoration-line decoration-2 underline-offset-2 hover:decoration-ink">{from.title}</button> : <span className="max-w-[45%] shrink-0 truncate font-medium">{from.title}</span>)}
+        <button type="button" aria-expanded={open} aria-label={open ? "Hide what it says" : "Show what it says"} onClick={() => setOpen(!open)} className="flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded text-left hover:text-ink">
+          {!open && <span className="min-w-0 truncate opacity-75">{what.slice(0, 200)}</span>}
+          <CaretRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+        </button>
+      </div>
+      {open && <div className="prose-agent mt-1.5 pl-[21px] leading-relaxed break-words"><Prose text={text} pictures={false} /></div>}
+    </div>
   );
 }
 
+/** A message you sent. Editing it goes back to that point in the conversation. */
 function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const editing = draft !== null;
-  // Yours are on the right. What an agent or another chat wrote is on the left, with everything else.
-  const mine = !useContext(Inside) && !item.from;
+  // Yours are on the right. What a subagent was told is on the left, with everything else.
+  const mine = !useContext(Inside);
   const undoable = useStore((s) => !!item.saves && canUndo(s.threads.find((t) => t.id === threadId), item.id));
+  // What a subchat was asked to do is what it's about, so that starts open.
+  const first = useStore((s) => s.threads.find((t) => t.id === threadId)?.items[0]?.id === item.id);
   const undo = () => useStore.setState({ undoing: { threadId, itemId: item.id } });
   useLayoutEffect(() => {
     const el = input.current;
@@ -615,16 +626,24 @@ function Asked({ item, threadId, last }: Shown<"user"> & { last: boolean }) {
         </div>
       </div>
     );
+  if (isNote(item))
+    return (
+      <div className="group relative flex items-start gap-1">
+        <Clip top={5} turn={!item.steer} />
+        <div className="min-w-0 flex-1"><Note from={item.from} text={item.text} start={first} /></div>
+        {undoable && <IconButton label="Undo changes from here" className="size-6! opacity-0 group-focus-within:opacity-100 group-hover:opacity-100" onClick={undo}><ArrowCounterClockwise size={14} /></IconButton>}
+      </div>
+    );
   return (
     <div className="pt-5 pb-1 first:pt-0">
     <div className={`group relative flex items-end gap-1 ${mine ? "flex-row-reverse" : ""}`}>
       <Clip top={17} solid turn />
-      <div className={`max-w-[min(85%,44rem)] min-w-0 rounded-xl px-4 py-2.5 ${item.from ? "ring-1 ring-line ring-inset" : "bg-raised"}`}>
-        {item.from ? <FromChat from={item.from} text={item.text} /> : item.text && <div className="prose-agent leading-relaxed break-words"><Typed text={item.text} /></div>}
+      <div className={`max-w-[min(85%,44rem)] min-w-0 rounded-xl px-4 py-2.5 bg-raised`}>
+        {item.text && <div className="prose-agent leading-relaxed break-words"><Typed text={item.text} /></div>}
         {files}
       </div>
       <div className="flex shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-        {!item.steer && !item.from && <IconButton label="Edit message" className="size-7!" onClick={() => setDraft(item.text)}><PencilSimple size={15} /></IconButton>}
+        {!item.steer && <IconButton label="Edit message" className="size-7!" onClick={() => setDraft(item.text)}><PencilSimple size={15} /></IconButton>}
         {undoable && <IconButton label="Undo changes from here" className="size-7!" onClick={undo}><ArrowCounterClockwise size={15} /></IconButton>}
         <CopyButton label="Copy message" text={() => item.text} />
       </div>

@@ -1,5 +1,10 @@
 # What's new
 
+## 0.36.0 (2026-12-31)
+
+- Replies from subchats, messages from other chats and what you send over from the side chat reach the agent while it works, instead of waiting in line. Claude reads them before its next step, and Codex between two steps
+- They show as one small line instead of a message. Click it to read the rest
+
 ## 0.35.0 (2026-12-30)
 
 - Everything written in a chat is formatted: your own messages, side chats, queued messages, thinking and what subagents were asked

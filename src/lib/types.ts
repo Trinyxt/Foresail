@@ -111,6 +111,8 @@ export interface Message {
   resumes?: Message;
   /** Which chat's agent wrote this, when it wasn't you. */
   from?: Sender;
+  /** You sent it over from the side chat. */
+  aside?: boolean;
   /** Asks to fix what GitHub's checks found. */
   fixes?: boolean;
   /** More from other chats that came in while the agent was busy, read together with this one. */
@@ -214,7 +216,7 @@ export interface Save {
 }
 
 export type Item =
-  | { id: string; kind: "user"; text: string; /** What the agent was sent, when that isn't what's shown. */ sent?: string; goal?: Message["goal"]; files?: Attachment[]; /** Sent while the agent was working, as part of the same turn. */ steer?: boolean; /** Another chat's agent wrote it. */ from?: Sender; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
+  | { id: string; kind: "user"; text: string; /** What the agent was sent, when that isn't what's shown. */ sent?: string; goal?: Message["goal"]; files?: Attachment[]; /** Sent while the agent was working, as part of the same turn. */ steer?: boolean; /** Another chat's agent wrote it. */ from?: Sender; /** It came from the side chat. */ aside?: boolean; before?: Memory; /** One, and those of any messages it replaced. */ saves?: Save[] }
   /** A side question and its answer. Not part of the conversation. */
   | { id: string; kind: "aside"; question: string; answer?: string; /** What went to the main chat from it. */ sent?: string; state: "running" | "done" | "failed" }
   | { id: string; kind: "shell"; command: string; output: string; state: "running" | "done" | "failed" | "stopped"; /** The project's checks, run by the app after an agent changed files. */ check?: boolean; /** Gets a separate copy of the project ready. */ setup?: boolean; /** Which folder it ran in, when that isn't the one the chat is in. */ where?: string; seconds?: number; /** Who was asked to fix what failed. */ sentTo?: string }

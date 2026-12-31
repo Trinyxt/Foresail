@@ -141,6 +141,60 @@ test("replies that come in together are read together, and a stopped chat stays 
   assert.match(starts()[0].input, /Reply 1[^]*Reply 2/);
 });
 
+const note = (n) => ({ text: `Reply ${n}`, display: `${n}`, from: { id: `k${n}`, title: `K${n}`, report: true, hops: 1 } });
+
+test("Claude hears from other chats and the side chat while it works, ahead of what you queued", async () => {
+  fresh({ items: [{ id: "a", kind: "aside", question: "Why?", answer: "Because.", state: "done" }] });
+  let say, exit;
+  rust.agent = (o) => (({ say, exit } = o), say({ type: "system", subtype: "init", session_id: "s1" }));
+  runner.send("c", "Start");
+  await until(() => say);
+  await sleep(10);
+  runner.send("c", "Later");
+  assert.equal(runner.deliver("c", note(1)), "sent");
+  runner.sendToMain("c", "a");
+  const wrote = rust.calls.filter(([n]) => n === "agent_write").map(([, a]) => JSON.parse(a.line ?? a.data ?? a.text));
+  assert.deepEqual(wrote.map((m) => m.message.content), ["Reply 1", "From our side chat:\n\nI asked: Why?\n\nThe answer: Because."]);
+  assert.deepEqual(chat("c").queue.map((m) => m.text), ["Later"]);
+  assert.deepEqual(chat("c").items.filter((i) => i.kind === "user").map((i) => [i.text, i.steer, !!i.from, !!i.aside]), [["Start", undefined, false, false], ["1", true, true, false], ["I asked: Why?\n\nThe answer: Because.", true, false, true]]);
+  runner.stop("c");
+});
+
+test("Codex hears it between two steps, in the same turn", async () => {
+  fresh({ agentId: "codex", owes: ["o"] });
+  add({ id: "o", title: "Other", settled: true });
+  store.patchThread("c", () => ({ owes: ["o"] }));
+  let go = 0, one;
+  const inputs = [];
+  rust.agent = (o) => {
+    inputs.push(o);
+    o.say({ type: "thread.started", thread_id: "t1" });
+    if (!go++) return void (one = o);
+    o.say({ type: "item.completed", item: { id: "m", type: "agent_message", text: "All done" } });
+    o.say({ type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 1 } });
+    o.exit();
+  };
+  runner.send("c", "Start");
+  await until(() => chat("c").sessions.codex);
+  const cmd = (id, type, status) => one.say({ type, item: { id, type: "command_execution", command: "ls", aggregated_output: "", status, ...(status === "completed" && { exit_code: 0 }) } });
+  cmd("1", "item.started", "in_progress");
+  cmd("2", "item.started", "in_progress");
+  await sleep(50);
+  assert.equal(runner.deliver("c", note(1)), "sent");
+  // Another command is still going, so it isn't cut off yet.
+  cmd("1", "item.completed", "completed");
+  await sleep(50);
+  assert.deepEqual([starts().length, chat("c").queue.length], [1, 1]);
+  cmd("2", "item.completed", "completed");
+  await until(() => idle());
+  assert.equal(starts().length, 2);
+  assert.match(inputs[1].input, /^[^]*Reply 1\n\n\(This came in while you were working/);
+  assert.ok(inputs[1].args.join(" ").includes("t1"));
+  // It's one turn, that nobody stopped.
+  assert.deepEqual(chat("c").items.map((i) => i.kind), ["user", "tool", "tool", "user", "text", "end"]);
+  assert.ok(!chat("c").items.at(-1).stopped && chat("c").queue.length === 0);
+});
+
 test("the switch takes the tools away", async () => {
   fresh();
   store.setSettings({ chatTools: false, pageTools: false });

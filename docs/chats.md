@@ -125,7 +125,7 @@ Higher effort takes longer and uses up your limits faster.
 
 Type `/btw` and your question. It opens in a side chat on the right, and the agent in the main chat keeps working.
 
-The main chat doesn't see any of it unless you send something over. Press **Send to main chat** under an answer, or just ask, like "push this to the main chat". If the agent there is busy, it waits its turn like any other message.
+The main chat doesn't see any of it unless you send something over. Press **Send to main chat** under an answer, or just ask, like "push this to the main chat". The agent there hears it right away, even while it works, and it shows in the chat as one small line. Click the line to read it.
 
 ## Run a terminal command
 

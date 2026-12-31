@@ -48,6 +48,12 @@ interface Run {
   decide?(go: boolean): void;
   /** Ends the project's checks, while they run. */
   skip?(): void;
+  /** It's between two steps, so it can be cut off without breaking anything. */
+  between?: boolean;
+  /** For one that can't listen while it works: ends its process, and has it carry on with this as part of the same turn. */
+  cutIn?(words: string): void;
+  /** Something from another chat or the side chat is waiting for it. */
+  notes?: boolean;
   /** Something it did just ended. */
   ended?(): void;
   /** The agent at work, and when the limit it ran into resets. */
@@ -120,6 +126,9 @@ const heard: Handlers = {
         r.turn.line(line);
         // Only what the agent did itself, and not the text it writes.
         if (r.ended && r.turn.agent && /"tool_result"|"item\.completed"/.test(line)) r.ended();
+        // What it says last isn't a step. It's about to finish.
+        r.between = line.includes('"item.completed"') && !line.includes('"agent_message"');
+        if (r.notes) passNotes(r.threadId);
       }
       else if (r.onError) r.onError(line);
       else if (line.trim() && !NOISE.test(line)) r.errors.push(line);
@@ -386,7 +395,9 @@ export const stayCapped = (threadId: string) => patchThread(threadId, () => ({ c
 
 /** `past` holds the snapshots of the messages this one replaces. */
 async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
-  const { display = message.text, goal: asGoal, resumes, from, along = [] } = message;
+  const { display = message.text, goal: asGoal, resumes, from, aside, along = [] } = message;
+  /** What was typed, when it was. Only that can be a command. */
+  const typed = isNote(message) ? "" : display;
   let files = message.files ?? [];
   const text = [message, ...along].map((m) => m.text).join("\n\n---\n\n");
   const { agents, settings } = useStore.getState();
@@ -395,9 +406,9 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
   if (full) return patchThread(threadId, (t) => ({ capped: { ...full, begun: false, agentId: t.agentId, message: { ...message, display, goal, files } } }));
   const agent = agents.find((a) => a.id === threadById(threadId)?.agentId);
   // A swarm splits the work its own way.
-  const swarm = display.startsWith("/swarm ");
+  const swarm = typed.startsWith("/swarm ");
   /** Claude has a /compact of its own. For the rest, the reply to this takes the place of everything before it. */
-  const shrinking = display === "/compact" && text !== display;
+  const shrinking = typed === "/compact" && text !== display;
   const inTeam = !!threadById(threadId)?.team && !!agent && canTeam(agent) && !text.startsWith("/") && !swarm && !shrinking;
   const notes = text.startsWith("/") ? "" : teamNotes(threadById(threadId)!.items, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id) + shellNotes(threadById(threadId)!);
   const known = shrinking || text.startsWith("/") ? { before: "", after: "" } : notesFor(threadById(threadId)!, inTeam ? roleAgent(settings.team, "plan", agents)?.id : agent?.id);
@@ -407,8 +418,8 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
   if (useStore.getState().settings.autoName && threadById(threadId)?.titled === false && !text.startsWith("/")) nameThread(threadId, [display, ...files.map((f) => f.name)].join("\n"));
   const { sessions, at } = threadById(threadId)!;
   const asked = uid();
-  addItem(threadId, { id: asked, kind: "user", text: display, ...(display !== message.text && { sent: message.text }), ...(from && { from }), ...(goal && { goal }), ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
-  for (const m of along) addItem(threadId, { id: uid(), kind: "user", text: m.display ?? m.text, sent: m.text, steer: true, from: m.from });
+  addItem(threadId, { id: asked, kind: "user", text: display, ...(display !== message.text && { sent: message.text }), ...(from && { from }), ...(aside && { aside }), ...(goal && { goal }), ...(files.length && { files }), before: { sessions, at }, ...(past.length && { saves: past }) });
+  for (const m of along) addItem(threadId, noteItem(uid(), m));
   for (const m of [message, ...along]) owe(threadId, m);
   // You had a say, so it may try again as often as before.
   if (!message.fixes && !from && !(goal && goal.round > 1)) patchThread(threadId, (t) => (t.pr?.tries ? { pr: { ...t.pr, tries: 0 } } : {}));
@@ -448,8 +459,8 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     const looking = inOwnWindow(threadId) ? docOf(threadId).hasFocus() : view.page === "thread" && panesOf(view.id, threads).some((t) => t.id === threadId) && document.hasFocus();
     patchThread(threadId, (t) => ({
       status: failed && !until ? "failed" : "idle",
-      limited: until ? { until, agentId: whose!, message: resumes ?? { text, display, goal: goalNow, files, from } } : undefined,
-      capped: entry.capped && { ...entry.capped, begun: true, agentId: whose ?? t.agentId, message: { ...(resumes ?? { text, display, files, from }), goal: goalNow } },
+      limited: until ? { until, agentId: whose!, message: resumes ?? { text, display, goal: goalNow, files, from, aside } } : undefined,
+      capped: entry.capped && { ...entry.capped, begun: true, agentId: whose ?? t.agentId, message: { ...(resumes ?? { text, display, files, from, aside }), goal: goalNow } },
       unread: !looking,
       updatedAt: Date.now(),
       items: [...closeOpenItems(t.items, !failed && !stopped), { id: uid(), kind: "end", seconds: Math.round((Date.now() - startedAt) / 1000), stopped, tokens, ...(entry.capped && { capped: true }) }],
@@ -489,7 +500,7 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     const ids = entry.turn.unread?.() ?? [];
     if (!ids.length) return;
     patchThread(threadId, (t) => {
-      const back = t.items.flatMap((i): Message[] => (i.kind === "user" && ids.includes(i.id) ? [{ text: i.sent ?? i.text, ...(i.sent && { display: i.text }), files: i.files, ...(i.from && { from: i.from }) }] : []));
+      const back = t.items.flatMap((i): Message[] => (i.kind === "user" && ids.includes(i.id) ? [{ text: i.sent ?? i.text, ...(i.sent && { display: i.text }), files: i.files, ...(i.from && { from: i.from }), ...(i.aside && { aside: true }) }] : []));
       return { items: t.items.filter((i) => !ids.includes(i.id)), queue: [...back, ...t.queue] };
     });
   };
@@ -519,7 +530,8 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     if (!runs.delete(run)) return false;
     closeBridge(run);
     giveBack();
-    entry.exit = entry.skip = entry.onError = undefined;
+    entry.exit = entry.skip = entry.onError = entry.cutIn = undefined;
+    entry.between = false;
     entry.errors = [];
     entry.turn = { start: entry.turn.start, line() {} };
     run = uid();
@@ -597,6 +609,19 @@ async function takeTurn(threadId: string, message: Message, past: Save[] = []) {
     actors.add(actor.id);
     const spent = (t: Tokens) => spend(actor.id, t);
     const turn = (entry.turn = { agent: true, ...ADAPTERS[actor.driver]({ run, thread: role ? { ...thread, ...settings.team[role], agentId: actor.id } : thread, agent: actor, prompt, files: !attach ? [] : !role || role === "plan" || (role === "code" && !together) ? files : [], images, role, helperModel: swarm ? settings.swarmModels[actor.id] : undefined, spent, using: (t) => void (runs.has(now) && ((running = { id: actor.id, tokens: t }), queueMicrotask(() => runs.has(now) && mind()))), counted: !!(thread.budget || entry.goal?.cap), used: (tool) => void usedTools.add(tool), heard: () => void (entry.heard = Date.now()), limited: (at) => void (runs.has(now) && (entry.limitEnds = at)), done: (error) => void (runs.has(now) && done(error)) }) });
+    // It picks its conversation up again where it was, so nothing it did is lost.
+    if (actor.driver === "codex" && !role)
+      entry.cutIn = (words) => {
+        const { exit } = entry;
+        const old = run;
+        if (!release()) return;
+        native.stop(old);
+        entry.exit = exit;
+        // What it took so far counts with what's next, going by its session's total.
+        running = undefined;
+        patchThread(threadId, (t) => ({ items: closeOpenItems(t.items, true) }));
+        start(words, done, undefined, false).catch((e) => finish(String(e)));
+      };
     await native.start({ run, onPc: true, command: actor.command, cwd: thread.cwd, ...turn.start });
   };
   const planner = roleAgent(settings.team, "plan", agents);
@@ -775,11 +800,11 @@ export function decidePlan(threadId: string, go: boolean) {
 export const shellOf = (text: string) => (text.startsWith("!") ? text.slice(1).trim() : "");
 
 /** Sends now, or right after the current turn when the agent is busy. */
-export function send(threadId: string, text: string, files: Attachment[] = [], past?: Save[], { display, goal, from, fixes }: Partial<Message> = {}) {
-  const command = shellOf(text);
+export function send(threadId: string, text: string, files: Attachment[] = [], past?: Save[], { display, goal, from, aside, fixes }: Partial<Message> = {}) {
+  const command = from || aside ? "" : shellOf(text);
   if (command) runShell(threadId, command);
-  else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, display, goal, files, from, fixes }] }));
-  else takeTurn(threadId, { text, display, goal, files, from, fixes }, past);
+  else if (runOf(threadId)) patchThread(threadId, (t) => ({ queue: [...t.queue, { text, display, goal, files, from, aside, fixes }] }));
+  else takeTurn(threadId, { text, display, goal, files, from, aside, fixes }, past);
 }
 
 /** Whether a chat's last turn was stopped by the person, with nothing said since. */
@@ -799,11 +824,15 @@ function owe(threadId: string, { from }: Message) {
   if (from && !from.report) patchThread(threadId, (t) => ({ owes: [...new Set([...(t.owes ?? []), from.id])] }));
 }
 
+/** Something from another chat or the side chat. The agent hears it as soon as it can, and it shows as a line instead of a message. */
+export const isNote = (m: Pick<Message, "from" | "aside">) => !!m.from || !!m.aside;
+const noteItem = (id: string, m: Message): Item => ({ id, kind: "user", text: m.display ?? m.text, sent: m.text, steer: true, ...(m.from && { from: m.from }), ...(m.aside && { aside: true }) });
+
 /** Takes the next waiting message. Ones from other chats that wait in a row are read together, which costs one turn instead of several. */
 function nextUp(threadId: string): Message | undefined {
   const [next, ...rest] = threadById(threadId)?.queue ?? [];
   if (!next) return;
-  const end = next.from ? rest.findIndex((m) => !m.from) : 0;
+  const end = isNote(next) ? rest.findIndex((m) => !isNote(m)) : 0;
   const along = end < 0 ? rest : rest.slice(0, end);
   patchThread(threadId, () => ({ queue: rest.slice(along.length) }));
   return along.length ? { ...next, along } : next;
@@ -816,17 +845,10 @@ export function deliver(threadId: string, message: Message | Message[], anyway =
   const wait = () => patchThread(threadId, (t) => ({ queue: [...t.queue, ...all] }));
   const run = runs.get(runOf(threadId) ?? "");
   if (run) {
-    const { say } = run.turn;
-    if (!say || thread.team || run.goal || thread.queue.length) return wait(), "queued";
-    for (const m of all) {
-      const item = uid();
-      addItem(threadId, { id: item, kind: "user", text: m.display ?? m.text, sent: m.text, steer: true, from: m.from });
-      owe(threadId, m);
-      run.hops = Math.max(run.hops ?? 0, m.from?.hops ?? 0);
-      // If this fails the process is ending, and the message goes back in line.
-      say(item, m.text, [], {}).catch(() => {});
-    }
-    return "sent";
+    wait();
+    run.notes = true;
+    passNotes(threadId);
+    return !run.notes || run.cutIn ? "sent" : "queued";
   }
   const end = thread.items.findLast((i) => i.kind === "end");
   const off = thread.limited || thread.capped || (!anyway && (thread.status === "failed" || (end?.kind === "end" && end.stopped)));
@@ -836,11 +858,38 @@ export function deliver(threadId: string, message: Message | Message[], anyway =
   return "sent";
 }
 
+/** Tells the agent at work what came in from other chats and the side chat. Claude reads it before its next step. Codex can't listen, so it's cut off between two steps and carries on knowing it. The rest hear it when they're done, and so does a team. */
+function passNotes(threadId: string) {
+  const run = runs.get(runOf(threadId) ?? "");
+  const thread = threadById(threadId);
+  if (!run || !thread) return;
+  const notes = thread.queue.filter(isNote);
+  if (!notes.length) return void (run.notes = false);
+  const { say } = run.turn;
+  const busy = () => thread.status === "waiting" || thread.items.some((i) => (i.kind === "tool" || i.kind === "helper") && i.state === "running");
+  if (thread.team || (!say && (!run.cutIn || !run.between || busy()))) return;
+  run.notes = false;
+  patchThread(threadId, (t) => ({ queue: t.queue.filter((m) => !isNote(m)) }));
+  for (const m of notes) {
+    owe(threadId, m);
+    run.hops = Math.max(run.hops ?? 0, m.from?.hops ?? 0);
+  }
+  const items = notes.map((m) => noteItem(uid(), m));
+  const add = () => items.forEach((i) => addItem(threadId, i));
+  if (!say) {
+    run.cutIn!(`${notes.map((m) => m.text).join("\n\n---\n\n")}\n\n(This came in while you were working. Take it into account and carry on with what's left of what you were doing.)`);
+    return add();
+  }
+  add();
+  // If this fails the process is ending, and it goes back in line.
+  notes.forEach((m, i) => say(items[i].id, m.text, [], {}).catch(() => {}));
+}
+
 /** Whether a waiting message can go to the agent right now, instead of after it's done. */
 export function canSendNow(threadId: string, message: Message) {
   const run = runs.get(runOf(threadId) ?? "");
   // Commands and goals are turns of their own.
-  if (!run || message.goal || (message.display && !message.from) || message.text.startsWith("/")) return false;
+  if (!run || message.goal || (message.display && !isNote(message)) || message.text.startsWith("/")) return false;
   const thread = threadById(threadId);
   const driver = useStore.getState().agents.find((a) => a.id === thread?.agentId)?.driver;
   // The others can't listen while they work, so they're stopped first. That would end a team or a goal.
@@ -860,7 +909,7 @@ export async function sendNow(threadId: string, message: Message) {
   if (turn.say) {
     const item = uid();
     owe(threadId, message);
-    addItem(threadId, { id: item, kind: "user", text: message.display ?? message.text, ...(message.from && { sent: message.text, from: message.from }), steer: true, ...(files.length && { files: sent }) });
+    addItem(threadId, isNote(message) ? noteItem(item, message) : { id: item, kind: "user", text: message.display ?? message.text, steer: true, ...(files.length && { files: sent }) });
     // If this fails the process is ending, and the message goes back in line.
     return turn.say(item, message.text, sent, images).catch(() => {});
   }
@@ -919,13 +968,15 @@ const TO_MAIN = /^[ \t]*<main-chat>([\s\S]*?)<\/main-chat>[ \t]*$/m;
 /** How the agent passes something on. Side questions have no tools, so the app looks for this in the answer. */
 const PASSING_ON = "(From the app: you can send a message to the main chat from here. Only when I ask you to pass, push, post or send something there, finish with the message itself, on lines of its own, between <main-chat> and </main-chat>. The app sends it from me and takes it out of your answer, so make it complete on its own, and don't tell me to copy anything. Otherwise leave this out and don't mention it.)";
 
-/** Puts something from the side chat in the main one, as a message like any other. It never starts with what was written, so it can't turn into a command. */
+/** Tells the main chat's agent something from the side chat, right away. It never starts with what was written, so it can't turn into a command. */
 export function sendToMain(threadId: string, itemId: string, note?: string) {
   const item = threadById(threadId)?.items.find((i) => i.id === itemId);
   if (item?.kind !== "aside" || item.state !== "done" || item.sent) return;
   const sent = note ?? `I asked: ${item.question}\n\nThe answer: ${item.answer}`;
   patchItem(threadId, (i) => i.id === itemId && i.kind === "aside", (i) => ({ ...i, sent }) as typeof i);
-  send(threadId, `From our side chat:\n\n${sent}`);
+  const message: Message = { text: `From our side chat:\n\n${sent}`, display: sent, aside: true };
+  if (runOf(threadId)) deliver(threadId, message);
+  else takeTurn(threadId, message);
 }
 
 /** Asks the agent something on the side: it knows the conversation, but this only becomes part of it when the person wants it to. */

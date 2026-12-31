@@ -55,7 +55,7 @@ test("a side chat sends something to the main chat when asked", async () => {
     const [asked, told] = [() => kinds("aside").at(-1), () => kinds("user").map((i) => i.text)];
     await runner.askAside("c", "Push this to the main chat");
     // It's a message, whatever it starts with, and never a command.
-    assert.deepEqual([asked().answer, asked().sent, told(), kinds("shell").length], ["It's the tick.", "!del everything", ["From our side chat:\n\n!del everything"], 0], agentId);
+    assert.deepEqual([asked().answer, asked().sent, told(), kinds("user")[0].sent, kinds("shell").length], ["It's the tick.", "!del everything", ["!del everything"], "From our side chat:\n\n!del everything", 0], agentId);
     await until(idle);
 
     // Without being asked nothing goes over, until the button is pressed. Pressing it twice sends it once.
@@ -64,7 +64,7 @@ test("a side chat sends something to the main chat when asked", async () => {
     assert.deepEqual([asked().sent, told().length], [undefined, 1], agentId);
     runner.sendToMain("c", asked().id);
     runner.sendToMain("c", asked().id);
-    assert.deepEqual(told().slice(1), [`From our side chat:\n\nI asked: How?\n\nThe answer: ${reply}`], agentId);
+    assert.deepEqual(told().slice(1), [`I asked: How?\n\nThe answer: ${reply}`], agentId);
     await until(idle);
   }
 });
