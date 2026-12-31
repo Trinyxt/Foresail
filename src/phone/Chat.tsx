@@ -1,4 +1,4 @@
-import { Archive, ArrowSquareOut, ArrowsInSimple, CaretRight, ChatCircleDots, DotsThree, GitDiff, PencilSimple, PushPin, PushPinSlash, Trash } from "@phosphor-icons/react";
+import { Archive, ArrowSquareOut, ArrowsInSimple, CaretRight, ChatCircleDots, DotsThree, GitDiff, PencilSimple, PushPin, PushPinSlash, Trash, TreeStructure } from "@phosphor-icons/react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { effortName } from "../lib/plain";
 import { MODES } from "../lib/types";
@@ -47,6 +47,12 @@ export function Chat({ id }: { id: string }) {
   return (
     <>
       <Top title={about?.title ?? row?.title ?? "Chat"} hint={[about?.project ?? row?.project, about?.branch].filter(Boolean).join(", ")}>
+        {!!about?.helpers?.all && (
+          <span className="relative">
+            <IconButton label={`Subagents, ${about.helpers.working ? `${about.helpers.working} working` : about.helpers.all}`} onClick={() => go({ at: "helpers", id })}><TreeStructure size={22} /></IconButton>
+            {about.helpers.working > 0 && <span aria-hidden className="pointer-events-none absolute top-1 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 text-[11px] leading-none font-semibold text-ground tabular-nums">{about.helpers.working}</span>}
+          </span>
+        )}
         {can && <IconButton label="Changes" onClick={() => go({ at: "changes", id })}><GitDiff size={21} /></IconButton>}
         {can && about && <IconButton label="More about this chat" onClick={() => setSheet("menu")}><DotsThree size={24} weight="bold" /></IconButton>}
       </Top>
@@ -167,6 +173,7 @@ function Menu({ id, about: a, asides, close }: { id: string; about: About; aside
   return (
     <Sheet key="menu" title={a.title} onClose={close}>
       <Line icon={<ChatCircleDots size={20} />} side={asides ? String(asides) : undefined} run={() => (close(), go({ at: "side", id }))}>Ask on the side</Line>
+      {a.helpers && <Line icon={<TreeStructure size={20} />} side={a.helpers.working ? `${a.helpers.working} working` : a.helpers.all ? String(a.helpers.all) : undefined} run={() => (close(), go({ at: "helpers", id }))}>Subagents</Line>}
       {a.pr && <Line icon={<ArrowSquareOut size={20} />} side={a.pr.state.toLowerCase()} run={() => window.open(a.pr!.url, "_blank", "noopener")}>Pull request {a.pr.number}</Line>}
       <Line icon={<PencilSimple size={20} />} run={() => setDoing("rename")}>Rename</Line>
       {!a.settled && <Line icon={a.pinned ? <PushPinSlash size={20} /> : <PushPin size={20} />} run={() => set({ pinned: !a.pinned })}>{a.pinned ? "Unpin" : "Pin to top"}</Line>}

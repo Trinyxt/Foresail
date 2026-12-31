@@ -121,6 +121,14 @@ test("a phone sees what subagents do, and can stop one", async () => {
   assert.ok(!JSON.stringify(seen).includes("printed on the PC"), "what tools printed is only sent when it's opened");
   await phone.say({ t: "more", n: "m", id: "c", item: helper.steps.at(-1).id });
   assert.deepEqual((await phone.hear((m) => m.n === "m")).data, { detail: "echo 39", output: "printed on the PC" });
+  assert.deepEqual(seen.about.helpers, { all: 1, working: 1 });
+  const get = async (n, m) => (await phone.say({ n, id: "c", ...m }), (await phone.hear((h) => h.n === n)).data);
+  const [row] = await get("l", { t: "helpers" });
+  assert.deepEqual([row.id, row.task, row.state, row.stoppable, row.doing], ["h", "Read it", "running", true, "Run echo 39"]);
+  const whole = await get("w", { t: "helper", item: "h", count: 500 });
+  assert.deepEqual([whole.steps.length, whole.earlier, whole.prompt], [40, false, "secret prompt"], "all of it, once it's opened");
+  assert.deepEqual((({ steps, earlier }) => [steps.length, earlier])(await get("p", { t: "helper", item: "h", count: 5 })), [5, true]);
+  assert.deepEqual(await get("v", { t: "helper", item: "h", count: 500, have: whole.version }), { version: whole.version }, "not sent again while nothing changed");
   await phone.say({ t: "stopHelper", n: "s2", id: "c", item: "h" });
   assert.equal((await phone.hear((m) => m.t === "done" && m.n === "s2")).error, undefined);
   assert.ok(rust.calls.some(([name, o]) => name === "agent_write" && o.line.includes('"stop_task"')));

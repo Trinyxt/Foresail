@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Chat } from "./Chat";
 import { usePhone, type ChatRow } from "./link";
 import { NewChat } from "./NewChat";
+import { Helper, Helpers } from "./Helpers";
 import { Archived, Changes, Find, Side, Usage } from "./pages";
 import { ago, go, IconButton, useCan, useColor, usePlace, watchBack, when } from "./parts";
 
@@ -38,6 +39,8 @@ export function App() {
       {place.at === "usage" && <Usage />}
       {place.at === "chat" && <Chat key={place.id} id={place.id} />}
       {place.at === "changes" && <Changes key={place.id} id={place.id} />}
+      {place.at === "helpers" && <Helpers key={place.id} id={place.id} />}
+      {place.at === "helper" && <Helper key={place.item} id={place.id} item={place.item} />}
       {place.at === "side" && <Side key={place.id} id={place.id} />}
     </div>
   );

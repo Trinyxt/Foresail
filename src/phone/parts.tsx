@@ -9,10 +9,10 @@ import { ask, openChat, usePhone } from "./link";
 
 /* ---- Where you are ---- */
 
-export type Place = { at: "list" | "new" | "find" | "archived" | "usage" } | { at: "chat" | "changes" | "side"; id: string };
+export type Place = { at: "list" | "new" | "find" | "archived" | "usage" } | { at: "chat" | "changes" | "side" | "helpers"; id: string } | { at: "helper"; id: string; item: string };
 export const usePlace = create<{ place: Place }>(() => ({ place: { at: "list" } }));
 const show = (place: Place) => {
-  // Its changes and side chat are still about the same chat, so that stays open.
+  // Its changes, side chat and subagents are still about the same chat, so that stays open.
   const id = "id" in place ? place.id : null;
   if (id === null || usePhone.getState().chat?.id !== id) openChat(id);
   usePlace.setState({ place });

@@ -3,8 +3,8 @@ import { CaretRight } from "@phosphor-icons/react";
 import { memo, useState, type ReactNode } from "react";
 import type { Question } from "../lib/types";
 import type { More, Slim } from "../lib/wire";
-import { look } from "./link";
-import { count, files, PLAIN, Problem, said, SOLID, took, useAnswer, useCan, Words } from "./parts";
+import { look, usePhone } from "./link";
+import { count, files, go, PLAIN, Problem, said, SMALL, SOLID, took, useAnswer, useCan, Words } from "./parts";
 
 const DOING: Record<string, [string, string]> = { plan: ["Planning", "Planned"], code: ["Coding", "Coded"], check: ["Checking", "Checked"], fix: ["Fixing", "Fixed"] };
 const VERDICT: Record<string, string> = { pass: "No problems found", problems: "Found problems", unclear: "Couldn't tell if it's right" };
@@ -41,7 +41,7 @@ export const Shown = memo(function Shown({ item: i, chat }: { item: Slim; chat: 
 });
 
 /** One line, with the rest behind it. */
-function Fold({ label, peek, failed, code, onOpen, children }: { label: string; peek?: string; failed?: boolean; code?: boolean; onOpen?: () => void; children: ReactNode }) {
+export function Fold({ label, peek, failed, code, onOpen, children }: { label: string; peek?: string; failed?: boolean; code?: boolean; onOpen?: () => void; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="text-sm">
@@ -114,8 +114,34 @@ function Attached({ names, shots, chat, item, spaced }: { names: string[]; shots
 
 const ENDED: Record<string, string> = { failed: "failed after ", stopped: "stopped after " };
 
-/** An agent the agent started. The latest steps show while it works, and more once it's opened. */
+/** An agent the agent started. It has a page of its own, with all it did. */
 function Subagent({ item: i, chat }: { item: Slim; chat: string }) {
+  const paged = usePhone((s) => !!s.chat?.about?.helpers);
+  const { busy, error, answer } = useAnswer();
+  if (!paged) return <SubagentHere item={i} chat={chat} />;
+  const running = i.state === "running";
+  const last = (i.steps as Slim[]).at(-1);
+  const now = !last ? "Starting" : last.kind === "tool" ? `${last.label} ${last.detail}` : last.kind === "text" ? last.text.replace(/[*`#]/g, "") : "Thinking";
+  return (
+    <div className="text-sm">
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => go({ at: "helper", id: chat, item: i.id })} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left">
+          <span className="min-w-0 flex-1">
+            <span className="block text-soft">Subagent{i.type && i.type !== "general-purpose" && `, ${i.type}`}{running ? ", working" : i.seconds !== undefined && <span className={i.state === "failed" ? "text-cut" : ""}>, {ENDED[i.state] ?? "took "}{took(i.seconds)}</span>}</span>
+            <span className="line-clamp-2 font-medium wrap-anywhere">{i.task || "Working on part of this"}</span>
+            {running && <span className="block truncate text-soft">{now}</span>}
+          </span>
+          <CaretRight size={12} weight="bold" className="shrink-0 text-soft" />
+        </button>
+        {running && i.stoppable && <button type="button" disabled={busy} aria-label={`Stop subagent: ${i.task}`} onClick={() => answer({ t: "stopHelper", id: chat, item: i.id })} className={SMALL}>Stop</button>}
+      </div>
+      <Problem>{error}</Problem>
+    </div>
+  );
+}
+
+/** For a PC that can't send one by itself. The latest steps show while it works, and more once it's opened. */
+function SubagentHere({ item: i, chat }: { item: Slim; chat: string }) {
   const { busy, error, answer } = useAnswer();
   const [open, setOpen] = useState(false);
   const running = i.state === "running";

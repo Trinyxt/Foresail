@@ -27,9 +27,15 @@ Don't share the code. Anyone who opens it first can use your chats, change files
   <source media="(prefers-color-scheme: dark)" srcset="images/phone-changes-dark.png">
   <img src="images/phone-changes-light.png" width="240" alt="Changed files on a phone, with a box to describe and commit them.">
 </picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/phone-subagents-dark.png">
+  <img src="images/phone-subagents-light.png" width="240" alt="A chat's subagents on a phone, two working and two finished.">
+</picture>
 </p>
 
 **To see what an agent did**, tap one of its steps. You get the whole command, what it printed and any page it looked at. Tap **Thought** to read its thinking.
+
+**To see every subagent**, tap the tree button at the top of a chat. The number on it is how many are working. Tap one to follow all it does, or stop it.
 
 **To see or commit changes**, tap the branch button at the top of a chat. Type what changed and tap **Commit all**.
 

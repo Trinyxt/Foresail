@@ -48,7 +48,13 @@ export interface About {
   /** Why it isn't going on by itself. */
   held?: "stopped" | "limit" | "cap" | "queue";
   until?: number;
+  /** How many subagents it has. Missing from a PC that can't show them one by one. */
+  helpers?: { all: number; working: number };
 }
+
+export interface HelperRow { id: string; task: string; type?: string; state: "running" | "done" | "failed" | "stopped"; startedAt: number; seconds?: number; stoppable: boolean; /** What it's up to, or what came of it. */ doing: string; /** The subagent that started it. */ parent?: string }
+/** Only `version` when nothing has changed since the one the phone has. */
+export interface HelperView { version: number; row?: HelperRow; prompt?: string; steps?: Slim[]; earlier?: boolean; reply?: string }
 
 export interface ChangedFile { folder?: string; path: string; added: boolean; plus: number; minus: number; patch: string; cut?: boolean }
 export interface Found { chats: ChatRow[]; hits: { id: string; title: string; mine: boolean; text: [string, string, string] }[] }
@@ -85,6 +91,8 @@ export type FromPhone =
       | { t: "more"; id: string; item: string }
       | { t: "picture"; id: string; item: string; at: number }
       | { t: "changes"; id: string }
+      | { t: "helpers"; id: string }
+      | { t: "helper"; id: string; item: string; count: number; have?: number }
       | { t: "commands"; id: string }
       | { t: "find"; text: string }
       | { t: "archived" }

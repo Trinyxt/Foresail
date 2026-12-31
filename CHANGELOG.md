@@ -1,5 +1,9 @@
 # What's new
 
+## 0.37.1 (2026-12-31)
+
+- Subagents have a menu of their own on your phone. See all of them in one list, open one to follow every step it takes, and stop it from there
+
 ## 0.37.0 (2026-12-31)
 
 - The phone page can do nearly everything the app can. See changes and commit them, open any step to read what it printed, and see thinking, pictures and tokens

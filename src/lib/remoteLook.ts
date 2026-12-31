@@ -3,15 +3,15 @@ import { AUTO, pickedOf } from "./auto";
 import { allowedEffort, effortsOf, modelsOf } from "./catalog";
 import { commandsFor } from "./commands";
 import { imageUrl } from "./files";
+import { doing, helpersIn, type Placed } from "./helpers";
+import { cut, tail } from "./remoteSlim";
 import { canContinue } from "./runner";
 import { searchMessages } from "./search";
 import { changesOf } from "./spaces";
 import { sortThreads, threadById, useStore } from "./store";
 import type { Agent, Attachment, Catalog, Head, Item, Project, Thread } from "./types";
 import { totalOf } from "./usage";
-import type { About, Changes, ChatRow, Found, FromPhone, ModelRow, More, Slash } from "./wire";
-
-export const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
+import type { About, Changes, ChatRow, Found, FromPhone, HelperRow, HelperView, ModelRow, More, Slash } from "./wire";
 
 /** The models to pick from, always with the usual one. */
 export function offered(agent: Agent, catalogs: Record<string, Catalog>, usual = ""): ModelRow[] {
@@ -24,7 +24,16 @@ export const rowOf = (t: Head, projects: Project[]): ChatRow => ({
   ...(t.folder && { folder: t.folder }), ...(t.parentId && { parentId: t.parentId }), ...(t.limited && { until: t.limited.until }), ...(t.capped && { capped: true }), ...(t.settled && { settled: true }),
 });
 
+const helperRow = ({ helper: h, parent }: Placed): HelperRow => ({
+  id: h.id, task: cut(h.task, 200), type: h.type, state: h.state, startedAt: h.startedAt, seconds: h.seconds, stoppable: !!h.taskId, doing: cut(doing(h), 300), ...(parent && { parent: cut(parent.task || "another subagent", 120) }),
+});
+/** Each change makes a new object, so one number for each tells whether it's still the same. */
+const versions = new WeakMap<object, number>();
+let version = Date.now();
+const versionOf = (h: object) => versions.get(h) ?? (versions.set(h, ++version), version);
+
 export function about(t: Thread): About {
+  const helpers = helpersIn(t.items);
   const { agents, catalogs, projects } = useStore.getState();
   const agent = agents.find((a) => a.id === t.agentId);
   const model = pickedOf(t);
@@ -40,6 +49,7 @@ export function about(t: Thread): About {
     ...(t.pr && { pr: { number: t.pr.number, url: t.pr.url, state: t.pr.state } }),
     held: busy ? undefined : t.limited ? "limit" : t.capped ? "cap" : canContinue(t) ? "stopped" : t.queue.length ? "queue" : undefined,
     until: t.limited?.until,
+    helpers: { all: helpers.length, working: helpers.filter((p) => p.helper.state === "running").length },
   };
 }
 
@@ -94,7 +104,7 @@ async function changes(thread: Thread): Promise<Changes> {
 }
 
 type Asked = Extract<FromPhone, { n: string }>;
-export const READS = new Set<string>(["more", "picture", "changes", "commands", "find", "archived"]);
+export const READS = new Set<string>(["more", "picture", "changes", "commands", "find", "archived", "helpers", "helper"]);
 
 export async function read(m: Asked): Promise<unknown> {
   const { threads, projects } = useStore.getState();
@@ -109,6 +119,15 @@ export async function read(m: Asked): Promise<unknown> {
         chats: all.filter((t) => words.every((w) => t.title.toLowerCase().includes(w))).slice(0, 30).map((t) => rowOf(t, projects)),
         hits: searchMessages(all, m.text).map((h) => ({ id: h.threadId, title: cut(threadById(h.threadId)?.title ?? "", 120), mine: h.mine, text: h.text })),
       } satisfies Found;
+    }
+    case "helpers": return helpersIn(chatOf(m.id).items).map(helperRow);
+    case "helper": {
+      const one = helpersIn(chatOf(m.id).items).find((p) => p.helper.id === m.item);
+      if (!one) throw new Error("That subagent isn't there any more.");
+      const now = versionOf(one.helper);
+      if (m.have === now) return { version: now } satisfies HelperView;
+      const { shown, earlier } = tail(one.helper.steps, Math.min(Math.max(m.count, 1), 2000));
+      return { version: now, row: helperRow(one), prompt: one.helper.prompt !== one.helper.task ? cut(one.helper.prompt ?? "", 20_000) : "", steps: shown, earlier, reply: cut(one.helper.reply ?? "", 20_000) } satisfies HelperView;
     }
     case "changes": return changes(chatOf(m.id));
     case "commands": return commandsOf(chatOf(m.id)).slice(0, 200).map(({ name, hint, args }): Slash => ({ name, hint: cut(hint ?? "", 160), args }));
