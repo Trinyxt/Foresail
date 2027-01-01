@@ -1,5 +1,9 @@
 # What's new
 
+## 0.45.0 (2027-01-01)
+
+- Code in chats gets a proper box, with its language at the top, its parts in colour and a copy button that's always there. It works with every theme, and on the phone page too
+
 ## 0.44.0 (2026-12-31)
 
 - Web search works with models that aren't Claude, for the chat and its subagents. Services you added mostly can't do it, so every search came back empty. Foresail now searches for them with Exa. You can switch it off under Tools in Settings

@@ -43,12 +43,28 @@ export function searchMessages(threads: (Head & { items: Item[] })[], query: str
 export function mark(root: Element, phrase: string) {
   const find = phrase.trim().toLowerCase();
   const walk = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  // The colours cut code up, so each block of it is read as one.
+  const texts: Node[][] = [];
+  let block: Element | null = null;
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-    const at = node.nodeValue!.toLowerCase().indexOf(find);
+    const pre = node.parentElement?.closest("pre") ?? null;
+    if (pre && pre === block) texts.at(-1)!.push(node);
+    else texts.push([node]);
+    block = pre;
+  }
+  for (const nodes of texts) {
+    const at = nodes.map((n) => n.nodeValue).join("").toLowerCase().indexOf(find);
     if (at < 0) continue;
     const range = root.ownerDocument.createRange();
-    range.setStart(node, at);
-    range.setEnd(node, Math.min(at + find.length, node.nodeValue!.length));
+    const place = (n: number): [Node, number] => {
+      for (const node of nodes) {
+        if (n <= node.nodeValue!.length) return [node, n];
+        n -= node.nodeValue!.length;
+      }
+      return [nodes.at(-1)!, nodes.at(-1)!.nodeValue!.length];
+    };
+    range.setStart(...place(at));
+    range.setEnd(...place(at + find.length));
     const w = winOf(root);
     w.CSS.highlights?.set("found", new w.Highlight(range));
     clearTimeout(timer);

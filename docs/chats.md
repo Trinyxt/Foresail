@@ -85,6 +85,17 @@ Only folders and files that are on this PC turn into links. In a chat that runs 
 
 Your messages can use Markdown, the same as the agent's replies: `**bold**`, `- lists`, `# headings`, `` `code` `` and tables.
 
+## Copy code from a chat
+
+Code gets a box of its own, with its language at the top and its parts in colour. Press the copy button in its corner to take all of it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/code-dark.png">
+  <img src="images/code-light.png" width="700" alt="A reply with boxes of code, each with its language at the top and a copy button, and comments, strings and numbers in their own colours.">
+</picture>
+
+For the same in your own messages, put ```` ``` ```` on the line before the code and on the line after it. Add the language to the first one for the right colours, such as ```` ```python ````.
+
 ## Start from GitHub
 
 Have an agent work on an issue or pull request without copying anything over.

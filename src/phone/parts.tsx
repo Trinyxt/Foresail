@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { create } from "zustand";
+import { CodeBlock } from "../components/CodeBlock";
 import { asTyped } from "../lib/typed";
 import { ask, openChat, usePhone } from "./link";
 
@@ -48,6 +49,7 @@ export const useCan = () => usePhone((s) => (s.list?.can ?? 1) >= 2);
 const PLUGINS = [remarkGfm];
 const TYPED = [remarkGfm, asTyped];
 const PARTS: Components = {
+  pre: CodeBlock,
   a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
   // A picture from elsewhere would tell its server that you're reading this.
   img: ({ alt }) => <span className="text-soft">{alt || "Picture"}</span>,

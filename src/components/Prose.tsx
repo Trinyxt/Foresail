@@ -1,5 +1,5 @@
 import { File, FolderSimple, ImageBroken } from "@phosphor-icons/react";
-import { createContext, memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffect, useState, type ReactNode } from "react";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { openLink } from "../lib/native";
@@ -7,7 +7,7 @@ import { isRemote } from "../lib/places";
 import { loadPicture, pictureFile, readablePaths } from "../lib/pictures";
 import { cutPaths, endings, knownPath, lookUp, showPath, whereTo, type There } from "../lib/paths";
 import { asTyped, type Node } from "../lib/typed";
-import { CopyButton } from "./ui";
+import { CodeBlock } from "./CodeBlock";
 
 /** The folder of the chat a reply is in, which its pictures are found from. */
 export const Folder = createContext("");
@@ -140,15 +140,5 @@ function Picture({ src, alt }: { src: string; alt: string }) {
     <span title={file ?? src} className="inline-flex max-w-full items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-soft ring-1 ring-line">
       <ImageBroken size={17} className="shrink-0" /><span className="min-w-0 truncate">{alt ? `${alt}: this picture can't be found any more` : "This picture can't be found any more"}</span>
     </span>
-  );
-}
-
-function CodeBlock({ children }: { children?: ReactNode }) {
-  const code = useRef<HTMLPreElement>(null);
-  return (
-    <div className="group/code relative">
-      <pre ref={code}>{children}</pre>
-      <CopyButton label="Copy code" text={() => code.current?.textContent?.trimEnd() ?? ""} className="absolute top-1.5 right-1.5 bg-sunk opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100" />
-    </div>
   );
 }
