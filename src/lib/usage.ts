@@ -104,4 +104,4 @@ export const addTokens = (a: Tokens | undefined, b: Tokens): Tokens => ({ fresh:
 /** A number of tokens the way someone would type it, exactly. */
 export const shortly = (n: number) => (n >= 1_000_000 && n % 10_000 === 0 ? `${n / 1_000_000}M` : n % 100 === 0 ? `${n / 1000}k` : String(n));
 
-export const count = (n: number) => (n < 1000 ? String(n) : n < 999_500 ? `${(n / 1000).toFixed(n < 9950 ? 1 : 0)}k` : `${(n / 1_000_000).toFixed(1)}M`);
+export { count } from "./count";

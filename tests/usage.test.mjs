@@ -3,6 +3,12 @@ import { after, test } from "node:test";
 import { server } from "./app.mjs";
 
 after(() => server.close());
+
+test("writes big numbers short", async () => {
+  const { count } = await server.ssrLoadModule("/src/lib/count.ts");
+  assert.deepEqual([0, 999, 1000, 9_949, 12_400, 999_499, 999_500, 36_300_000, 999_949_999, 999_950_000, 1_024_800_000, 999_994_999_999, 999_995_000_000, 2_500_000_000_000].map(count),
+    ["0", "999", "1.0k", "9.9k", "12k", "999k", "1.0M", "36.3M", "999.9M", "1.00B", "1.02B", "999.99B", "1.00T", "2.50T"]);
+});
 const { claudeResets, codexResets, resetsLeft } = await server.ssrLoadModule("/src/lib/usage.ts");
 
 test("saved resets are counted from what each agent reports, and expired ones aren't", () => {

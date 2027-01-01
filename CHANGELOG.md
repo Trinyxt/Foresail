@@ -1,5 +1,9 @@
 # What's new
 
+## 0.45.1 (2027-01-01)
+
+- Token counts past a thousand million are shown in billions, such as 1.02B, and in trillions after that
+
 ## 0.45.0 (2027-01-01)
 
 - Code in chats gets a proper box, with its language at the top, its parts in colour and a copy button that's always there. It works with every theme, and on the phone page too

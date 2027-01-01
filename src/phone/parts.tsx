@@ -39,7 +39,7 @@ export const ago = (time: number) => {
 };
 export const took = (s: number) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`);
 export const when = (at: number) => new Date(at).toLocaleString(undefined, at - Date.now() < 20 * 3_600_000 ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" });
-export const count = (n: number) => (n < 1000 ? String(n) : n < 999_500 ? `${(n / 1000).toFixed(n < 9950 ? 1 : 0)}k` : `${(n / 1_000_000).toFixed(1)}M`);
+export { count } from "../lib/count";
 export const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 
 export const useColor = (agentId: string) => usePhone((s) => s.list?.agents.find((a) => a.id === agentId)?.color ?? "var(--soft)");
